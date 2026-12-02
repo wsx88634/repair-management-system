@@ -10,8 +10,12 @@ const TICKET_SHEET_NAME = "叫修單據紀錄";
 const SYSTEM_SHEET_NAME = "系統設定與團隊";
 
 // LINE Bot 自動報修設定
-const LINE_PASSCODE = "888"; // 留空代表不需要輸入暗號，在群組發送包含叫修/報修等關鍵字或格式即自動進件 // 通關密語 (包含此暗號且開頭為 報修/叫修/派工 才會自動進件)
+const LINE_PASSCODE = "888"; // 通關密語 (包含此暗號且包含 報修/叫修/派工 才會自動進件)
 const LINE_CHANNEL_ACCESS_TOKEN = "3MCMc4/f/yB96MxkBtKm5E49QTR3ybLSt0VP+WkUaLWkHziBuUbybaYg9vIK7Ab2/5o5ENV4D8EFUmThyG6TylE5g31yH0tVxUlU40KZOPP32OxjljOVKktKxk6PT4Br3AEMcVkXu6RX209/5zwRSQdB04t89/1O/w1cDnyilFU=";
+
+// 鎖定公司內部「工程群組」ID（填入後絕對不會被客戶群組覆蓋；若留空，只要在工程群組傳送「綁定工程群組888」即可一鍵鎖定並存入資料庫）
+const ENGINEER_GROUP_ID = "";
+const BIND_ENGINEER_GROUP_CMD = "綁定工程群組888";
 
 // 預設真實工程師團隊名單 (9 位團隊成員)
 const DEFAULT_ENGINEERS = ["廖聖典 Max", "劉峻宇 Otto", "陳柏凱 Kevin", "林正賢 Jeff", "陳祐嘉 Dean", "邱信豪 Mars", "楊棟嘉 Ken", "劉明忠 Yuie", "葉幸忠 Sc.yeh"];
@@ -215,8 +219,8 @@ function doPost(e) {
         // LINE Verify 按鈕測試事件：0.1 秒極速回覆 200 OK，防止 LINE 控制台逾時 (Timeout)
         return respondJSON({ status: "success", message: "LINE Verify Success" });
       }
-      const { ticketSheet, sysSheet } = getDbSheets();
-      handleLineEvents(body.events, ticketSheet, sysSheet);
+      const { ss, ticketSheet, sysSheet } = getDbSheets();
+      handleLineEvents(body.events, ticketSheet, sysSheet, ss);
       return respondJSON({ status: "success", message: "LINE Webhook processed" });
     }
 
@@ -379,37 +383,90 @@ function doPost(e) {
 }
 
 /**
- * 處理來自 LINE Bot 的訊息事件 (通關密語機制)
+ * 取得鎖定的公司內部「工程群組」ID (優先順序：常數設定 > 資料庫鎖定值 > 舊版預設值)
  */
-function handleLineEvents(events, ticketSheet, sysSheet) {
+function getLockedEngineerGroupId(sysSheet) {
+  if (ENGINEER_GROUP_ID && ENGINEER_GROUP_ID.trim() !== "") {
+    return ENGINEER_GROUP_ID.trim();
+  }
+  if (sysSheet) {
+    const locked = getSystemSetting(sysSheet, "LOCKED_ENGINEER_GROUP_ID");
+    if (locked && String(locked).trim() !== "") return String(locked).trim();
+    const legacy = getSystemSetting(sysSheet, "LINE_GROUP_ID");
+    if (legacy && String(legacy).trim() !== "") return String(legacy).trim();
+  }
+  return "";
+}
+
+/**
+ * 透過 LINE API 取得群組顯示名稱 (方便工程群組一眼看出是哪個客戶群組報修)
+ */
+function getLineGroupName(groupId) {
+  if (!LINE_CHANNEL_ACCESS_TOKEN || !groupId) return "";
+  try {
+    const url = "https://api.line.me/v2/bot/group/" + encodeURIComponent(groupId) + "/summary";
+    const resp = UrlFetchApp.fetch(url, {
+      method: "get",
+      headers: { Authorization: "Bearer " + LINE_CHANNEL_ACCESS_TOKEN },
+      muteHttpExceptions: true
+    });
+    if (resp.getResponseCode() === 200) {
+      const info = JSON.parse(resp.getContentText() || "{}");
+      if (info && info.groupName) return String(info.groupName).trim();
+    }
+  } catch (e) {}
+  return "";
+}
+
+/**
+ * 處理來自 LINE Bot 的訊息事件（多客戶群組獨立回覆 ＋ 鎖定工程群組同步推播）
+ */
+function handleLineEvents(events, ticketSheet, sysSheet, ss) {
   for (let i = 0; i < events.length; i++) {
     const event = events[i];
     if (event.type === "message" && event.message && event.message.type === "text") {
       const userText = event.message.text.trim();
-      
-      if (event.source) {
-        if (event.source.type === "group" && event.source.groupId) {
-          if (sysSheet) saveSystemSetting(sysSheet, "LINE_GROUP_ID", event.source.groupId);
+      const sourceType = event.source ? event.source.type : "";
+      const sourceGroupId = (sourceType === "group" && event.source.groupId) ? String(event.source.groupId).trim() : "";
+
+      // ① 一鍵綁定「工程群組」指令（只需在你們內部工程群組輸入一次：綁定工程群組888）
+      if (userText === BIND_ENGINEER_GROUP_CMD) {
+        if (sourceGroupId) {
+          if (sysSheet) {
+            saveSystemSetting(sysSheet, "LOCKED_ENGINEER_GROUP_ID", sourceGroupId);
+            saveSystemSetting(sysSheet, "LINE_GROUP_ID", sourceGroupId);
+          }
+          const grpName = getLineGroupName(sourceGroupId) || "本群組";
+          if (event.replyToken) {
+            replyLineMessage(
+              event.replyToken,
+              `✅ 【工程群組綁定成功】\n群組名稱：${grpName}\n群組 ID：${sourceGroupId}\n\n之後所有客戶群組的報修進件，都會自動同步推播到本群組，且絕不會被其他客戶群組覆蓋！`
+            );
+          }
+          if (ss) appendPushLog(ss, `✅ 已綁定鎖定工程群組：${grpName} (${sourceGroupId})`);
+        } else if (event.replyToken) {
+          replyLineMessage(event.replyToken, "⚠️ 請在「公司工程群組」內傳送此指令，才可進行群組綁定！");
         }
-        if (event.source.userId) {
-          if (sysSheet) saveSystemSetting(sysSheet, "LINE_USER_ID", event.source.userId);
-        }
+        continue;
       }
-      
-      // 檢查通關密語/暗號 (例如包含 888 且包含報修/叫修/派工)
+
+      // ② 檢查通關密語與報修關鍵字 (維持：包含 888 且包含 報修/叫修/派工)
       const hasPasscode = !LINE_PASSCODE || userText.includes(LINE_PASSCODE);
       const isRepairKeyword = /(報修|叫修|派工)/.test(userText);
 
       if (hasPasscode && isRepairKeyword) {
+        // 取得來源群組名稱
+        const sourceGroupName = sourceGroupId ? (getLineGroupName(sourceGroupId) || "客戶群組") : "LINE 對話";
+
         // 清除前綴關鍵字與通關密語
         let cleanText = userText.replace(/(報修|叫修|派工)/g, "").replace(new RegExp(LINE_PASSCODE, "g"), "").replace(/^[:：\s]+/, "").trim();
         
         let customer = "LINE 報修";
         let model = "未填寫";
         let issue = cleanText || "未填寫故障描述";
-        let details = "【LINE 自動進件】\n" + userText;
+        let details = `【LINE 自動進件｜${sourceGroupName}】\n` + userText;
 
-        // 嘗試進階正則表達式解析 (支援「1.客戶名稱/經銷：」、「機型/機號：」、「故障問題：」等多種格式)
+        // 進階正則表達式解析 (支援「客戶名稱/經銷：」、「機型/機號：」、「故障問題：」等多種格式)
         let customerMatch = cleanText.match(/(?:客戶名稱\/經銷|客戶名稱|客戶|公司|店名)[：:]\s*([^\n]+)/);
         if (customerMatch) customer = customerMatch[1].trim();
 
@@ -433,9 +490,11 @@ function handleLineEvents(events, ticketSheet, sysSheet) {
 
         // 生成新單號 T-XXXX
         const todayStr = formatDateOnly(new Date());
+        const nowFull = formatDate(new Date());
         const randomId = "T-" + Math.floor(1000 + Math.random() * 9000);
+        const initLogs = [{ time: nowFull, text: `LINE 自動進件（來源：${sourceGroupName}）` }];
 
-        // 寫入 Google Sheet (單據新增至底部)
+        // 寫入 Google Sheet (完整 16 欄，含 logs 與 repairNote)
         const newRow = [
           randomId,
           todayStr,
@@ -449,18 +508,68 @@ function handleLineEvents(events, ticketSheet, sysSheet) {
           false,
           details,
           "[]",
-          formatDate(new Date()),
-          issue
+          nowFull,
+          issue,
+          JSON.stringify(initLogs),
+          ""
         ];
 
         ticketSheet.appendRow(newRow);
 
-        // 回覆 LINE 訊息
+        const engineerGroupId = getLockedEngineerGroupId(sysSheet);
+        const isFromEngineerGroup = Boolean(sourceGroupId && engineerGroupId && sourceGroupId === engineerGroupId);
+
+        // ③ 只在「發送報修的那個群組」獨立回覆（免費 Reply API，其他客戶群組絕對看不到）
         if (event.replyToken) {
-          replyLineMessage(event.replyToken, `✅ 【叫修自動登錄成功】\n📋 單號：${randomId}\n👤 客戶：${customer}\n🖥️ 機型：${model}\n🔧 狀況：${issue}\n\n已自動同步至管理系統「待指派」區域！`);
+          const replyText = isFromEngineerGroup
+            ? `✅ 【叫修自動登錄成功】\n📋 單號：${randomId}\n👤 客戶：${customer}\n🖥️ 機型：${model}\n🔧 狀況：${issue}\n\n已自動同步至管理系統「待指派」區域！`
+            : `✅ 【報修已受理登錄】\n📋 單號：${randomId}\n👤 客戶：${customer}\n🖥️ 機型：${model}\n🔧 狀況：${issue}\n\n已自動建單並同步通知工程團隊，將儘速為您安排處理！`;
+          replyLineMessage(event.replyToken, replyText);
+        }
+
+        // ④ 若報修來自「客戶群組 / 其他對話」，同步推播到鎖定的「公司工程群組」（其他客戶群組看不到）
+        if (engineerGroupId && !isFromEngineerGroup) {
+          try {
+            const engPushText =
+              `🔔 【客戶群組新報修通知】\n` +
+              `📣 來源群組：${sourceGroupName}\n` +
+              `📋 單號：${randomId}\n` +
+              `👤 客戶：${customer}\n` +
+              `🖥️ 機型：${model}\n` +
+              `🔧 問題狀況：${issue}\n` +
+              `📝 原始內容：\n${userText}\n\n` +
+              `已自動寫入叫修系統「待指派」區，請安排工程師處理！`;
+            pushLineMessage(engineerGroupId, engPushText);
+            if (ss) appendPushLog(ss, `✅ 已將 ${randomId} (${sourceGroupName}) 同步推播至工程群組`);
+          } catch (pushErr) {
+            if (ss) appendPushLog(ss, `❌ 推播至工程群組失敗 (${randomId}): ${pushErr.toString()}`);
+          }
         }
       }
     }
+  }
+}
+
+/**
+ * 發送 LINE 主動推播訊息 (Push API，僅供推播至鎖定之工程群組)
+ */
+function pushLineMessage(targetId, text) {
+  if (!LINE_CHANNEL_ACCESS_TOKEN || !targetId) return;
+  const url = "https://api.line.me/v2/bot/message/push";
+  const payload = {
+    to: targetId,
+    messages: [{ type: "text", text: text }]
+  };
+  const resp = UrlFetchApp.fetch(url, {
+    method: "post",
+    contentType: "application/json",
+    headers: { Authorization: "Bearer " + LINE_CHANNEL_ACCESS_TOKEN },
+    payload: JSON.stringify(payload),
+    muteHttpExceptions: true
+  });
+  const code = resp.getResponseCode();
+  if (code !== 200) {
+    throw new Error("LINE Push API 失敗 (" + code + "): " + resp.getContentText());
   }
 }
 
@@ -592,9 +701,9 @@ function sendLineGroupDispatchNotification(targetId, ticket) {
 function testSendPushNotification() {
   const { ss, sysSheet } = getDbSheets();
   appendPushLog(ss, "▶ 手動點擊「執行」測試推播功能中...");
-  let targetId = getSystemSetting(sysSheet, "LINE_GROUP_ID") || getSystemSetting(sysSheet, "LINE_USER_ID");
+  let targetId = getLockedEngineerGroupId(sysSheet) || getSystemSetting(sysSheet, "LINE_USER_ID");
   if (!targetId) {
-    Logger.log("❌ 找不到 LINE_GROUP_ID 或 LINE_USER_ID");
+    Logger.log("❌ 找不到鎖定的工程群組 ID，請先在工程群組傳送「綁定工程群組888」");
     return;
   }
   const testTicket = {
