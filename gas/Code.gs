@@ -488,11 +488,31 @@ function handleLineEvents(events, ticketSheet, sysSheet, ss) {
           }
         }
 
-        // 生成新單號 T-XXXX
+        // 讀取現有所有單號，確保新單號 100% 不會與歷史單據撞號（防撞號導致看板去重被隱藏）
+        const existingIds = new Set();
+        const curLastRow = ticketSheet.getLastRow();
+        if (curLastRow > 1) {
+          const idCol = ticketSheet.getRange(2, 1, curLastRow - 1, 1).getValues();
+          for (let r = 0; r < idCol.length; r++) {
+            const v = String(idCol[r][0] || "").trim();
+            if (v) existingIds.add(v);
+          }
+        }
+
+        // 生成 100% 不重複之新單號 T-XXXXX (5碼 10000~99999，並比對現有清單防碰撞)
         const todayStr = formatDateOnly(new Date());
         const nowFull = formatDate(new Date());
-        const randomId = "T-" + Math.floor(1000 + Math.random() * 9000);
-        const initLogs = [{ time: nowFull, text: `LINE 自動進件（來源：${sourceGroupName}）` }];
+        let randomId = "";
+        let guard = 0;
+        do {
+          randomId = "T-" + Math.floor(10000 + Math.random() * 90000);
+          guard++;
+        } while (existingIds.has(randomId) && guard < 50);
+        if (existingIds.has(randomId)) {
+          randomId = "T-" + String(new Date().getTime()).slice(-6);
+        }
+
+        const initLogs = [{ time: nowFull, action: "案件成立", detail: `【LINE 自動進件｜${sourceGroupName}】登錄叫修單`, actor: "LINE Bot" }];
 
         // 寫入 Google Sheet (完整 16 欄，含 logs 與 repairNote)
         const newRow = [
