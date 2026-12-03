@@ -2277,12 +2277,32 @@ window.onerror = function(msg, url, line, col, error) {
                             </h3>
                             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                 <div>
-                                    <label class="label-style">廠牌（Excel A9）</label>
-                                    <input type="text" v-model="quoteMakerForm.brand" placeholder="例如：RATIONAL" class="input-style font-bold" />
+                                    <label class="label-style">廠牌（Excel A9，可下拉或手打）</label>
+                                    <input type="text" v-model="quoteMakerForm.brand" list="quote-maker-brand-list" autocomplete="off" placeholder="例如：RATIONAL" class="input-style font-bold" />
+                                    <datalist id="quote-maker-brand-list">
+                                        <option value="Rational"></option>
+                                        <option value="Dalla Corte"></option>
+                                        <option value="FRANKE"></option>
+                                        <option value="Slayer"></option>
+                                        <option value="Pacojet"></option>
+                                        <option value="ORVED"></option>
+                                        <option value="TONE"></option>
+                                        <option value="Robot-coupe"></option>
+                                    </datalist>
                                 </div>
                                 <div>
-                                    <label class="label-style">設備名稱（Excel C9）</label>
-                                    <input type="text" v-model="quoteMakerForm.equipmentName" placeholder="例如：萬能蒸烤箱" class="input-style font-bold" />
+                                    <label class="label-style">設備名稱（Excel C9，可下拉或手打）</label>
+                                    <input type="text" v-model="quoteMakerForm.equipmentName" list="quote-maker-equip-list" autocomplete="off" placeholder="例如：萬能蒸烤箱" class="input-style font-bold" />
+                                    <datalist id="quote-maker-equip-list">
+                                        <option value="萬能蒸烤箱"></option>
+                                        <option value="半自動咖啡機"></option>
+                                        <option value="全自動咖啡機"></option>
+                                        <option value="分子料理機"></option>
+                                        <option value="沖煮機"></option>
+                                        <option value="食物處理機"></option>
+                                        <option value="真空包裝機"></option>
+                                        <option value="急速冷凍機"></option>
+                                    </datalist>
                                 </div>
                                 <div class="sm:col-span-2">
                                     <label class="label-style">設備序號 / 機號（Excel F9）</label>
@@ -2302,7 +2322,7 @@ window.onerror = function(msg, url, line, col, error) {
                                 </div>
                                 <div class="pt-2 border-t border-slate-100">
                                     <label class="label-style text-[#0082C3]">承辦人姓名（Excel F53，可修改）</label>
-                                    <input type="text" v-model="quoteMakerForm.handlerName" list="quote-maker-staff-list" placeholder="預設：劉明忠" class="input-style font-bold bg-sky-50/40 border-sky-200" />
+                                    <input type="text" v-model="quoteMakerForm.handlerName" list="quote-maker-staff-list" autocomplete="off" placeholder="例如：劉明忠" class="input-style font-bold bg-sky-50/40 border-sky-200" />
                                 </div>
                                 <datalist id="quote-maker-staff-list">
                                     <option v-for="eng in engineers" :key="'dl_' + eng" :value="eng.split(' ')[0]">{{ eng }}</option>
@@ -7022,13 +7042,13 @@ window.onerror = function(msg, url, line, col, error) {
                     email: '',
                     address: '',
                     outputName: '',
-                    brand: 'RATIONAL',
-                    equipmentName: '萬能蒸烤箱',
+                    brand: '',
+                    equipmentName: '',
                     serialNumber: '',
                     deliveryPlace: '貴公司',
                     validDays: 30,
                     managerName: '葉幸忠',
-                    handlerName: '劉明忠',
+                    handlerName: '',
                     notes: '',
                     items: [
                         createEmptyQuoteItem(),
@@ -7180,13 +7200,13 @@ window.onerror = function(msg, url, line, col, error) {
                     quoteMakerForm.email = '';
                     quoteMakerForm.address = '';
                     quoteMakerForm.outputName = '';
-                    quoteMakerForm.brand = 'RATIONAL';
-                    quoteMakerForm.equipmentName = '萬能蒸烤箱';
+                    quoteMakerForm.brand = '';
+                    quoteMakerForm.equipmentName = '';
                     quoteMakerForm.serialNumber = '';
                     quoteMakerForm.deliveryPlace = '貴公司';
                     quoteMakerForm.validDays = 30;
                     quoteMakerForm.managerName = '葉幸忠';
-                    quoteMakerForm.handlerName = '劉明忠';
+                    quoteMakerForm.handlerName = '';
                     quoteMakerForm.notes = '';
                     quoteMakerForm.items = [
                         createEmptyQuoteItem(),
