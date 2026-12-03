@@ -21,8 +21,9 @@
     <!-- Chart.js 工程師績效分析圖表 -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 
-    <!-- SheetJS (Excel 匯入解析) & jsPDF (老闆評估報告 PDF 匯出) -->
+    <!-- SheetJS (Excel 匯入解析) & ExcelJS (保留原範本格式輸出報價單) & jsPDF (PDF 匯出) -->
     <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
 
     <style type="text/tailwindcss">
@@ -159,6 +160,15 @@ window.onerror = function(msg, url, line, col, error) {
                                 {{ quotingTickets.length }} 筆
                             </span>
                         </div>
+                    </button>
+
+                    <button @click="openQuoteMakerPage(null)" class="w-full flex items-center justify-between px-4 py-3 rounded-xl text-sm font-bold transition-all active:scale-[0.99] group" :class="activeView === 'quoteMaker' ? 'bg-teal-600 text-white shadow-md shadow-teal-600/25 ring-2 ring-teal-300' : 'bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200'">
+                        <span class="flex items-center gap-2.5">
+                            <l-icon name="file-pen-line" class="w-4 h-4"></l-icon>
+                            <span>報價單製作</span>
+                        </span>
+                        <span v-if="activeView === 'quoteMaker'" class="text-[10px] font-extrabold bg-white/20 px-2 py-0.5 rounded-full">目前頁面</span>
+                        <l-icon v-else name="chevron-right" class="w-4 h-4 opacity-70 group-hover:translate-x-0.5 transition-transform"></l-icon>
                     </button>
 
                     <button @click="openHistoryPage" class="w-full flex items-center justify-between px-4 py-3 rounded-xl text-sm font-bold transition-all active:scale-[0.99] group" :class="activeView === 'history' ? 'bg-sky-600 text-white shadow-md shadow-sky-600/25 ring-2 ring-sky-300' : 'bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200'">
@@ -774,19 +784,29 @@ window.onerror = function(msg, url, line, col, error) {
 
                             <!-- 右側：報價單與附件上傳/預覽專區 (5 cols) -->
                             <div class="lg:col-span-5 bg-purple-50/40 border border-purple-200/80 rounded-xl p-4 space-y-3">
-                                <div class="flex items-center justify-between gap-2">
+                                <div class="flex items-center justify-between gap-2 flex-wrap">
                                     <div class="text-xs font-extrabold text-purple-900 flex items-center gap-1.5">
                                         <l-icon name="file-text" class="w-4 h-4 text-purple-600"></l-icon>
                                         <span>報價單與附件檔案 ({{ (ticket.attachments || []).length }} / 10)</span>
                                     </div>
-                                    <button
-                                        @click="triggerQuoteFileUpload(ticket)"
-                                        :disabled="uploadingQuoteTicketId === ticket.id"
-                                        class="flex items-center gap-1.5 bg-purple-600 hover:bg-purple-700 disabled:bg-purple-300 text-white px-3.5 py-2 rounded-xl text-xs font-bold shadow-sm shadow-purple-600/20 transition-all active:scale-95"
-                                    >
-                                        <l-icon name="upload" class="w-3.5 h-3.5"></l-icon>
-                                        {{ uploadingQuoteTicketId === ticket.id ? '上傳雲端中...' : '上傳報價單 (PDF/圖片)' }}
-                                    </button>
+                                    <div class="flex items-center gap-1.5 flex-wrap">
+                                        <button
+                                            @click="openQuoteMakerPage(ticket)"
+                                            class="flex items-center gap-1.5 bg-teal-600 hover:bg-teal-700 text-white px-3 py-2 rounded-xl text-xs font-bold shadow-sm shadow-teal-600/20 transition-all active:scale-95"
+                                            title="自動帶入此單客戶與機型資料製作正式報價單"
+                                        >
+                                            <l-icon name="file-pen-line" class="w-3.5 h-3.5"></l-icon>
+                                            製作報價單
+                                        </button>
+                                        <button
+                                            @click="triggerQuoteFileUpload(ticket)"
+                                            :disabled="uploadingQuoteTicketId === ticket.id"
+                                            class="flex items-center gap-1.5 bg-purple-600 hover:bg-purple-700 disabled:bg-purple-300 text-white px-3 py-2 rounded-xl text-xs font-bold shadow-sm shadow-purple-600/20 transition-all active:scale-95"
+                                        >
+                                            <l-icon name="upload" class="w-3.5 h-3.5"></l-icon>
+                                            {{ uploadingQuoteTicketId === ticket.id ? '上傳雲端中...' : '上傳報價單' }}
+                                        </button>
+                                    </div>
                                 </div>
 
                                 <!-- 上傳進度提示 -->
@@ -2072,6 +2092,480 @@ window.onerror = function(msg, url, line, col, error) {
                             </div>
                         </div>
 
+                    </div>
+                </div>
+            </template>
+
+            <!-- ====================================================================== -->
+            <!-- 公開功能：報價單製作中心 (內建立智傑正式範本 + 帶入叫修單 + Excel/PDF/回存三合一) -->
+            <!-- ====================================================================== -->
+            <template v-else-if="activeView === 'quoteMaker'">
+                <div class="space-y-6">
+                    <!-- 隱藏自訂範本 / 讀取舊報價單 Excel 檔案選擇器 -->
+                    <input
+                        id="quote-maker-template-input"
+                        type="file"
+                        accept=".xlsx"
+                        class="hidden"
+                        @change="handleQuoteMakerTemplateUpload"
+                    />
+
+                    <!-- 頂部功能操作列 -->
+                    <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden">
+                        <div class="h-1 w-full bg-gradient-to-r from-[#F7E318] via-[#EE3B2B] to-[#009CE0]"></div>
+                        <div class="p-5 md:p-6 flex flex-col xl:flex-row justify-between items-start xl:items-center gap-4">
+                            <div class="flex items-center gap-3.5">
+                                <div class="bg-gradient-to-br from-teal-600 to-[#009CE0] text-white p-3 rounded-2xl shadow-md shadow-teal-600/20 shrink-0">
+                                    <l-icon name="file-pen-line" class="w-6 h-6"></l-icon>
+                                </div>
+                                <div>
+                                    <div class="flex items-center gap-2 flex-wrap">
+                                        <h2 class="text-xl font-black text-[#0F1B44]">報價單製作中心（立智傑正式範本）</h2>
+                                        <span class="text-[11px] font-extrabold bg-teal-50 text-teal-700 border border-teal-200 px-2.5 py-0.5 rounded-full">
+                                            {{ quoteMakerCustomTemplateName ? '自訂範本：' + quoteMakerCustomTemplateName : '已內建公司標準範本' }}
+                                        </span>
+                                        <span v-if="quoteMakerLinkedTicket" class="text-[11px] font-extrabold bg-purple-50 text-purple-700 border border-purple-200 px-2.5 py-0.5 rounded-full">
+                                            🔗 已連動單號：{{ quoteMakerLinkedTicket.id }}（{{ quoteMakerLinkedTicket.customer }}）
+                                        </span>
+                                    </div>
+                                    <p class="text-xs text-slate-500 font-medium mt-1">
+                                        可直接從叫修單一鍵帶入客戶與機型資料，支援「下載正式 Excel (.xlsx)」、「下載正式 A4 PDF」與「一鍵存回叫修單附件並標記已報價」三合一！
+                                    </p>
+                                </div>
+                            </div>
+
+                            <!-- 三合一輸出按鈕群 -->
+                            <div class="flex flex-wrap items-center gap-2 w-full xl:w-auto justify-end">
+                                <button
+                                    type="button"
+                                    @click="exportQuoteMakerExcel"
+                                    :disabled="isQuoteMakerBusy"
+                                    class="bg-emerald-600 hover:bg-emerald-700 disabled:bg-emerald-300 text-white px-4 py-2.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-md shadow-emerald-600/20 transition-all active:scale-95"
+                                >
+                                    <l-icon name="file-spreadsheet" class="w-4 h-4"></l-icon>
+                                    下載 Excel (.xlsx)
+                                </button>
+                                <button
+                                    type="button"
+                                    @click="exportQuoteMakerPDF"
+                                    :disabled="isQuoteMakerBusy"
+                                    class="bg-gradient-to-r from-[#132356] to-[#009CE0] hover:from-[#0F1B44] hover:to-[#0284C7] disabled:opacity-50 text-white px-4 py-2.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-md shadow-[#132356]/20 transition-all active:scale-95"
+                                >
+                                    <l-icon name="file-down" class="w-4 h-4"></l-icon>
+                                    下載正式 PDF
+                                </button>
+                                <button
+                                    type="button"
+                                    @click="saveQuoteMakerPdfToTicket"
+                                    :disabled="isQuoteMakerBusy || !quoteMakerLinkedTicket"
+                                    :title="quoteMakerLinkedTicket ? '產出正式 PDF 並直接上傳至該叫修單附件，同時標記為「已報價」' : '請先從下方選擇一筆關聯叫修單'"
+                                    class="bg-purple-600 hover:bg-purple-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white px-4 py-2.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-md shadow-purple-600/20 transition-all active:scale-95"
+                                >
+                                    <l-icon :name="isQuoteMakerBusy ? 'refresh-cw' : 'cloud-upload'" class="w-4 h-4" :class="isQuoteMakerBusy ? 'animate-spin' : ''"></l-icon>
+                                    存回叫修單並標記已報價
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- 關聯叫修單一鍵帶入列 ＋ 自訂範本切換 -->
+                        <div class="px-5 md:px-6 py-4 bg-slate-50/90 border-t border-slate-200/80 flex flex-col lg:flex-row items-stretch lg:items-end gap-3">
+                            <div class="flex-1">
+                                <label class="text-[11px] font-extrabold text-slate-600 block mb-1">🔗 從叫修單據一鍵帶入客戶 / 機型 / 工程師資料（選填）</label>
+                                <div class="flex items-center gap-2">
+                                    <select v-model="quoteMakerSelectedTicketId" @change="applyTicketToQuoteMaker(quoteMakerSelectedTicketId)" class="input-style bg-white py-2 text-xs font-bold flex-1">
+                                        <option value="">-- 不關聯叫修單（手動空白填寫）--</option>
+                                        <optgroup label="📌 目前「報價中」案件（推薦）">
+                                            <option v-for="t in quotingTickets" :key="'q_' + t.id" :value="t.id">
+                                                [{{ t.quoteState || '未報價' }}] {{ t.id }}｜{{ t.customer }}｜{{ t.model || '未填機型' }}（{{ t.engineer }}）
+                                            </option>
+                                        </optgroup>
+                                        <optgroup label="📋 其他未封存進行中案件">
+                                            <option v-for="t in quoteMakerOtherActiveTickets" :key="'a_' + t.id" :value="t.id">
+                                                [{{ t.status }}] {{ t.id }}｜{{ t.customer }}｜{{ t.model || '未填機型' }}（{{ t.engineer }}）
+                                            </option>
+                                        </optgroup>
+                                    </select>
+                                    <button v-if="quoteMakerSelectedTicketId" type="button" @click="applyTicketToQuoteMaker(quoteMakerSelectedTicketId)" class="bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 px-3 py-2 rounded-xl text-xs font-bold shrink-0">
+                                        重新帶入
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="flex items-center gap-2 shrink-0 flex-wrap">
+                                <button type="button" @click="triggerQuoteMakerTemplateUpload" class="bg-white hover:bg-sky-50 text-slate-700 border border-slate-200 px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5" title="可上傳舊報價單 Excel 讀取內容，或改用新版範本">
+                                    <l-icon name="folder-open" class="w-3.5 h-3.5 text-[#009CE0]"></l-icon> 讀取 / 換用 Excel 範本
+                                </button>
+                                <button v-if="quoteMakerCustomTemplateName" type="button" @click="resetQuoteMakerToBuiltinTemplate" class="bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 px-3 py-2 rounded-xl text-xs font-bold">
+                                    恢復內建範本
+                                </button>
+                                <button type="button" @click="resetQuoteMakerForm" class="bg-white hover:bg-rose-50 text-slate-600 hover:text-rose-700 border border-slate-200 px-3 py-2 rounded-xl text-xs font-bold">
+                                    清空表單
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 狀態 / 錯誤提示條 -->
+                    <div v-if="quoteMakerStatusText" class="bg-emerald-50 border border-emerald-200 text-emerald-800 px-4 py-3 rounded-xl text-xs font-bold flex items-center justify-between gap-2">
+                        <span class="flex items-center gap-2">
+                            <l-icon name="check-circle-2" class="w-4 h-4 text-emerald-600 shrink-0"></l-icon>
+                            <span>{{ quoteMakerStatusText }}</span>
+                        </span>
+                        <button type="button" @click="quoteMakerStatusText = ''" class="text-emerald-500 hover:text-emerald-800"><l-icon name="x" class="w-4 h-4"></l-icon></button>
+                    </div>
+                    <div v-if="quoteMakerErrorText" class="bg-rose-50 border border-rose-200 text-rose-700 px-4 py-3 rounded-xl text-xs font-bold flex items-center justify-between gap-2">
+                        <span class="flex items-center gap-2">
+                            <l-icon name="alert-circle" class="w-4 h-4 shrink-0"></l-icon>
+                            <span>{{ quoteMakerErrorText }}</span>
+                        </span>
+                        <button type="button" @click="quoteMakerErrorText = ''" class="text-rose-400 hover:text-rose-700"><l-icon name="x" class="w-4 h-4"></l-icon></button>
+                    </div>
+
+                    <!-- 表單編輯區塊 -->
+                    <div class="grid grid-cols-1 xl:grid-cols-12 gap-5">
+                        <!-- 左側：客戶基本資料 (7 cols) -->
+                        <div class="xl:col-span-7 bg-white p-5 rounded-2xl shadow-sm border border-slate-200/80 space-y-4">
+                            <h3 class="text-sm font-black text-[#0F1B44] flex items-center gap-2 border-b border-slate-100 pb-2.5">
+                                <l-icon name="building-2" class="w-4 h-4 text-[#009CE0]"></l-icon>
+                                客戶基本資料與檔名設定
+                            </h3>
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                <div>
+                                    <label class="label-style">報價日期</label>
+                                    <input type="date" v-model="quoteMakerForm.quoteDate" class="input-style" />
+                                </div>
+                                <div class="sm:col-span-2">
+                                    <label class="label-style">寶號 / 客戶名稱</label>
+                                    <input type="text" v-model="quoteMakerForm.customerName" placeholder="例如：嘉豪團膳便當工廠" class="input-style font-bold" />
+                                </div>
+                                <div>
+                                    <label class="label-style">負責人 / 聯絡人</label>
+                                    <input type="text" v-model="quoteMakerForm.contactName" placeholder="例如：蕭先生" class="input-style" />
+                                </div>
+                                <div>
+                                    <label class="label-style">統一編號</label>
+                                    <input type="text" v-model="quoteMakerForm.taxId" inputmode="numeric" placeholder="8碼統編" class="input-style" />
+                                </div>
+                                <div>
+                                    <label class="label-style">聯絡電話</label>
+                                    <input type="text" v-model="quoteMakerForm.phone" placeholder="市話或手機" class="input-style" />
+                                </div>
+                                <div class="sm:col-span-2">
+                                    <label class="label-style">客戶地址</label>
+                                    <input type="text" v-model="quoteMakerForm.address" placeholder="縣市與詳細地址" class="input-style" />
+                                </div>
+                                <div>
+                                    <label class="label-style">傳真</label>
+                                    <input type="text" v-model="quoteMakerForm.fax" placeholder="選填" class="input-style" />
+                                </div>
+                                <div class="sm:col-span-2">
+                                    <label class="label-style">Email</label>
+                                    <input type="email" v-model="quoteMakerForm.email" placeholder="選填" class="input-style" />
+                                </div>
+                                <div>
+                                    <label class="label-style">輸出檔名（自動帶客戶名）</label>
+                                    <input type="text" v-model="quoteMakerForm.outputName" placeholder="留空自動命名" class="input-style text-xs" />
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 右側：設備主機資訊與簽核人員（可修改）(5 cols) -->
+                        <div class="xl:col-span-5 bg-white p-5 rounded-2xl shadow-sm border border-slate-200/80 space-y-4">
+                            <h3 class="text-sm font-black text-[#0F1B44] flex items-center gap-2 border-b border-slate-100 pb-2.5">
+                                <l-icon name="cpu" class="w-4 h-4 text-teal-600"></l-icon>
+                                報修設備資訊 ＆ 簽核人員（皆可修改）
+                            </h3>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div>
+                                    <label class="label-style">廠牌（Excel A9）</label>
+                                    <input type="text" v-model="quoteMakerForm.brand" placeholder="例如：RATIONAL" class="input-style font-bold" />
+                                </div>
+                                <div>
+                                    <label class="label-style">設備名稱（Excel C9）</label>
+                                    <input type="text" v-model="quoteMakerForm.equipmentName" placeholder="例如：萬能蒸烤箱" class="input-style font-bold" />
+                                </div>
+                                <div class="sm:col-span-2">
+                                    <label class="label-style">設備序號 / 機號（Excel F9）</label>
+                                    <input type="text" v-model="quoteMakerForm.serialNumber" placeholder="例如：G22SJ24023118268" class="input-style font-mono" />
+                                </div>
+                                <div>
+                                    <label class="label-style">交貨地點（Excel F23）</label>
+                                    <input type="text" v-model="quoteMakerForm.deliveryPlace" placeholder="預設：貴公司" class="input-style" />
+                                </div>
+                                <div>
+                                    <label class="label-style">報價有效天數</label>
+                                    <input type="number" v-model.number="quoteMakerForm.validDays" min="1" max="180" class="input-style" />
+                                </div>
+                                <div class="pt-2 border-t border-slate-100">
+                                    <label class="label-style text-teal-700">經理姓名（Excel E53，可修改）</label>
+                                    <input type="text" v-model="quoteMakerForm.managerName" list="quote-maker-staff-list" placeholder="預設：葉幸忠" class="input-style font-bold bg-teal-50/40 border-teal-200" />
+                                </div>
+                                <div class="pt-2 border-t border-slate-100">
+                                    <label class="label-style text-[#0082C3]">承辦人姓名（Excel F53，可修改）</label>
+                                    <input type="text" v-model="quoteMakerForm.handlerName" list="quote-maker-staff-list" placeholder="預設：劉明忠" class="input-style font-bold bg-sky-50/40 border-sky-200" />
+                                </div>
+                                <datalist id="quote-maker-staff-list">
+                                    <option v-for="eng in engineers" :key="'dl_' + eng" :value="eng.split(' ')[0]">{{ eng }}</option>
+                                </datalist>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 報價明細表（精簡橫列 + 即時含稅金額試算 + 快捷按鈕） -->
+                    <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200/80 space-y-4">
+                        <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-slate-100 pb-3">
+                            <div>
+                                <h3 class="text-sm font-black text-[#0F1B44] flex items-center gap-2">
+                                    <l-icon name="list-ordered" class="w-4 h-4 text-amber-600"></l-icon>
+                                    報價明細項目（對應 Excel 第 10～19 列，目前 {{ quoteMakerForm.items.length }} / 10 筆）
+                                </h3>
+                                <p class="text-[11px] text-slate-400 font-medium mt-0.5">輸入數量與單價會自動計算總價並寫入 Excel 公式；如需客製金額亦可直接填寫「手動總價」覆蓋。</p>
+                            </div>
+                            <div class="flex flex-wrap items-center gap-1.5">
+                                <button type="button" @click="addQuoteMakerItem()" :disabled="quoteMakerForm.items.length >= 10" class="bg-[#132356] hover:bg-[#0F1B44] disabled:bg-slate-300 text-white px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1">
+                                    <l-icon name="plus" class="w-3.5 h-3.5"></l-icon> 新增空白列
+                                </button>
+                                <button type="button" @click="addQuoteMakerPreset('工資', 1, '小時', 800)" :disabled="quoteMakerForm.items.length >= 10" class="bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 px-3 py-1.5 rounded-xl text-xs font-bold">
+                                    + 工資 ($800/時)
+                                </button>
+                                <button type="button" @click="addQuoteMakerPreset('車資', 1, '式', 800)" :disabled="quoteMakerForm.items.length >= 10" class="bg-sky-50 hover:bg-sky-100 text-[#0082C3] border border-sky-200 px-3 py-1.5 rounded-xl text-xs font-bold">
+                                    + 車資 ($800/式)
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left border-collapse text-xs min-w-[760px]">
+                                <thead>
+                                    <tr class="bg-slate-100 text-slate-600 border-y border-slate-200">
+                                        <th class="py-2 px-2 w-10 text-center font-extrabold">#</th>
+                                        <th class="py-2 px-2 font-extrabold">貨品名稱（C欄）</th>
+                                        <th class="py-2 px-2 font-extrabold">機型 / 說明（F欄）</th>
+                                        <th class="py-2 px-2 w-20 font-extrabold">數量（I）</th>
+                                        <th class="py-2 px-2 w-20 font-extrabold">單位（J）</th>
+                                        <th class="py-2 px-2 w-28 font-extrabold">單價（K）</th>
+                                        <th class="py-2 px-2 w-28 font-extrabold">總價（M，自動/手改）</th>
+                                        <th class="py-2 px-2 w-10 text-center font-extrabold">刪</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-slate-100">
+                                    <tr v-for="(item, idx) in quoteMakerForm.items" :key="idx" class="hover:bg-slate-50/70">
+                                        <td class="py-2 px-2 text-center font-black text-slate-400">{{ idx + 1 }}</td>
+                                        <td class="py-1.5 px-1.5">
+                                            <input type="text" v-model="item.name" placeholder="例：20.00.399P 門膠條" class="input-style py-1.5 px-2 text-xs" />
+                                        </td>
+                                        <td class="py-1.5 px-1.5">
+                                            <input type="text" v-model="item.model" placeholder="例：工資 / 車資 / 規格說明" class="input-style py-1.5 px-2 text-xs" />
+                                        </td>
+                                        <td class="py-1.5 px-1.5">
+                                            <input type="number" step="0.01" v-model="item.qty" placeholder="1" class="input-style py-1.5 px-2 text-xs text-right" />
+                                        </td>
+                                        <td class="py-1.5 px-1.5">
+                                            <input type="text" v-model="item.unit" placeholder="條/式/小時" class="input-style py-1.5 px-2 text-xs text-center" />
+                                        </td>
+                                        <td class="py-1.5 px-1.5">
+                                            <input type="number" step="1" v-model="item.price" placeholder="0" class="input-style py-1.5 px-2 text-xs text-right" />
+                                        </td>
+                                        <td class="py-1.5 px-1.5">
+                                            <input type="number" step="1" v-model="item.manualTotal" :placeholder="getQuoteMakerRowTotal(item) ? String(getQuoteMakerRowTotal(item)) : '自動'" class="input-style py-1.5 px-2 text-xs text-right font-bold text-[#0F1B44]" />
+                                        </td>
+                                        <td class="py-1.5 px-1.5 text-center">
+                                            <button type="button" @click="removeQuoteMakerItem(idx)" class="text-slate-400 hover:text-rose-600 p-1 rounded-lg hover:bg-rose-50" title="刪除此列">
+                                                <l-icon name="trash-2" class="w-4 h-4"></l-icon>
+                                            </button>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <!-- 備註與即時含稅試算摘要 -->
+                        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 pt-3 border-t border-slate-100 items-start">
+                            <div class="lg:col-span-7">
+                                <label class="label-style">備註內容（Excel A20）</label>
+                                <textarea v-model="quoteMakerForm.notes" rows="3" placeholder="可填寫維修說明、保固條款或交期備註..." class="input-style text-xs"></textarea>
+                            </div>
+                            <div class="lg:col-span-5 bg-gradient-to-br from-[#EBF5FC] to-white border border-sky-200/80 rounded-2xl p-4 space-y-2">
+                                <div class="flex items-center justify-between text-xs font-bold text-slate-600">
+                                    <span>未稅小計（M20）</span>
+                                    <span class="font-mono text-sm text-slate-800">NT$ {{ quoteMakerTotals.subtotal.toLocaleString() }}</span>
+                                </div>
+                                <div class="flex items-center justify-between text-xs font-bold text-slate-600">
+                                    <span>5% 營業稅（M21）</span>
+                                    <span class="font-mono text-sm text-slate-800">NT$ {{ quoteMakerTotals.tax.toLocaleString() }}</span>
+                                </div>
+                                <div class="flex items-center justify-between pt-2 border-t border-sky-200 text-sm font-black text-[#0F1B44]">
+                                    <span>總金額（含稅 M22）</span>
+                                    <span class="font-mono text-xl text-[#0082C3]">NT$ {{ quoteMakerTotals.grandTotal.toLocaleString() }}</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 正式 A4 報價單即時預覽區（同時作為高畫質 PDF 匯出來源） -->
+                    <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200/80 space-y-4">
+                        <div class="flex items-center justify-between flex-wrap gap-2">
+                            <div>
+                                <h3 class="text-sm font-black text-[#0F1B44] flex items-center gap-2">
+                                    <l-icon name="eye" class="w-4 h-4 text-[#009CE0]"></l-icon>
+                                    立智傑正式 A4 報價單即時預覽（PDF 輸出即為此正式版面）
+                                </h3>
+                                <p class="text-[11px] text-slate-400 font-medium mt-0.5">所見即所得，確認無誤後即可點上方「下載正式 PDF」或「存回叫修單並標記已報價」</p>
+                            </div>
+                            <button type="button" @click="showQuoteMakerPreview = !showQuoteMakerPreview" class="bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1.5 rounded-xl text-xs font-bold">
+                                {{ showQuoteMakerPreview ? '收合預覽' : '展開預覽' }}
+                            </button>
+                        </div>
+
+                        <div v-show="showQuoteMakerPreview" class="overflow-x-auto pb-2 bg-slate-100/80 rounded-xl p-4 flex justify-center">
+                            <div
+                                id="quote-maker-a4-preview"
+                                class="bg-white text-black shadow-lg border border-slate-300 shrink-0"
+                                style="width: 794px; padding: 26px 30px; font-family: 'Microsoft JhengHei', 'Noto Sans TC', sans-serif; line-height: 1.35;"
+                            >
+                                <!-- 公司抬頭與 LOGO -->
+                                <div class="flex items-center justify-between border-b-2 border-[#0F1B44] pb-2 mb-2">
+                                    <div class="flex items-center gap-3">
+                                        <img src="./logo.png" alt="Inno LOGO" style="width: 54px; height: 54px; object-fit: contain;" />
+                                        <div>
+                                            <div style="font-size: 20px; font-weight: 900; letter-spacing: 2px; color: #0F1B44;">立智傑國際股份有限公司</div>
+                                            <div style="font-size: 11px; color: #334155;">24155 新北市三重區溪尾街14號4樓之6</div>
+                                            <div style="font-size: 11px; color: #334155;">電話: 02-2280-8668 &nbsp;&nbsp;&nbsp; 傳真: 02-2280-9698</div>
+                                        </div>
+                                    </div>
+                                    <div class="text-right">
+                                        <div style="font-size: 22px; font-weight: 900; letter-spacing: 8px; color: #0F1B44;">報 價 單</div>
+                                        <div style="font-size: 11px; font-weight: 700; color: #334155; margin-top: 2px;">日期：{{ quoteMakerForm.quoteDate || '-' }}</div>
+                                    </div>
+                                </div>
+
+                                <!-- 客戶基本資料表 -->
+                                <table class="w-full border-collapse mb-2" style="font-size: 11px; border: 1.5px solid #1e293b;">
+                                    <tbody>
+                                        <tr>
+                                            <td class="border border-slate-500 bg-slate-100 font-bold text-center px-1.5 py-1" style="width: 11%;">寶　號</td>
+                                            <td class="border border-slate-500 px-2 py-1 font-bold" style="width: 31%;">{{ quoteMakerForm.customerName }}</td>
+                                            <td class="border border-slate-500 bg-slate-100 font-bold text-center px-1.5 py-1" style="width: 10%;">負責人</td>
+                                            <td class="border border-slate-500 px-2 py-1" style="width: 18%;">{{ quoteMakerForm.contactName }}</td>
+                                            <td class="border border-slate-500 bg-slate-100 font-bold text-center px-1.5 py-1" style="width: 12%;">統一編號</td>
+                                            <td class="border border-slate-500 px-2 py-1 font-mono" style="width: 18%;">{{ quoteMakerForm.taxId }}</td>
+                                        </tr>
+                                        <tr>
+                                            <td class="border border-slate-500 bg-slate-100 font-bold text-center px-1.5 py-1">電　話</td>
+                                            <td class="border border-slate-500 px-2 py-1 font-mono">{{ quoteMakerForm.phone }}</td>
+                                            <td class="border border-slate-500 bg-slate-100 font-bold text-center px-1.5 py-1">地　址</td>
+                                            <td class="border border-slate-500 px-2 py-1" colspan="3">{{ quoteMakerForm.address }}</td>
+                                        </tr>
+                                        <tr>
+                                            <td class="border border-slate-500 bg-slate-100 font-bold text-center px-1.5 py-1">傳　真</td>
+                                            <td class="border border-slate-500 px-2 py-1 font-mono">{{ quoteMakerForm.fax }}</td>
+                                            <td class="border border-slate-500 bg-slate-100 font-bold text-center px-1.5 py-1">Email</td>
+                                            <td class="border border-slate-500 px-2 py-1" colspan="3">{{ quoteMakerForm.email }}</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+
+                                <!-- 報價明細表 -->
+                                <table class="w-full border-collapse mb-2" style="font-size: 11px; border: 1.5px solid #1e293b;">
+                                    <thead>
+                                        <tr class="bg-slate-200 font-bold text-center">
+                                            <th class="border border-slate-500 py-1 px-1" style="width: 13%;">廠　牌</th>
+                                            <th class="border border-slate-500 py-1 px-1" style="width: 26%;">貨品名稱</th>
+                                            <th class="border border-slate-500 py-1 px-1" style="width: 25%;">機　型 / 說　明</th>
+                                            <th class="border border-slate-500 py-1 px-1" style="width: 8%;">數量</th>
+                                            <th class="border border-slate-500 py-1 px-1" style="width: 6%;">單位</th>
+                                            <th class="border border-slate-500 py-1 px-1" style="width: 11%;">單　價</th>
+                                            <th class="border border-slate-500 py-1 px-1" style="width: 11%;">總　價</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <!-- 第 9 列：主設備資訊 -->
+                                        <tr style="height: 22px;">
+                                            <td class="border border-slate-400 px-1.5 py-0.5 text-center font-bold">{{ quoteMakerForm.brand }}</td>
+                                            <td class="border border-slate-400 px-1.5 py-0.5 font-bold">{{ quoteMakerForm.equipmentName }}</td>
+                                            <td class="border border-slate-400 px-1.5 py-0.5 font-mono text-[10.5px]">{{ quoteMakerForm.serialNumber }}</td>
+                                            <td class="border border-slate-400 px-1 py-0.5 text-center">{{ quoteMakerForm.equipmentName ? 1 : '' }}</td>
+                                            <td class="border border-slate-400 px-1 py-0.5 text-center">{{ quoteMakerForm.equipmentName ? '台' : '' }}</td>
+                                            <td class="border border-slate-400 px-1.5 py-0.5 text-right"></td>
+                                            <td class="border border-slate-400 px-1.5 py-0.5 text-right"></td>
+                                        </tr>
+                                        <!-- 第 10~19 列：明細項目 (固定維持至少 8 列美觀高度) -->
+                                        <tr v-for="idx in Math.max(8, quoteMakerForm.items.length)" :key="'pv_' + idx" style="height: 21px;">
+                                            <td class="border border-slate-400 px-1.5 py-0.5"></td>
+                                            <td class="border border-slate-400 px-1.5 py-0.5">{{ quoteMakerForm.items[idx - 1] ? quoteMakerForm.items[idx - 1].name : '' }}</td>
+                                            <td class="border border-slate-400 px-1.5 py-0.5">{{ quoteMakerForm.items[idx - 1] ? quoteMakerForm.items[idx - 1].model : '' }}</td>
+                                            <td class="border border-slate-400 px-1 py-0.5 text-center font-mono">{{ quoteMakerForm.items[idx - 1] && quoteMakerForm.items[idx - 1].qty !== '' ? quoteMakerForm.items[idx - 1].qty : '' }}</td>
+                                            <td class="border border-slate-400 px-1 py-0.5 text-center">{{ quoteMakerForm.items[idx - 1] ? quoteMakerForm.items[idx - 1].unit : '' }}</td>
+                                            <td class="border border-slate-400 px-1.5 py-0.5 text-right font-mono">{{ quoteMakerForm.items[idx - 1] && quoteMakerForm.items[idx - 1].price !== '' ? Number(quoteMakerForm.items[idx - 1].price).toLocaleString() : '' }}</td>
+                                            <td class="border border-slate-400 px-1.5 py-0.5 text-right font-mono font-bold">{{ quoteMakerForm.items[idx - 1] && getQuoteMakerRowTotal(quoteMakerForm.items[idx - 1]) !== null ? getQuoteMakerRowTotal(quoteMakerForm.items[idx - 1]).toLocaleString() : '' }}</td>
+                                        </tr>
+                                        <!-- 備註 + 小計 / 稅額 / 含稅總金額 -->
+                                        <tr>
+                                            <td class="border border-slate-500 px-2 py-1 align-top" colspan="5" rowspan="2">
+                                                <div class="font-bold text-[10.5px]">備註：</div>
+                                                <div class="whitespace-pre-line text-[10.5px] text-slate-700">{{ quoteMakerForm.notes }}</div>
+                                            </td>
+                                            <td class="border border-slate-500 bg-slate-100 font-bold text-center py-1">小計</td>
+                                            <td class="border border-slate-500 px-1.5 py-1 text-right font-mono font-bold">{{ quoteMakerTotals.subtotal.toLocaleString() }}</td>
+                                        </tr>
+                                        <tr>
+                                            <td class="border border-slate-500 bg-slate-100 font-bold text-center py-1">5% 營業稅</td>
+                                            <td class="border border-slate-500 px-1.5 py-1 text-right font-mono font-bold">{{ quoteMakerTotals.tax.toLocaleString() }}</td>
+                                        </tr>
+                                        <tr>
+                                            <td class="border border-slate-500 bg-slate-100 font-bold text-center py-1">貨款金額</td>
+                                            <td class="border border-slate-500 px-2 py-1 font-mono font-black text-sm text-[#0F1B44]" colspan="4">NT$ {{ quoteMakerTotals.grandTotal.toLocaleString() }}</td>
+                                            <td class="border border-slate-500 bg-slate-200 font-black text-center py-1">總金額(含稅)</td>
+                                            <td class="border border-slate-500 px-1.5 py-1 text-right font-mono font-black text-sm text-[#0F1B44]">{{ quoteMakerTotals.grandTotal.toLocaleString() }}</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+
+                                <!-- 交貨與有效日期 -->
+                                <table class="w-full border-collapse mb-2" style="font-size: 10.5px; border: 1.5px solid #1e293b;">
+                                    <tbody>
+                                        <tr>
+                                            <td class="border border-slate-500 bg-slate-100 font-bold text-center py-1" style="width: 13%;">交貨時間</td>
+                                            <td class="border border-slate-500 px-2 py-1" style="width: 24%;">確認訂購後另約</td>
+                                            <td class="border border-slate-500 bg-slate-100 font-bold text-center py-1" style="width: 13%;">交貨地點</td>
+                                            <td class="border border-slate-500 px-2 py-1" style="width: 50%;">{{ quoteMakerForm.deliveryPlace || '貴公司' }}</td>
+                                        </tr>
+                                        <tr>
+                                            <td class="border border-slate-500 bg-slate-100 font-bold text-center py-1">報價日期</td>
+                                            <td class="border border-slate-500 px-2 py-1 font-mono">{{ quoteMakerForm.quoteDate || '-' }}</td>
+                                            <td class="border border-slate-500 bg-slate-100 font-bold text-center py-1">有效期限</td>
+                                            <td class="border border-slate-500 px-2 py-1">報價後 {{ quoteMakerForm.validDays || 30 }} 日內有效（至 <span class="font-mono font-bold">{{ quoteMakerValidUntil }}</span> 止）</td>
+                                        </tr>
+                                        <tr>
+                                            <td class="border border-slate-500 bg-slate-100 font-bold text-center py-1">付款方式</td>
+                                            <td class="border border-slate-500 px-2 py-1 leading-relaxed" colspan="3">
+                                                １．定金：總金額 30% &nbsp;&nbsp; □ 現金 &nbsp;&nbsp; □ 支票（銀行：_______ 分行：_______ 帳號：_______ 票號：_______ 到期日：_______）<br/>
+                                                ２．餘款：總金額 70% 於裝機試車完後 7 日內付清。
+                                            </td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+
+                                <!-- 正式合約條款 (比照立智傑報價單範本) -->
+                                <div class="border border-slate-600 px-2.5 py-2 mb-3" style="font-size: 9px; line-height: 1.42; color: #1e293b;">
+                                    <div class="font-bold mb-0.5">買方與賣方於本合約書簽名時，即視為雙方同意成立本合約書並遵守如後約定：</div>
+                                    <div><b>一、訂購與交貨：</b>1. 凡雙方訂購貨品之名稱、機型、廠牌、數量、總價等皆以本契約書為準。2. 交貨時間、交貨地點依合約書明載明者為據。</div>
+                                    <div><b>二、付款辦法：</b>1. 所有貨款之支付由電匯方式或買方開「立智傑國際股份有限公司」抬頭並劃線之支票。2. 定金一律以現金或現金票支付。3. 餘款之付清期限：裝機試車後 7 日內付清。4. <b>第一銀行天母分行 帳號：190-10-123859</b></div>
+                                    <div><b>三、貨品驗收：</b>1. 裝機試車後，七日內須完成驗收。2. 貨品有不合格或損壞之情形買方應於驗收完成後二日內通知賣方，則賣方不負瑕疵擔保責任，正常目視無法辨識的情形應不在此限。</div>
+                                    <div><b>四、所有權移轉時間：</b>貨款未全數付清前，賣方仍保留貨品所有權，非經賣方同意不得將貨品出售、設定質權、抵押權或為任何有損於本公司權益之負擔或處分行為。</div>
+                                    <div><b>五、違約罰則：</b>1. 本合約一經生效，買方除有可歸責賣方之理由外，不得退購，否則以違約論，定金沒收。如已出貨者，需保持包裝完整且機器未經使用，另需收取來回運費及倉儲手續費（台北市內，來回運費及搬運：$8,000，倉儲費：$4,000）。2. 違反本合約第四條規定者，本合約即視為解除，無須再知會買方（賣方得隨時取回該貨品），已付之定金及價款當作懲罰性違約金，買方不得要求退還。</div>
+                                    <div><b>六、其他情形：</b>1. 關於由本合約所生之訴訟，雙方同意以台北地方法院為管轄區。2. 買賣完成時，賣方應儘速向原廠辦妥設備登記手續交付買方。</div>
+                                </div>
+
+                                <!-- 底部簽核欄 -->
+                                <div class="grid grid-cols-4 gap-2 pt-2 text-[11.5px] font-bold text-[#0F1B44]">
+                                    <div>總經理：</div>
+                                    <div>經理：{{ quoteMakerForm.managerName }}</div>
+                                    <div>承辦人：{{ quoteMakerForm.handlerName }}</div>
+                                    <div>客戶簽章（公司章）：</div>
+                                </div>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </template>
@@ -6466,6 +6960,513 @@ window.onerror = function(msg, url, line, col, error) {
                     }
                 };
 
+                // =========================================================================
+                // 公開功能：報價單製作中心 (立智傑正式範本 + 叫修單帶入 + Excel/PDF/回存三合一)
+                // =========================================================================
+                const createEmptyQuoteItem = () => ({ name: '', model: '', qty: '', unit: '', price: '', manualTotal: '' });
+                const getTodayIso = () => {
+                    const d = new Date();
+                    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+                };
+
+                const quoteMakerSelectedTicketId = ref('');
+                const quoteMakerCustomTemplateName = ref('');
+                const quoteMakerCustomBuffer = ref(null);
+                const quoteMakerStatusText = ref('');
+                const quoteMakerErrorText = ref('');
+                const isQuoteMakerBusy = ref(false);
+                const showQuoteMakerPreview = ref(true);
+
+                const quoteMakerForm = reactive({
+                    quoteDate: getTodayIso(),
+                    customerName: '',
+                    contactName: '',
+                    taxId: '',
+                    phone: '',
+                    fax: '',
+                    email: '',
+                    address: '',
+                    outputName: '',
+                    brand: 'RATIONAL',
+                    equipmentName: '萬能蒸烤箱',
+                    serialNumber: '',
+                    deliveryPlace: '貴公司',
+                    validDays: 30,
+                    managerName: '葉幸忠',
+                    handlerName: '劉明忠',
+                    notes: '',
+                    items: [
+                        createEmptyQuoteItem(),
+                        createEmptyQuoteItem(),
+                        createEmptyQuoteItem(),
+                        createEmptyQuoteItem()
+                    ]
+                });
+
+                const quoteMakerLinkedTicket = computed(() => {
+                    if (!quoteMakerSelectedTicketId.value) return null;
+                    return tickets.value.find(t => String(t.id) === String(quoteMakerSelectedTicketId.value)) || null;
+                });
+
+                const quoteMakerOtherActiveTickets = computed(() => {
+                    return tickets.value
+                        .filter(t => t && !t.isArchived && normalizeStatus(t.status) !== '報價' && !['完修', '取消叫修'].includes(normalizeStatus(t.status)))
+                        .slice(0, 60);
+                });
+
+                const getQuoteMakerRowTotal = (item) => {
+                    if (!item) return null;
+                    if (item.manualTotal !== '' && item.manualTotal !== null && item.manualTotal !== undefined && !isNaN(Number(item.manualTotal))) {
+                        return Math.round(Number(item.manualTotal));
+                    }
+                    const q = item.qty === '' || item.qty === null ? null : Number(item.qty);
+                    const p = item.price === '' || item.price === null ? null : Number(item.price);
+                    if (q !== null && p !== null && !isNaN(q) && !isNaN(p)) {
+                        return Math.round(q * p);
+                    }
+                    return null;
+                };
+
+                const quoteMakerTotals = computed(() => {
+                    let subtotal = 0;
+                    quoteMakerForm.items.forEach(item => {
+                        const t = getQuoteMakerRowTotal(item);
+                        if (t !== null && !isNaN(t)) subtotal += t;
+                    });
+                    subtotal = Math.round(subtotal);
+                    const tax = Math.round(subtotal * 0.05);
+                    const grandTotal = subtotal + tax;
+                    return { subtotal, tax, grandTotal };
+                });
+
+                const quoteMakerValidUntil = computed(() => {
+                    if (!quoteMakerForm.quoteDate) return '-';
+                    const base = new Date(`${quoteMakerForm.quoteDate}T00:00:00`);
+                    if (isNaN(base.getTime())) return '-';
+                    const days = Number(quoteMakerForm.validDays) || 30;
+                    base.setDate(base.getDate() + days);
+                    return `${base.getFullYear()}-${String(base.getMonth() + 1).padStart(2, '0')}-${String(base.getDate()).padStart(2, '0')}`;
+                });
+
+                const addQuoteMakerItem = () => {
+                    if (quoteMakerForm.items.length < 10) {
+                        quoteMakerForm.items.push(createEmptyQuoteItem());
+                    }
+                };
+
+                const addQuoteMakerPreset = (label, qty, unit, price) => {
+                    // 優先填入現有第一個空白列，否則新增一列
+                    const emptyRow = quoteMakerForm.items.find(it => !it.name && !it.model && it.qty === '' && it.price === '');
+                    if (emptyRow) {
+                        emptyRow.model = label;
+                        emptyRow.qty = qty;
+                        emptyRow.unit = unit;
+                        emptyRow.price = price;
+                        emptyRow.manualTotal = '';
+                    } else if (quoteMakerForm.items.length < 10) {
+                        quoteMakerForm.items.push({ name: '', model: label, qty, unit, price, manualTotal: '' });
+                    }
+                };
+
+                const removeQuoteMakerItem = (idx) => {
+                    if (quoteMakerForm.items.length > 1) {
+                        quoteMakerForm.items.splice(idx, 1);
+                    } else {
+                        Object.assign(quoteMakerForm.items[0], createEmptyQuoteItem());
+                    }
+                };
+
+                const resetQuoteMakerForm = () => {
+                    quoteMakerSelectedTicketId.value = '';
+                    quoteMakerForm.quoteDate = getTodayIso();
+                    quoteMakerForm.customerName = '';
+                    quoteMakerForm.contactName = '';
+                    quoteMakerForm.taxId = '';
+                    quoteMakerForm.phone = '';
+                    quoteMakerForm.fax = '';
+                    quoteMakerForm.email = '';
+                    quoteMakerForm.address = '';
+                    quoteMakerForm.outputName = '';
+                    quoteMakerForm.brand = 'RATIONAL';
+                    quoteMakerForm.equipmentName = '萬能蒸烤箱';
+                    quoteMakerForm.serialNumber = '';
+                    quoteMakerForm.deliveryPlace = '貴公司';
+                    quoteMakerForm.validDays = 30;
+                    quoteMakerForm.managerName = '葉幸忠';
+                    quoteMakerForm.handlerName = '劉明忠';
+                    quoteMakerForm.notes = '';
+                    quoteMakerForm.items = [
+                        createEmptyQuoteItem(),
+                        createEmptyQuoteItem(),
+                        createEmptyQuoteItem(),
+                        createEmptyQuoteItem()
+                    ];
+                    quoteMakerStatusText.value = '已清空報價單表單內容。';
+                    quoteMakerErrorText.value = '';
+                };
+
+                const applyTicketToQuoteMaker = (ticketId) => {
+                    quoteMakerStatusText.value = '';
+                    quoteMakerErrorText.value = '';
+                    if (!ticketId) return;
+                    const t = tickets.value.find(item => String(item.id) === String(ticketId));
+                    if (!t) return;
+
+                    const parsed = parseDetails(t.details || '');
+                    const rawDetails = String(t.details || '');
+                    const taxMatch = rawDetails.match(/(?:統一編號|統編)[：:]\s*([0-9A-Za-z-]+)/);
+                    const serialMatch = rawDetails.match(/(?:設備序號|序號|機號)[：:]\s*([A-Za-z0-9-]+)/);
+
+                    quoteMakerForm.quoteDate = getTodayIso();
+                    quoteMakerForm.customerName = String(t.customer || '').trim();
+                    quoteMakerForm.contactName = parsed.contact || '';
+                    quoteMakerForm.taxId = taxMatch ? taxMatch[1].trim() : '';
+                    quoteMakerForm.phone = parsed.phone || '';
+                    quoteMakerForm.address = parsed.address || '';
+
+                    // 若機型本身像序號 (例如 E11S... / G22S...) 則帶入序號欄，否則帶入設備名稱
+                    const modelStr = String(t.model || '').trim();
+                    if (serialMatch) {
+                        quoteMakerForm.serialNumber = serialMatch[1].trim();
+                        if (modelStr) quoteMakerForm.equipmentName = modelStr;
+                    } else if (/^[A-Z][0-9A-Z]{8,}$/i.test(modelStr)) {
+                        quoteMakerForm.serialNumber = modelStr;
+                        quoteMakerForm.equipmentName = '萬能蒸烤箱';
+                    } else if (modelStr) {
+                        quoteMakerForm.equipmentName = modelStr;
+                    }
+
+                    // 承辦人自動帶入該叫修單負責工程師中文姓名 (仍可自行修改)
+                    if (t.engineer && t.engineer !== '未指派') {
+                        quoteMakerForm.handlerName = String(t.engineer).split(' ')[0].trim();
+                    }
+
+                    if (!quoteMakerForm.notes && t.issue) {
+                        quoteMakerForm.notes = `故障狀況：${t.issue}`;
+                    }
+
+                    const compactDate = getTodayIso().replace(/-/g, '');
+                    quoteMakerForm.outputName = `${quoteMakerForm.customerName || t.id}-維修報價_${compactDate}`;
+                    quoteMakerStatusText.value = `已自動帶入叫修單 ${t.id}（${t.customer}）之客戶、設備與承辦人資料！`;
+                };
+
+                const openQuoteMakerPage = (ticket) => {
+                    activeView.value = 'quoteMaker';
+                    if (window.innerWidth < 1024) isSidebarOpen.value = false;
+                    if (ticket && ticket.id) {
+                        quoteMakerSelectedTicketId.value = ticket.id;
+                        applyTicketToQuoteMaker(ticket.id);
+                    }
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                };
+
+                const triggerQuoteMakerTemplateUpload = () => {
+                    const input = document.getElementById('quote-maker-template-input');
+                    if (input) {
+                        input.value = '';
+                        input.click();
+                    }
+                };
+
+                const resetQuoteMakerToBuiltinTemplate = () => {
+                    quoteMakerCustomTemplateName.value = '';
+                    quoteMakerCustomBuffer.value = null;
+                    quoteMakerStatusText.value = '已恢復使用系統內建之立智傑標準報價單範本。';
+                };
+
+                const qmCellText = (ws, addr) => {
+                    const v = ws.getCell(addr).value;
+                    if (v == null) return '';
+                    if (v instanceof Date) {
+                        return `${v.getFullYear()}-${String(v.getMonth() + 1).padStart(2, '0')}-${String(v.getDate()).padStart(2, '0')}`;
+                    }
+                    if (typeof v === 'object' && v.text) return String(v.text);
+                    if (typeof v === 'object' && v.result != null) return String(v.result);
+                    return String(v);
+                };
+
+                const qmCellNum = (ws, addr) => {
+                    const v = ws.getCell(addr).value;
+                    if (typeof v === 'number') return v;
+                    if (typeof v === 'object' && v && typeof v.result === 'number') return v.result;
+                    return '';
+                };
+
+                const handleQuoteMakerTemplateUpload = async (event) => {
+                    quoteMakerErrorText.value = '';
+                    const file = event && event.target && event.target.files ? event.target.files[0] : null;
+                    if (!file) return;
+                    if (!window.ExcelJS) {
+                        quoteMakerErrorText.value = 'ExcelJS 元件尚未載入，請重新整理頁面後再試。';
+                        return;
+                    }
+                    try {
+                        const buf = await file.arrayBuffer();
+                        const wb = new window.ExcelJS.Workbook();
+                        await wb.xlsx.load(buf);
+                        const ws = wb.worksheets[0];
+                        if (!ws) throw new Error('找不到可用的工作表');
+
+                        quoteMakerCustomBuffer.value = buf;
+                        quoteMakerCustomTemplateName.value = file.name;
+
+                        // 讀取舊報價單內容至表單方便修改重出
+                        const dStr = qmCellText(ws, 'L4').slice(0, 10);
+                        if (/^\d{4}-\d{2}-\d{2}$/.test(dStr)) quoteMakerForm.quoteDate = dStr;
+                        quoteMakerForm.customerName = qmCellText(ws, 'C5');
+                        quoteMakerForm.contactName = qmCellText(ws, 'G5');
+                        quoteMakerForm.taxId = qmCellText(ws, 'M5');
+                        quoteMakerForm.phone = qmCellText(ws, 'C6');
+                        quoteMakerForm.address = qmCellText(ws, 'G6');
+                        quoteMakerForm.fax = qmCellText(ws, 'C7');
+                        quoteMakerForm.email = qmCellText(ws, 'G7');
+                        quoteMakerForm.brand = qmCellText(ws, 'A9') || 'RATIONAL';
+                        quoteMakerForm.equipmentName = qmCellText(ws, 'C9');
+                        quoteMakerForm.serialNumber = qmCellText(ws, 'F9');
+                        quoteMakerForm.notes = qmCellText(ws, 'A20').replace(/^備註[:：]?/, '').trim();
+                        const mgr = qmCellText(ws, 'E53').trim();
+                        if (mgr) quoteMakerForm.managerName = mgr;
+                        const hdl = qmCellText(ws, 'F53').replace(/^承辦人[:：]?/, '').trim();
+                        if (hdl) quoteMakerForm.handlerName = hdl;
+
+                        const loadedItems = [];
+                        for (let r = 10; r <= 19; r++) {
+                            const name = qmCellText(ws, `C${r}`).trim();
+                            const model = qmCellText(ws, `F${r}`).trim();
+                            const qty = qmCellNum(ws, `I${r}`);
+                            const unit = qmCellText(ws, `J${r}`).trim();
+                            const price = qmCellNum(ws, `K${r}`);
+                            const total = qmCellNum(ws, `M${r}`);
+                            if (name || model || qty !== '' || price !== '' || total !== '') {
+                                const autoTot = (qty !== '' && price !== '') ? Math.round(Number(qty) * Number(price)) : null;
+                                loadedItems.push({
+                                    name, model, qty, unit, price,
+                                    manualTotal: (total !== '' && autoTot !== total) ? total : ''
+                                });
+                            }
+                        }
+                        while (loadedItems.length < 4) loadedItems.push(createEmptyQuoteItem());
+                        quoteMakerForm.items = loadedItems;
+                        quoteMakerForm.outputName = file.name.replace(/\.xlsx$/i, '');
+                        quoteMakerStatusText.value = `已載入「${file.name}」範本與報價內容，可直接修改並重新輸出！`;
+                    } catch (err) {
+                        quoteMakerErrorText.value = '讀取 Excel 範本失敗：' + (err.message || err);
+                    }
+                };
+
+                const getQuoteMakerBaseFileName = () => {
+                    const custom = String(quoteMakerForm.outputName || '').trim().replace(/\.(xlsx|pdf)$/i, '');
+                    if (custom) return custom;
+                    const cust = String(quoteMakerForm.customerName || '立智傑客戶').trim().replace(/[\\/:*?"<>|]/g, '_');
+                    const compactDate = (quoteMakerForm.quoteDate || getTodayIso()).replace(/-/g, '');
+                    return `${cust}-維修報價_${compactDate}`;
+                };
+
+                const getQuoteMakerTemplateBuffer = async () => {
+                    if (quoteMakerCustomBuffer.value) {
+                        return quoteMakerCustomBuffer.value.slice(0);
+                    }
+                    const resp = await fetch(`./templates/quote_template.xlsx?t=${Date.now()}`);
+                    if (!resp.ok) throw new Error('無法載入內建報價單範本 (HTTP ' + resp.status + ')，可改用上方「讀取/換用 Excel 範本」上傳本機範本。');
+                    return await resp.arrayBuffer();
+                };
+
+                // 輸出正式 Excel (.xlsx)：100% 保留立智傑原範本格式、LOGO、條款與精準儲存格公式
+                const exportQuoteMakerExcel = async () => {
+                    if (isQuoteMakerBusy.value) return;
+                    quoteMakerErrorText.value = '';
+                    quoteMakerStatusText.value = '';
+                    if (!window.ExcelJS) {
+                        quoteMakerErrorText.value = 'ExcelJS 元件尚未載入，請重新整理頁面。';
+                        return;
+                    }
+                    isQuoteMakerBusy.value = true;
+                    try {
+                        const buf = await getQuoteMakerTemplateBuffer();
+                        const workbook = new window.ExcelJS.Workbook();
+                        await workbook.xlsx.load(buf);
+                        workbook.calcProperties.fullCalcOnLoad = true;
+                        const ws = workbook.worksheets[0];
+                        if (!ws) throw new Error('範本中找不到工作表');
+
+                        const setVal = (addr, v) => { ws.getCell(addr).value = (v === '' || v === null || v === undefined) ? null : v; };
+
+                        // 基本資料
+                        if (quoteMakerForm.quoteDate) {
+                            ws.getCell('L4').value = new Date(`${quoteMakerForm.quoteDate}T00:00:00`);
+                            ws.getCell('L4').numFmt = 'yyyy-mm-dd';
+                        } else {
+                            ws.getCell('L4').value = null;
+                        }
+                        setVal('C5', quoteMakerForm.customerName.trim());
+                        setVal('G5', quoteMakerForm.contactName.trim());
+                        setVal('M5', quoteMakerForm.taxId.trim());
+                        setVal('C6', quoteMakerForm.phone.trim());
+                        setVal('G6', quoteMakerForm.address.trim());
+                        setVal('C7', quoteMakerForm.fax.trim());
+                        setVal('G7', quoteMakerForm.email.trim());
+
+                        // 第 9 列：設備主機資訊
+                        setVal('A9', quoteMakerForm.brand.trim());
+                        setVal('C9', quoteMakerForm.equipmentName.trim());
+                        setVal('F9', quoteMakerForm.serialNumber.trim());
+                        setVal('I9', quoteMakerForm.equipmentName.trim() ? 1 : '');
+                        setVal('J9', quoteMakerForm.equipmentName.trim() ? '台' : '');
+
+                        // 第 10~19 列：明細項目
+                        for (let i = 0; i < 10; i++) {
+                            const rowNum = 10 + i;
+                            const item = quoteMakerForm.items[i] || createEmptyQuoteItem();
+                            setVal(`C${rowNum}`, String(item.name || '').trim());
+                            setVal(`F${rowNum}`, String(item.model || '').trim());
+                            setVal(`I${rowNum}`, item.qty === '' || item.qty === null ? '' : Number(item.qty));
+                            setVal(`J${rowNum}`, String(item.unit || '').trim());
+                            setVal(`K${rowNum}`, item.price === '' || item.price === null ? '' : Number(item.price));
+
+                            const rowTot = getQuoteMakerRowTotal(item);
+                            if (item.manualTotal !== '' && item.manualTotal !== null && !isNaN(Number(item.manualTotal))) {
+                                setVal(`M${rowNum}`, Number(item.manualTotal));
+                            } else if (item.qty !== '' && item.price !== '' && rowTot !== null) {
+                                ws.getCell(`M${rowNum}`).value = { formula: `ROUND(I${rowNum}*K${rowNum},0)`, result: rowTot };
+                            } else {
+                                setVal(`M${rowNum}`, '');
+                            }
+                        }
+
+                        // 備註、小計(M20)、5%稅額(M21)、含稅總計(M22/C22)、交貨與有效期限(F23/C24/H24)、簽核(E53/F53)
+                        const notesTrim = String(quoteMakerForm.notes || '').trim();
+                        setVal('A20', notesTrim ? `備註:${notesTrim}` : '備註:');
+                        ws.getCell('M20').value = { formula: 'ROUND(SUM(M9:M19),0)', result: quoteMakerTotals.value.subtotal };
+                        ws.getCell('M21').value = { formula: 'ROUND(SUM(M20*5%),0)', result: quoteMakerTotals.value.tax };
+                        ws.getCell('M22').value = { formula: 'M20+M21', result: quoteMakerTotals.value.grandTotal };
+                        ws.getCell('C22').value = { formula: 'M22', result: quoteMakerTotals.value.grandTotal };
+                        setVal('F23', String(quoteMakerForm.deliveryPlace || '貴公司').trim());
+                        ws.getCell('C24').value = { formula: 'L4' };
+                        ws.getCell('H24').value = { formula: `SUM(C24+${Number(quoteMakerForm.validDays) || 30})` };
+                        setVal('E53', String(quoteMakerForm.managerName || '').trim());
+                        setVal('F53', `承辦人：${String(quoteMakerForm.handlerName || '').trim()}`);
+
+                        const outBuffer = await workbook.xlsx.writeBuffer();
+                        const blob = new Blob([outBuffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        const fileName = `${getQuoteMakerBaseFileName()}.xlsx`;
+                        a.href = url;
+                        a.download = fileName;
+                        a.click();
+                        URL.revokeObjectURL(url);
+                        quoteMakerStatusText.value = `✅ 已成功產生並下載正式 Excel 報價單：${fileName}`;
+                    } catch (err) {
+                        console.error('Quote Excel export error:', err);
+                        quoteMakerErrorText.value = '輸出 Excel 失敗：' + (err.message || err);
+                    } finally {
+                        isQuoteMakerBusy.value = false;
+                    }
+                };
+
+                // 產生正式 A4 報價單 PDF Blob (供直接下載與一鍵回存叫修單共用)
+                const buildQuoteMakerPdfBlob = async () => {
+                    if (!window.html2canvas || !window.jspdf || !window.jspdf.jsPDF) {
+                        throw new Error('PDF 匯出元件尚未載入完成，請重新整理頁面。');
+                    }
+                    const prevVisible = showQuoteMakerPreview.value;
+                    if (!prevVisible) {
+                        showQuoteMakerPreview.value = true;
+                        await nextTick();
+                    }
+                    const el = document.getElementById('quote-maker-a4-preview');
+                    if (!el) throw new Error('找不到報價單預覽版面');
+
+                    const canvas = await window.html2canvas(el, {
+                        scale: 2,
+                        useCORS: true,
+                        backgroundColor: '#ffffff',
+                        logging: false
+                    });
+
+                    const { jsPDF } = window.jspdf;
+                    const pdf = new jsPDF({ orientation: 'p', unit: 'mm', format: 'a4' });
+                    const pageW = 210;
+                    const pageH = 297;
+                    const margin = 6;
+                    const maxW = pageW - margin * 2;
+                    const maxH = pageH - margin * 2;
+
+                    let renderW = maxW;
+                    let renderH = (canvas.height * renderW) / canvas.width;
+                    if (renderH > maxH) {
+                        renderH = maxH;
+                        renderW = (canvas.width * renderH) / canvas.height;
+                    }
+                    const offsetX = (pageW - renderW) / 2;
+                    pdf.addImage(canvas.toDataURL('image/png'), 'PNG', offsetX, margin, renderW, renderH, undefined, 'FAST');
+
+                    if (!prevVisible) showQuoteMakerPreview.value = false;
+                    return { pdf, blob: pdf.output('blob') };
+                };
+
+                // 下載正式 A4 PDF (.pdf)
+                const exportQuoteMakerPDF = async () => {
+                    if (isQuoteMakerBusy.value) return;
+                    quoteMakerErrorText.value = '';
+                    quoteMakerStatusText.value = '';
+                    isQuoteMakerBusy.value = true;
+                    try {
+                        const { pdf } = await buildQuoteMakerPdfBlob();
+                        const fileName = `${getQuoteMakerBaseFileName()}.pdf`;
+                        pdf.save(fileName);
+                        quoteMakerStatusText.value = `✅ 已成功產生並下載正式 A4 報價單 PDF：${fileName}`;
+                    } catch (err) {
+                        console.error('Quote PDF export error:', err);
+                        quoteMakerErrorText.value = '輸出 PDF 失敗：' + (err.message || err);
+                    } finally {
+                        isQuoteMakerBusy.value = false;
+                    }
+                };
+
+                // 一鍵產出 PDF 上傳 Google Drive 存回關聯叫修單附件，並自動標記為「已報價」
+                const saveQuoteMakerPdfToTicket = async () => {
+                    if (isQuoteMakerBusy.value) return;
+                    const ticket = quoteMakerLinkedTicket.value;
+                    if (!ticket) {
+                        quoteMakerErrorText.value = '請先在上方選擇一筆「關聯叫修單」，才能直接存回附件！';
+                        return;
+                    }
+                    if (!ticket.attachments) ticket.attachments = [];
+                    if (ticket.attachments.length >= 10) {
+                        quoteMakerErrorText.value = `叫修單 ${ticket.id} 附件已達上限 10 份，請先移除舊附件後再存回。`;
+                        return;
+                    }
+                    quoteMakerErrorText.value = '';
+                    quoteMakerStatusText.value = '正在產生正式報價單 PDF 並上傳至 Google Drive...';
+                    isQuoteMakerBusy.value = true;
+                    try {
+                        const { blob } = await buildQuoteMakerPdfBlob();
+                        const fileName = `${getQuoteMakerBaseFileName()}.pdf`;
+                        const pdfFile = new File([blob], fileName, { type: 'application/pdf' });
+                        const fileUrl = await uploadImageToDrive(pdfFile);
+                        ticket.attachments.push(fileUrl);
+                        ticket.quoteState = '已報價';
+                        if (normalizeStatus(ticket.status) !== '報價') {
+                            ticket.status = '報價';
+                            ticket.completedDate = '';
+                        }
+                        addTicketLog(
+                            ticket,
+                            '報價單建立',
+                            `於報價單製作中心產出正式報價單 (${fileName}，含稅 NT$ ${quoteMakerTotals.value.grandTotal.toLocaleString()}) 並自動標記「已報價」`,
+                            quoteMakerForm.handlerName || '系統/管理者'
+                        );
+                        await saveData();
+                        quoteMakerStatusText.value = `🎉 已將正式報價單「${fileName}」上傳存回叫修單 ${ticket.id}（${ticket.customer}），並自動更新狀態為「已報價」！`;
+                    } catch (err) {
+                        console.error('Save quote PDF to ticket error:', err);
+                        quoteMakerErrorText.value = '存回叫修單失敗：' + (err.message || err);
+                    } finally {
+                        isQuoteMakerBusy.value = false;
+                    }
+                };
+
                 return {
                     statuses, engineers, tickets, formData, getTickets, getStatusColor, normalizeStatus, handleDateAndStatus,
                     isOverdue, onDragStart, onDrop, handleAddTicket, unassignedTickets,
@@ -6493,6 +7494,13 @@ window.onerror = function(msg, url, line, col, error) {
                     triggerExcelPerfUpload, handleExcelPerfFileChange, handleExcelPerfDrop, resetExcelPerfFilters,
                     excelPerfGeoRefining, excelPerfGeoStatusText, excelPerfGeoRefinedCount, refineExcelPerfRealRoad,
                     isExportingExcelPerfPDF, excelPerfPdfProgressText, exportExcelPerfPDF,
+                    quoteMakerSelectedTicketId, quoteMakerCustomTemplateName, quoteMakerStatusText, quoteMakerErrorText,
+                    isQuoteMakerBusy, showQuoteMakerPreview, quoteMakerForm, quoteMakerLinkedTicket, quoteMakerOtherActiveTickets,
+                    getQuoteMakerRowTotal, quoteMakerTotals, quoteMakerValidUntil,
+                    addQuoteMakerItem, addQuoteMakerPreset, removeQuoteMakerItem, resetQuoteMakerForm,
+                    applyTicketToQuoteMaker, openQuoteMakerPage, triggerQuoteMakerTemplateUpload,
+                    resetQuoteMakerToBuiltinTemplate, handleQuoteMakerTemplateUpload,
+                    exportQuoteMakerExcel, exportQuoteMakerPDF, saveQuoteMakerPdfToTicket,
                     fetchData, quotingTickets, quoteStats, changeQuoteState,
                     quotePageFilter, quoteSearchQuery, quoteEngineerFilter, filteredQuotingTickets,
                     uploadingQuoteTicketId, triggerQuoteFileUpload, handleDirectQuoteUpload, removeQuoteAttachment,
