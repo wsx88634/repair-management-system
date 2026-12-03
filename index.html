@@ -2421,148 +2421,183 @@ window.onerror = function(msg, url, line, col, error) {
                             <div
                                 id="quote-maker-a4-preview"
                                 class="bg-white text-black shadow-lg border border-slate-300 shrink-0"
-                                style="width: 794px; padding: 26px 30px; font-family: 'Microsoft JhengHei', 'Noto Sans TC', sans-serif; line-height: 1.35;"
+                                style="width: 794px; padding: 24px 28px 20px 28px; font-family: 'DFKai-SB', '標楷體', 'BiauKai', 'PMingLiU', '新細明體', 'Microsoft JhengHei', serif; line-height: 1.32; color: #000000;"
                             >
-                                <!-- 公司抬頭與 LOGO -->
-                                <div class="flex items-center justify-between border-b-2 border-[#0F1B44] pb-2 mb-2">
-                                    <div class="flex items-center gap-3">
-                                        <img src="./logo.png" alt="Inno LOGO" style="width: 54px; height: 54px; object-fit: contain;" />
-                                        <div>
-                                            <div style="font-size: 20px; font-weight: 900; letter-spacing: 2px; color: #0F1B44;">立智傑國際股份有限公司</div>
-                                            <div style="font-size: 11px; color: #334155;">24155 新北市三重區溪尾街14號4樓之6</div>
-                                            <div style="font-size: 11px; color: #334155;">電話: 02-2280-8668 &nbsp;&nbsp;&nbsp; 傳真: 02-2280-9698</div>
-                                        </div>
-                                    </div>
-                                    <div class="text-right">
-                                        <div style="font-size: 22px; font-weight: 900; letter-spacing: 8px; color: #0F1B44;">報 價 單</div>
-                                        <div style="font-size: 11px; font-weight: 700; color: #334155; margin-top: 2px;">日期：{{ quoteMakerForm.quoteDate || '-' }}</div>
+                                <!-- 頂部公司抬頭（完全比照 Excel 輸出格式：LOGO 靠左、公司名稱與地址置中） -->
+                                <div style="position: relative; text-align: center; padding-bottom: 4px;">
+                                    <img src="./logo.png" alt="Inno LOGO" style="position: absolute; left: 118px; top: 0px; width: 62px; height: 62px; object-fit: contain;" />
+                                    <div style="font-size: 21px; font-weight: 700; letter-spacing: 3px; color: #000000;">立智傑國際股份有限公司</div>
+                                    <div style="font-size: 11.5px; color: #000000; margin-top: 2px;">24155 新北市三重區溪尾街14號4樓之6</div>
+                                    <div style="font-size: 11.5px; color: #000000; margin-top: 1px;">電話: 02-2280-8668 &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; 傳真: 02-2280-9698</div>
+                                </div>
+
+                                <!-- 報價單標題與民國日期列 -->
+                                <div style="display: flex; align-items: flex-end; justify-content: space-between; margin-top: 2px; margin-bottom: 4px;">
+                                    <div style="width: 30%;"></div>
+                                    <div style="width: 40%; text-align: center; font-size: 18px; font-weight: 700; letter-spacing: 10px;">報 價 單</div>
+                                    <div style="width: 30%; display: flex; justify-content: flex-end; gap: 16px; font-size: 12px; font-weight: 700;">
+                                        <span>日期</span>
+                                        <span>{{ formatRocDate(quoteMakerForm.quoteDate) }}</span>
                                     </div>
                                 </div>
 
-                                <!-- 客戶基本資料表 -->
-                                <table class="w-full border-collapse mb-2" style="font-size: 11px; border: 1.5px solid #1e293b;">
+                                <!-- 一體成型黑色細線主報價表格（100% 還原 Excel 結構） -->
+                                <table class="w-full border-collapse" style="font-size: 12px; border: 1.5px solid #000000; table-layout: fixed;">
+                                    <colgroup>
+                                        <col style="width: 14%;" />
+                                        <col style="width: 28%;" />
+                                        <col style="width: 10%;" />
+                                        <col style="width: 11%;" />
+                                        <col style="width: 8%;" />
+                                        <col style="width: 14%;" />
+                                        <col style="width: 15%;" />
+                                    </colgroup>
                                     <tbody>
-                                        <tr>
-                                            <td class="border border-slate-500 bg-slate-100 font-bold text-center px-1.5 py-1" style="width: 11%;">寶　號</td>
-                                            <td class="border border-slate-500 px-2 py-1 font-bold" style="width: 31%;">{{ quoteMakerForm.customerName }}</td>
-                                            <td class="border border-slate-500 bg-slate-100 font-bold text-center px-1.5 py-1" style="width: 10%;">負責人</td>
-                                            <td class="border border-slate-500 px-2 py-1" style="width: 18%;">{{ quoteMakerForm.contactName }}</td>
-                                            <td class="border border-slate-500 bg-slate-100 font-bold text-center px-1.5 py-1" style="width: 12%;">統一編號</td>
-                                            <td class="border border-slate-500 px-2 py-1 font-mono" style="width: 18%;">{{ quoteMakerForm.taxId }}</td>
+                                        <!-- 基本資料 3 列 -->
+                                        <tr style="height: 24px;">
+                                            <td style="border: 1px solid #000; text-align: center; letter-spacing: 6px; padding: 2px 4px;">寶號</td>
+                                            <td style="border: 1px solid #000; text-align: center; padding: 2px 6px;">{{ quoteMakerForm.customerName }}</td>
+                                            <td style="border: 1px solid #000; text-align: center; letter-spacing: 2px; padding: 2px 4px;">負責人</td>
+                                            <td style="border: 1px solid #000; text-align: center; padding: 2px 4px;">{{ quoteMakerForm.contactName }}</td>
+                                            <td colspan="2" style="border: 1px solid #000; text-align: center; letter-spacing: 2px; padding: 2px 4px;">統一編號</td>
+                                            <td style="border: 1px solid #000; text-align: right; padding: 2px 6px;">{{ quoteMakerForm.taxId }}</td>
                                         </tr>
-                                        <tr>
-                                            <td class="border border-slate-500 bg-slate-100 font-bold text-center px-1.5 py-1">電　話</td>
-                                            <td class="border border-slate-500 px-2 py-1 font-mono">{{ quoteMakerForm.phone }}</td>
-                                            <td class="border border-slate-500 bg-slate-100 font-bold text-center px-1.5 py-1">地　址</td>
-                                            <td class="border border-slate-500 px-2 py-1" colspan="3">{{ quoteMakerForm.address }}</td>
+                                        <tr style="height: 24px;">
+                                            <td style="border: 1px solid #000; text-align: center; letter-spacing: 6px; padding: 2px 4px;">電話</td>
+                                            <td style="border: 1px solid #000; text-align: center; padding: 2px 6px;">{{ quoteMakerForm.phone }}</td>
+                                            <td style="border: 1px solid #000; text-align: center; letter-spacing: 6px; padding: 2px 4px;">地址</td>
+                                            <td colspan="4" style="border: 1px solid #000; text-align: left; padding: 2px 6px;">{{ quoteMakerForm.address }}</td>
                                         </tr>
-                                        <tr>
-                                            <td class="border border-slate-500 bg-slate-100 font-bold text-center px-1.5 py-1">傳　真</td>
-                                            <td class="border border-slate-500 px-2 py-1 font-mono">{{ quoteMakerForm.fax }}</td>
-                                            <td class="border border-slate-500 bg-slate-100 font-bold text-center px-1.5 py-1">Email</td>
-                                            <td class="border border-slate-500 px-2 py-1" colspan="3">{{ quoteMakerForm.email }}</td>
+                                        <tr style="height: 24px;">
+                                            <td style="border: 1px solid #000; text-align: center; letter-spacing: 6px; padding: 2px 4px;">傳真</td>
+                                            <td style="border: 1px solid #000; text-align: center; padding: 2px 6px;">{{ quoteMakerForm.fax }}</td>
+                                            <td style="border: 1px solid #000; text-align: center; padding: 2px 4px;">Email</td>
+                                            <td colspan="4" style="border: 1px solid #000; text-align: left; padding: 2px 6px;">{{ quoteMakerForm.email }}</td>
                                         </tr>
-                                    </tbody>
-                                </table>
 
-                                <!-- 報價明細表 -->
-                                <table class="w-full border-collapse mb-2" style="font-size: 11px; border: 1.5px solid #1e293b;">
-                                    <thead>
-                                        <tr class="bg-slate-200 font-bold text-center">
-                                            <th class="border border-slate-500 py-1 px-1" style="width: 13%;">廠　牌</th>
-                                            <th class="border border-slate-500 py-1 px-1" style="width: 26%;">貨品名稱</th>
-                                            <th class="border border-slate-500 py-1 px-1" style="width: 25%;">機　型 / 說　明</th>
-                                            <th class="border border-slate-500 py-1 px-1" style="width: 8%;">數量</th>
-                                            <th class="border border-slate-500 py-1 px-1" style="width: 6%;">單位</th>
-                                            <th class="border border-slate-500 py-1 px-1" style="width: 11%;">單　價</th>
-                                            <th class="border border-slate-500 py-1 px-1" style="width: 11%;">總　價</th>
+                                        <!-- 明細表頭列 -->
+                                        <tr style="height: 25px;">
+                                            <td style="border: 1px solid #000; text-align: center; letter-spacing: 6px; padding: 2px 4px;">廠牌</td>
+                                            <td style="border: 1px solid #000; text-align: center; padding: 2px 4px;">貨品名稱</td>
+                                            <td colspan="2" style="border: 1px solid #000; text-align: center; letter-spacing: 6px; padding: 2px 4px;">機型</td>
+                                            <td style="border: 1px solid #000; text-align: center; letter-spacing: 2px; padding: 2px 4px;">數量</td>
+                                            <td style="border: 1px solid #000; text-align: center; letter-spacing: 6px; padding: 2px 4px;">單價</td>
+                                            <td style="border: 1px solid #000; text-align: center; letter-spacing: 6px; padding: 2px 4px;">總價</td>
                                         </tr>
-                                    </thead>
-                                    <tbody>
-                                        <!-- 第 9 列：主設備資訊 -->
+
+                                        <!-- 第 9 列：主設備列（無水平內線，僅垂直欄線） -->
                                         <tr style="height: 22px;">
-                                            <td class="border border-slate-400 px-1.5 py-0.5 text-center font-bold">{{ quoteMakerForm.brand }}</td>
-                                            <td class="border border-slate-400 px-1.5 py-0.5 font-bold">{{ quoteMakerForm.equipmentName }}</td>
-                                            <td class="border border-slate-400 px-1.5 py-0.5 font-mono text-[10.5px]">{{ quoteMakerForm.serialNumber }}</td>
-                                            <td class="border border-slate-400 px-1 py-0.5 text-center">{{ quoteMakerForm.equipmentName ? 1 : '' }}</td>
-                                            <td class="border border-slate-400 px-1 py-0.5 text-center">{{ quoteMakerForm.equipmentName ? '台' : '' }}</td>
-                                            <td class="border border-slate-400 px-1.5 py-0.5 text-right"></td>
-                                            <td class="border border-slate-400 px-1.5 py-0.5 text-right"></td>
+                                            <td style="border-left: 1px solid #000; border-right: 1px solid #000; text-align: center; padding: 2px 4px;">{{ quoteMakerForm.brand }}</td>
+                                            <td style="border-left: 1px solid #000; border-right: 1px solid #000; text-align: center; padding: 2px 6px;">{{ quoteMakerForm.equipmentName }}</td>
+                                            <td colspan="2" style="border-left: 1px solid #000; border-right: 1px solid #000; text-align: center; padding: 2px 4px;">{{ quoteMakerForm.serialNumber }}</td>
+                                            <td style="border-left: 1px solid #000; border-right: 1px solid #000; text-align: center; padding: 2px 4px;">{{ quoteMakerForm.equipmentName ? '1　台' : '' }}</td>
+                                            <td style="border-left: 1px solid #000; border-right: 1px solid #000; text-align: right; padding: 2px 6px;"></td>
+                                            <td style="border-left: 1px solid #000; border-right: 1px solid #000; text-align: right; padding: 2px 6px;"></td>
                                         </tr>
-                                        <!-- 第 10~19 列：明細項目 (固定維持至少 8 列美觀高度) -->
-                                        <tr v-for="idx in Math.max(8, quoteMakerForm.items.length)" :key="'pv_' + idx" style="height: 21px;">
-                                            <td class="border border-slate-400 px-1.5 py-0.5"></td>
-                                            <td class="border border-slate-400 px-1.5 py-0.5">{{ quoteMakerForm.items[idx - 1] ? quoteMakerForm.items[idx - 1].name : '' }}</td>
-                                            <td class="border border-slate-400 px-1.5 py-0.5">{{ quoteMakerForm.items[idx - 1] ? quoteMakerForm.items[idx - 1].model : '' }}</td>
-                                            <td class="border border-slate-400 px-1 py-0.5 text-center font-mono">{{ quoteMakerForm.items[idx - 1] && quoteMakerForm.items[idx - 1].qty !== '' ? quoteMakerForm.items[idx - 1].qty : '' }}</td>
-                                            <td class="border border-slate-400 px-1 py-0.5 text-center">{{ quoteMakerForm.items[idx - 1] ? quoteMakerForm.items[idx - 1].unit : '' }}</td>
-                                            <td class="border border-slate-400 px-1.5 py-0.5 text-right font-mono">{{ quoteMakerForm.items[idx - 1] && quoteMakerForm.items[idx - 1].price !== '' ? Number(quoteMakerForm.items[idx - 1].price).toLocaleString() : '' }}</td>
-                                            <td class="border border-slate-400 px-1.5 py-0.5 text-right font-mono font-bold">{{ quoteMakerForm.items[idx - 1] && getQuoteMakerRowTotal(quoteMakerForm.items[idx - 1]) !== null ? getQuoteMakerRowTotal(quoteMakerForm.items[idx - 1]).toLocaleString() : '' }}</td>
-                                        </tr>
-                                        <!-- 備註 + 小計 / 稅額 / 含稅總金額 -->
-                                        <tr>
-                                            <td class="border border-slate-500 px-2 py-1 align-top" colspan="5" rowspan="2">
-                                                <div class="font-bold text-[10.5px]">備註：</div>
-                                                <div class="whitespace-pre-line text-[10.5px] text-slate-700">{{ quoteMakerForm.notes }}</div>
+
+                                        <!-- 第 10~19 列：報價明細列（固定維持 10 列，無水平內線，與 Excel 版面完全一致） -->
+                                        <tr v-for="idx in 10" :key="'pv_' + idx" style="height: 21px;">
+                                            <td style="border-left: 1px solid #000; border-right: 1px solid #000; padding: 1px 4px;"></td>
+                                            <td style="border-left: 1px solid #000; border-right: 1px solid #000; text-align: left; padding: 1px 6px;">{{ quoteMakerForm.items[idx - 1] ? quoteMakerForm.items[idx - 1].name : '' }}</td>
+                                            <td colspan="2" style="border-left: 1px solid #000; border-right: 1px solid #000; text-align: center; padding: 1px 4px;">{{ quoteMakerForm.items[idx - 1] ? quoteMakerForm.items[idx - 1].model : '' }}</td>
+                                            <td style="border-left: 1px solid #000; border-right: 1px solid #000; text-align: center; padding: 1px 4px;">
+                                                <template v-if="quoteMakerForm.items[idx - 1] && (quoteMakerForm.items[idx - 1].qty !== '' || quoteMakerForm.items[idx - 1].unit)">
+                                                    {{ quoteMakerForm.items[idx - 1].qty }}　{{ quoteMakerForm.items[idx - 1].unit }}
+                                                </template>
                                             </td>
-                                            <td class="border border-slate-500 bg-slate-100 font-bold text-center py-1">小計</td>
-                                            <td class="border border-slate-500 px-1.5 py-1 text-right font-mono font-bold">{{ quoteMakerTotals.subtotal.toLocaleString() }}</td>
+                                            <td style="border-left: 1px solid #000; border-right: 1px solid #000; text-align: right; padding: 1px 6px;">{{ quoteMakerForm.items[idx - 1] && quoteMakerForm.items[idx - 1].price !== '' ? Number(quoteMakerForm.items[idx - 1].price).toLocaleString() : '' }}</td>
+                                            <td style="border-left: 1px solid #000; border-right: 1px solid #000; text-align: right; padding: 1px 6px;">{{ quoteMakerForm.items[idx - 1] && getQuoteMakerRowTotal(quoteMakerForm.items[idx - 1]) !== null ? getQuoteMakerRowTotal(quoteMakerForm.items[idx - 1]).toLocaleString() : '' }}</td>
                                         </tr>
-                                        <tr>
-                                            <td class="border border-slate-500 bg-slate-100 font-bold text-center py-1">5% 營業稅</td>
-                                            <td class="border border-slate-500 px-1.5 py-1 text-right font-mono font-bold">{{ quoteMakerTotals.tax.toLocaleString() }}</td>
+
+                                        <!-- 備註 ＋ 小計 / 5%營業稅 -->
+                                        <tr style="height: 25px;">
+                                            <td colspan="5" rowspan="2" style="border: 1px solid #000; vertical-align: middle; padding: 4px 6px;">
+                                                <span>備註:</span>
+                                                <span class="whitespace-pre-line" style="margin-left: 4px;">{{ quoteMakerForm.notes }}</span>
+                                            </td>
+                                            <td style="border: 1px solid #000; text-align: right; padding: 2px 8px;">小計</td>
+                                            <td style="border: 1px solid #000; text-align: right; padding: 2px 6px;">NT${{ quoteMakerTotals.subtotal.toLocaleString() }}</td>
                                         </tr>
+                                        <tr style="height: 25px;">
+                                            <td style="border: 1px solid #000; text-align: right; padding: 2px 8px;">5%營業稅</td>
+                                            <td style="border: 1px solid #000; text-align: right; padding: 2px 6px;">NT${{ quoteMakerTotals.tax.toLocaleString() }}</td>
+                                        </tr>
+
+                                        <!-- 貨款金額（國字大寫）＋ 總金額(含稅) -->
+                                        <tr style="height: 25px;">
+                                            <td style="border: 1px solid #000; text-align: left; padding: 2px 6px;">貨款金額</td>
+                                            <td colspan="4" style="border: 1px solid #000; text-align: left; padding: 2px 8px;">{{ numberToTwChineseCurrency(quoteMakerTotals.grandTotal) }}</td>
+                                            <td style="border: 1px solid #000; text-align: center; padding: 2px 4px;">總金額(含稅)</td>
+                                            <td style="border: 1px solid #000; text-align: right; padding: 2px 6px;">NT${{ quoteMakerTotals.grandTotal.toLocaleString() }}</td>
+                                        </tr>
+
+                                        <!-- 交貨時間 / 交貨地點 -->
+                                        <tr style="height: 24px;">
+                                            <td style="border: 1px solid #000; text-align: center; padding: 2px 4px;">交貨時間</td>
+                                            <td style="border: 1px solid #000; padding: 2px 6px;"></td>
+                                            <td style="border: 1px solid #000; text-align: center; padding: 2px 4px;">交貨地點</td>
+                                            <td colspan="4" style="border: 1px solid #000; text-align: left; padding: 2px 6px;">{{ quoteMakerForm.deliveryPlace || '貴公司' }}</td>
+                                        </tr>
+
+                                        <!-- 報價日期 / 報價後一個月內有效 / 有效日 -->
+                                        <tr style="height: 24px;">
+                                            <td style="border: 1px solid #000; text-align: center; padding: 2px 4px;">報價日期</td>
+                                            <td style="border: 1px solid #000; text-align: center; padding: 2px 6px;">{{ formatRocDate(quoteMakerForm.quoteDate) }}</td>
+                                            <td colspan="2" style="border: 1px solid #000; text-align: center; padding: 2px 4px;">報價後一個月內有效</td>
+                                            <td colspan="3" style="border: 1px solid #000; text-align: center; padding: 2px 6px;">{{ formatRocDate(quoteMakerValidUntil) }}</td>
+                                        </tr>
+
+                                        <!-- 付款方式（左側直排「付款方式」） -->
                                         <tr>
-                                            <td class="border border-slate-500 bg-slate-100 font-bold text-center py-1">貨款金額</td>
-                                            <td class="border border-slate-500 px-2 py-1 font-mono font-black text-sm text-[#0F1B44]" colspan="4">NT$ {{ quoteMakerTotals.grandTotal.toLocaleString() }}</td>
-                                            <td class="border border-slate-500 bg-slate-200 font-black text-center py-1">總金額(含稅)</td>
-                                            <td class="border border-slate-500 px-1.5 py-1 text-right font-mono font-black text-sm text-[#0F1B44]">{{ quoteMakerTotals.grandTotal.toLocaleString() }}</td>
+                                            <td style="border: 1px solid #000; text-align: center; vertical-align: middle; padding: 4px 2px; line-height: 1.65;">
+                                                付<br/>款<br/>方<br/>式
+                                            </td>
+                                            <td colspan="6" style="border: 1px solid #000; padding: 4px 8px; line-height: 1.65; font-size: 11.5px;">
+                                                <div>１．定金： 總金額30%</div>
+                                                <div>□　現金　<span style="display: inline-block; width: 170px; border-bottom: 1px solid #000;"></span></div>
+                                                <div>□　支票_____銀行_____分行_____帳號_____票號_____到期日</div>
+                                                <div>２．餘款：總金額70% 於裝機試車完後7日內付清。</div>
+                                            </td>
+                                        </tr>
+
+                                        <!-- 合約條款（左側直排「條款」，第二項第 4 條帳號改為紅色粗體字） -->
+                                        <tr>
+                                            <td style="border: 1px solid #000; text-align: center; vertical-align: middle; padding: 8px 2px; line-height: 4.5;">
+                                                條<br/>款
+                                            </td>
+                                            <td colspan="6" style="border: 1px solid #000; padding: 6px 8px; font-size: 9.5px; line-height: 1.46;">
+                                                <div>買方與賣方於本合約書簽名時，即視為雙方同意成立本合約書並遵守如後約定</div>
+                                                <div>一、訂購與交貨:</div>
+                                                <div>1. 凡雙方訂購貨品之名稱、機型、廠牌、數量、總價等皆以本契約書為準。</div>
+                                                <div>2. 交貨時間、交貨地點依合約書明載明者為據。</div>
+                                                <div>二 、付款辦法:</div>
+                                                <div>1. 所有貨款之支付由電匯方式或買方開 “立智傑國際股份有限公司” 抬頭並劃線之支票。</div>
+                                                <div>2. 定金一律以現金或現金票支付</div>
+                                                <div>3. 餘款之付清期限:裝機試車後7日內付清</div>
+                                                <div style="color: #dc2626; font-weight: 700;">4. 第一銀行天母分行 帳號：190-10-123859</div>
+                                                <div>三 、貨品驗收:</div>
+                                                <div>1. 裝機試車後，七日內須完成驗收。</div>
+                                                <div>2. 貨品有不合格或損壞之情形買方應於驗收完成後二日內通知賣方，則賣方不負瑕疵擔保責任，正常目視無法辨識的情形應不在此限。</div>
+                                                <div>四 、所有權移轉時間:</div>
+                                                <div>&nbsp;&nbsp;&nbsp;&nbsp;貨款未全數付清前，賣方仍保留貨品所有權，非經賣方同意不得將貨品出售，設定質權，抵押權或為任何有損於本公司權益之負擔或處分行為。</div>
+                                                <div>五、違約罰則</div>
+                                                <div>1. 本合約一經生效，買方除有可歸責賣方之理由外，則不得退購，否則以違約論。定金沒收。如已出貨者，需保持包裝之完整且機器未經使用，另需收取來回運費及倉儲手續費 (台北市內，來回運費及搬運：$8,000，倉儲費：$4,000)</div>
+                                                <div>2. 違反本合約第四條之規定者，本合約即視為解除，無須再知會買方。(賣方得隨時取回該貨品)</div>
+                                                <div>已付之定金及價款當作懲罰性違約金，買方不得要求退還，若貨品有損失、毀損或其他減少配件之情形，賣方並得請求買方賠償損壞。</div>
+                                                <div>六、其他情形:</div>
+                                                <div>1. 關於由本合約所生之訴訟，雙方同意以台北地方法院為管轄區，</div>
+                                                <div>2. 買賣完成時，賣方應儘速向原廠辦妥設備登記手續交付買方。</div>
+                                            </td>
                                         </tr>
                                     </tbody>
                                 </table>
 
-                                <!-- 交貨與有效日期 -->
-                                <table class="w-full border-collapse mb-2" style="font-size: 10.5px; border: 1.5px solid #1e293b;">
-                                    <tbody>
-                                        <tr>
-                                            <td class="border border-slate-500 bg-slate-100 font-bold text-center py-1" style="width: 13%;">交貨時間</td>
-                                            <td class="border border-slate-500 px-2 py-1" style="width: 24%;">確認訂購後另約</td>
-                                            <td class="border border-slate-500 bg-slate-100 font-bold text-center py-1" style="width: 13%;">交貨地點</td>
-                                            <td class="border border-slate-500 px-2 py-1" style="width: 50%;">{{ quoteMakerForm.deliveryPlace || '貴公司' }}</td>
-                                        </tr>
-                                        <tr>
-                                            <td class="border border-slate-500 bg-slate-100 font-bold text-center py-1">報價日期</td>
-                                            <td class="border border-slate-500 px-2 py-1 font-mono">{{ quoteMakerForm.quoteDate || '-' }}</td>
-                                            <td class="border border-slate-500 bg-slate-100 font-bold text-center py-1">有效期限</td>
-                                            <td class="border border-slate-500 px-2 py-1">報價後 {{ quoteMakerForm.validDays || 30 }} 日內有效（至 <span class="font-mono font-bold">{{ quoteMakerValidUntil }}</span> 止）</td>
-                                        </tr>
-                                        <tr>
-                                            <td class="border border-slate-500 bg-slate-100 font-bold text-center py-1">付款方式</td>
-                                            <td class="border border-slate-500 px-2 py-1 leading-relaxed" colspan="3">
-                                                １．定金：總金額 30% &nbsp;&nbsp; □ 現金 &nbsp;&nbsp; □ 支票（銀行：_______ 分行：_______ 帳號：_______ 票號：_______ 到期日：_______）<br/>
-                                                ２．餘款：總金額 70% 於裝機試車完後 7 日內付清。
-                                            </td>
-                                        </tr>
-                                    </tbody>
-                                </table>
-
-                                <!-- 正式合約條款 (比照立智傑報價單範本) -->
-                                <div class="border border-slate-600 px-2.5 py-2 mb-3" style="font-size: 9px; line-height: 1.42; color: #1e293b;">
-                                    <div class="font-bold mb-0.5">買方與賣方於本合約書簽名時，即視為雙方同意成立本合約書並遵守如後約定：</div>
-                                    <div><b>一、訂購與交貨：</b>1. 凡雙方訂購貨品之名稱、機型、廠牌、數量、總價等皆以本契約書為準。2. 交貨時間、交貨地點依合約書明載明者為據。</div>
-                                    <div><b>二、付款辦法：</b>1. 所有貨款之支付由電匯方式或買方開「立智傑國際股份有限公司」抬頭並劃線之支票。2. 定金一律以現金或現金票支付。3. 餘款之付清期限：裝機試車後 7 日內付清。4. <b>第一銀行天母分行 帳號：190-10-123859</b></div>
-                                    <div><b>三、貨品驗收：</b>1. 裝機試車後，七日內須完成驗收。2. 貨品有不合格或損壞之情形買方應於驗收完成後二日內通知賣方，則賣方不負瑕疵擔保責任，正常目視無法辨識的情形應不在此限。</div>
-                                    <div><b>四、所有權移轉時間：</b>貨款未全數付清前，賣方仍保留貨品所有權，非經賣方同意不得將貨品出售、設定質權、抵押權或為任何有損於本公司權益之負擔或處分行為。</div>
-                                    <div><b>五、違約罰則：</b>1. 本合約一經生效，買方除有可歸責賣方之理由外，不得退購，否則以違約論，定金沒收。如已出貨者，需保持包裝完整且機器未經使用，另需收取來回運費及倉儲手續費（台北市內，來回運費及搬運：$8,000，倉儲費：$4,000）。2. 違反本合約第四條規定者，本合約即視為解除，無須再知會買方（賣方得隨時取回該貨品），已付之定金及價款當作懲罰性違約金，買方不得要求退還。</div>
-                                    <div><b>六、其他情形：</b>1. 關於由本合約所生之訴訟，雙方同意以台北地方法院為管轄區。2. 買賣完成時，賣方應儘速向原廠辦妥設備登記手續交付買方。</div>
-                                </div>
-
-                                <!-- 底部簽核欄 -->
-                                <div class="grid grid-cols-4 gap-2 pt-2 text-[11.5px] font-bold text-[#0F1B44]">
-                                    <div>總經理：</div>
-                                    <div>經理：{{ quoteMakerForm.managerName }}</div>
-                                    <div>承辦人：{{ quoteMakerForm.handlerName }}</div>
-                                    <div>客戶簽章（公司章）：</div>
+                                <!-- 底部簽核列（完全比照 Excel 最底列排版） -->
+                                <div style="display: flex; justify-content: space-between; align-items: center; padding-top: 10px; font-size: 12.5px; color: #000000;">
+                                    <div style="width: 22%;">總經理：</div>
+                                    <div style="width: 24%;">經理：　{{ quoteMakerForm.managerName }}</div>
+                                    <div style="width: 24%;">承辦人：{{ quoteMakerForm.handlerName }}</div>
+                                    <div style="width: 30%;">客戶簽章（公司章）：</div>
                                 </div>
                             </div>
                         </div>
@@ -7048,6 +7083,64 @@ window.onerror = function(msg, url, line, col, error) {
                     return `${base.getFullYear()}-${String(base.getMonth() + 1).padStart(2, '0')}-${String(base.getDate()).padStart(2, '0')}`;
                 });
 
+                const formatRocDate = (isoStr) => {
+                    if (!isoStr || isoStr === '-') return '';
+                    const m = String(isoStr).trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+                    if (!m) return String(isoStr);
+                    const rocYear = parseInt(m[1], 10) - 1911;
+                    const mm = String(parseInt(m[2], 10)).padStart(2, '0');
+                    const dd = String(parseInt(m[3], 10)).padStart(2, '0');
+                    return `${rocYear}年${mm}月${dd}日`;
+                };
+
+                const numberToTwChineseCurrency = (num) => {
+                    const n = Math.round(Number(num) || 0);
+                    if (n <= 0) return '新台幣零元整';
+                    const digits = ['零', '壹', '貳', '參', '肆', '伍', '陸', '柒', '捌', '玖'];
+                    const smallUnits = ['', '拾', '佰', '仟'];
+                    const bigUnits = ['', '萬', '億', '兆'];
+                    const convertSection = (sec) => {
+                        let out = '';
+                        let zeroFlag = false;
+                        for (let i = 0; i < 4; i++) {
+                            const d = sec % 10;
+                            sec = Math.floor(sec / 10);
+                            if (d === 0) {
+                                if (out !== '' && !zeroFlag) {
+                                    out = '零' + out;
+                                    zeroFlag = true;
+                                }
+                            } else {
+                                out = digits[d] + smallUnits[i] + out;
+                                zeroFlag = false;
+                            }
+                        }
+                        return out;
+                    };
+                    let temp = n;
+                    let result = '';
+                    let unitIdx = 0;
+                    let needZero = false;
+                    while (temp > 0) {
+                        const section = temp % 10000;
+                        if (section === 0) {
+                            if (result !== '') needZero = true;
+                        } else {
+                            let secStr = convertSection(section);
+                            if (needZero) {
+                                secStr += '零';
+                                needZero = false;
+                            }
+                            result = secStr + bigUnits[unitIdx] + result;
+                            if (section < 1000 && temp >= 10000) needZero = true;
+                        }
+                        temp = Math.floor(temp / 10000);
+                        unitIdx++;
+                    }
+                    result = result.replace(/^零+/, '').replace(/零+/g, '零');
+                    return `新台幣${result}元整`;
+                };
+
                 const addQuoteMakerItem = () => {
                     if (quoteMakerForm.items.length < 10) {
                         quoteMakerForm.items.push(createEmptyQuoteItem());
@@ -7496,7 +7589,7 @@ window.onerror = function(msg, url, line, col, error) {
                     isExportingExcelPerfPDF, excelPerfPdfProgressText, exportExcelPerfPDF,
                     quoteMakerSelectedTicketId, quoteMakerCustomTemplateName, quoteMakerStatusText, quoteMakerErrorText,
                     isQuoteMakerBusy, showQuoteMakerPreview, quoteMakerForm, quoteMakerLinkedTicket, quoteMakerOtherActiveTickets,
-                    getQuoteMakerRowTotal, quoteMakerTotals, quoteMakerValidUntil,
+                    getQuoteMakerRowTotal, quoteMakerTotals, quoteMakerValidUntil, formatRocDate, numberToTwChineseCurrency,
                     addQuoteMakerItem, addQuoteMakerPreset, removeQuoteMakerItem, resetQuoteMakerForm,
                     applyTicketToQuoteMaker, openQuoteMakerPage, triggerQuoteMakerTemplateUpload,
                     resetQuoteMakerToBuiltinTemplate, handleQuoteMakerTemplateUpload,
