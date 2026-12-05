@@ -1711,10 +1711,10 @@ window.onerror = function(msg, url, line, col, error) {
                 });
 
                 const fetchEngInventory = async (silent = true) => {
-                    if (!apiUrl.value) return;
+                    if (!API_URL) return;
                     if (!silent) engInvLoading.value = true;
                     try {
-                        const res = await fetch(`${apiUrl.value}?action=getInventory&t=${Date.now()}`, { method: 'GET', redirect: 'follow', mode: 'cors', credentials: 'omit' });
+                        const res = await fetch(`${API_URL}?action=getInventory&t=${Date.now()}`, { method: 'GET', redirect: 'follow', mode: 'cors', credentials: 'omit' });
                         const txt = await res.text();
                         if (!txt.trim().startsWith('<')) {
                             const data = JSON.parse(txt);
