@@ -26,6 +26,9 @@
     <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
 
+    <!-- 南部倉 249 筆零件庫存種子資料 -->
+    <script src="./inventory_seed.js?v=20261205"></script>
+
     <style type="text/tailwindcss">
         @layer utilities {
             .input-style {
@@ -169,6 +172,19 @@ window.onerror = function(msg, url, line, col, error) {
                         </span>
                         <span v-if="activeView === 'quoteMaker'" class="text-[10px] font-extrabold bg-white/20 px-2 py-0.5 rounded-full">目前頁面</span>
                         <l-icon v-else name="chevron-right" class="w-4 h-4 opacity-70 group-hover:translate-x-0.5 transition-transform"></l-icon>
+                    </button>
+
+                    <button @click="openInventoryPage" class="w-full flex items-center justify-between px-4 py-3 rounded-xl text-sm font-bold transition-all active:scale-[0.99] group" :class="activeView === 'inventory' ? 'bg-orange-600 text-white shadow-md shadow-orange-600/25 ring-2 ring-orange-300' : 'bg-orange-50 hover:bg-orange-100 text-orange-800 border border-orange-200'">
+                        <span class="flex items-center gap-2.5">
+                            <l-icon name="boxes" class="w-4 h-4"></l-icon>
+                            <span>庫存管理</span>
+                        </span>
+                        <div class="flex items-center gap-1.5">
+                            <span v-if="activeView === 'inventory'" class="text-[10px] font-extrabold bg-white/20 px-2 py-0.5 rounded-full">目前頁面</span>
+                            <span v-else class="text-xs font-extrabold px-2 py-0.5 rounded-full bg-orange-200/80 text-orange-900">
+                                {{ invItems.length }} 品項
+                            </span>
+                        </div>
                     </button>
 
                     <button @click="openHistoryPage" class="w-full flex items-center justify-between px-4 py-3 rounded-xl text-sm font-bold transition-all active:scale-[0.99] group" :class="activeView === 'history' ? 'bg-sky-600 text-white shadow-md shadow-sky-600/25 ring-2 ring-sky-300' : 'bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200'">
@@ -2342,6 +2358,9 @@ window.onerror = function(msg, url, line, col, error) {
                                 <p class="text-[11px] text-slate-400 font-medium mt-0.5">輸入數量與單價會自動計算總價並寫入 Excel 公式；如需客製金額亦可直接填寫「手動總價」覆蓋。</p>
                             </div>
                             <div class="flex flex-wrap items-center gap-1.5">
+                                <button type="button" @click="openQuoteInvPickerModal" :disabled="quoteMakerForm.items.length >= 10" class="bg-orange-500 hover:bg-orange-600 disabled:bg-slate-300 text-white px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1 shadow-xs">
+                                    <l-icon name="boxes" class="w-3.5 h-3.5"></l-icon> 從庫存選料
+                                </button>
                                 <button type="button" @click="addQuoteMakerItem()" :disabled="quoteMakerForm.items.length >= 10" class="bg-[#132356] hover:bg-[#0F1B44] disabled:bg-slate-300 text-white px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1">
                                     <l-icon name="plus" class="w-3.5 h-3.5"></l-icon> 新增空白列
                                 </button>
@@ -2625,6 +2644,574 @@ window.onerror = function(msg, url, line, col, error) {
                 </div>
             </template>
 
+            <!-- ====================================================================== -->
+            <!-- 庫存管理中心 (南部倉為主，預留多區庫位 + 進貨/領料綁叫修單/盤點調量/補貨匯出) -->
+            <!-- ====================================================================== -->
+            <template v-else-if="activeView === 'inventory'">
+                <div class="space-y-5">
+                    <!-- 頂部控制標頭 -->
+                    <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden">
+                        <div class="h-1 w-full bg-gradient-to-r from-[#F7E318] via-[#EE3B2B] to-[#009CE0]"></div>
+                        <div class="p-5 md:p-6 flex flex-col xl:flex-row justify-between items-start xl:items-center gap-4">
+                            <div class="flex items-center gap-3.5">
+                                <div class="bg-gradient-to-br from-orange-500 to-amber-500 text-white p-3 rounded-2xl shadow-md shadow-orange-500/20 shrink-0">
+                                    <l-icon name="boxes" class="w-6 h-6"></l-icon>
+                                </div>
+                                <div>
+                                    <div class="flex items-center gap-2 flex-wrap">
+                                        <h2 class="text-xl font-black text-[#0F1B44]">零件庫存管理中心</h2>
+                                        <span class="text-[11px] font-extrabold px-2.5 py-0.5 rounded-full border flex items-center gap-1" :class="invCloudSynced ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-200'">
+                                            <span class="w-1.5 h-1.5 rounded-full" :class="invCloudSynced ? 'bg-emerald-500' : 'bg-amber-500'"></span>
+                                            {{ invCloudSynced ? '雲端試算表同步中' : '本機種子庫存（尚未推送雲端）' }}
+                                        </span>
+                                    </div>
+                                    <p class="text-xs text-slate-500 font-medium mt-1">
+                                        目前以「南區倉」建立 249 筆零件庫位（預留中/北區與車載備品擴充），支援即時領料綁定叫修單、盤點批次調整數量／儲位與一鍵匯出補貨清單。
+                                    </p>
+                                </div>
+                            </div>
+
+                            <div class="flex flex-wrap items-center gap-2 w-full xl:w-auto justify-end">
+                                <button type="button" @click="fetchInventoryFromCloud(false)" :disabled="isInvLoading" class="bg-slate-100 hover:bg-slate-200 text-slate-700 px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 active:scale-95">
+                                    <l-icon name="refresh-cw" class="w-3.5 h-3.5" :class="isInvLoading ? 'animate-spin' : ''"></l-icon> 重新整理
+                                </button>
+                                <button type="button" @click="confirmSyncAllInventoryToCloud" :disabled="isInvLoading" class="bg-sky-50 hover:bg-sky-100 text-[#0F1B44] border border-sky-200 px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 active:scale-95" title="將目前全部庫存主檔寫入 Google 試算表「庫存零件主檔」">
+                                    <l-icon name="cloud-upload" class="w-3.5 h-3.5 text-[#009CE0]"></l-icon> 同步全部至雲端
+                                </button>
+                                <button type="button" @click="exportLowStockExcel" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-sm active:scale-95">
+                                    <l-icon name="download" class="w-3.5 h-3.5"></l-icon> 匯出補貨清單
+                                </button>
+                                <button type="button" @click="openInvModal(null)" class="bg-gradient-to-r from-[#132356] to-[#009CE0] hover:from-[#0F1B44] hover:to-[#0284C7] text-white px-4 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-md shadow-[#132356]/20 active:scale-95">
+                                    <l-icon name="plus" class="w-4 h-4"></l-icon> 新增商品
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- 倉庫分區切換列 -->
+                        <div class="px-5 md:px-6 py-3 bg-slate-50/90 border-t border-slate-200/80 flex items-center justify-between flex-wrap gap-2">
+                            <div class="flex items-center gap-2 flex-wrap">
+                                <span class="text-xs font-extrabold text-slate-500">倉庫分區：</span>
+                                <button
+                                    v-for="wh in invWarehouseOptions"
+                                    :key="wh"
+                                    type="button"
+                                    @click="invWarehouseFilter = wh"
+                                    class="px-3 py-1.5 rounded-full text-xs font-extrabold transition-all border"
+                                    :class="invWarehouseFilter === wh ? 'bg-[#132356] text-white border-[#132356] shadow-xs' : 'bg-white text-slate-600 border-slate-200 hover:bg-sky-50'"
+                                >
+                                    {{ wh }}
+                                </button>
+                            </div>
+                            <span class="text-[11px] font-bold text-slate-400">💡 提示：數量尚未核對前，可直接切換至「盤點調整」分頁快速修改各料號數量與儲位！</span>
+                        </div>
+                    </div>
+
+                    <!-- 狀態提示條 -->
+                    <div v-if="invNotice" class="bg-emerald-50 border border-emerald-200 text-emerald-800 px-4 py-3 rounded-xl text-xs font-bold flex items-center justify-between gap-2">
+                        <span class="flex items-center gap-2"><l-icon name="check-circle-2" class="w-4 h-4 text-emerald-600 shrink-0"></l-icon><span>{{ invNotice }}</span></span>
+                        <button type="button" @click="invNotice = ''" class="text-emerald-500 hover:text-emerald-800"><l-icon name="x" class="w-4 h-4"></l-icon></button>
+                    </div>
+                    <div v-if="invError" class="bg-rose-50 border border-rose-200 text-rose-700 px-4 py-3 rounded-xl text-xs font-bold flex items-center justify-between gap-2">
+                        <span class="flex items-center gap-2"><l-icon name="alert-circle" class="w-4 h-4 shrink-0"></l-icon><span>{{ invError }}</span></span>
+                        <button type="button" @click="invError = ''" class="text-rose-400 hover:text-rose-700"><l-icon name="x" class="w-4 h-4"></l-icon></button>
+                    </div>
+
+                    <!-- 3 大即時統計卡 -->
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                        <div @click="invLowStockOnly = false; invCategoryFilter = ''; invSubTab = 'overview'" class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm hover:shadow-md transition-all cursor-pointer flex items-center gap-3.5">
+                            <div class="w-12 h-12 rounded-2xl bg-sky-50 text-[#009CE0] flex items-center justify-center shrink-0">
+                                <l-icon name="package" class="w-6 h-6"></l-icon>
+                            </div>
+                            <div>
+                                <div class="text-xs font-bold text-slate-500">總商品品項數（點擊看全部）</div>
+                                <div class="text-2xl font-black text-[#0F1B44]">{{ invStats.totalItems }} <span class="text-xs font-bold text-slate-400">種</span></div>
+                            </div>
+                        </div>
+                        <div @click="invLowStockOnly = false; invSubTab = 'overview'" class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm hover:shadow-md transition-all cursor-pointer flex items-center gap-3.5">
+                            <div class="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                                <l-icon name="layers" class="w-6 h-6"></l-icon>
+                            </div>
+                            <div>
+                                <div class="text-xs font-bold text-slate-500">總庫存數量</div>
+                                <div class="text-2xl font-black text-emerald-800">{{ invStats.totalQty }} <span class="text-xs font-bold text-slate-400">件</span></div>
+                            </div>
+                        </div>
+                        <div @click="invLowStockOnly = !invLowStockOnly; invSubTab = 'overview'" class="bg-white p-4 rounded-2xl border shadow-sm hover:shadow-md transition-all cursor-pointer flex items-center gap-3.5" :class="invLowStockOnly ? 'border-amber-400 ring-2 ring-amber-200 bg-amber-50/40' : 'border-slate-200/80'">
+                            <div class="w-12 h-12 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+                                <l-icon name="alert-triangle" class="w-6 h-6"></l-icon>
+                            </div>
+                            <div>
+                                <div class="text-xs font-bold text-slate-500 flex items-center gap-1.5">
+                                    低庫存預警（≤ 安全庫存）
+                                    <span class="text-[10px] font-black px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">{{ invLowStockOnly ? '篩選中' : '點擊篩選' }}</span>
+                                </div>
+                                <div class="text-2xl font-black text-amber-600">{{ invStats.lowStockCount }} <span class="text-xs font-bold text-slate-400">種</span></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 5 大作業子分頁導覽 -->
+                    <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden">
+                        <div class="flex flex-wrap items-center gap-1.5 p-3 border-b border-slate-100 bg-slate-50/60">
+                            <button type="button" @click="invSubTab = 'overview'" class="px-4 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition-all" :class="invSubTab === 'overview' ? 'bg-[#132356] text-white shadow-sm' : 'text-slate-600 hover:bg-white'">
+                                <l-icon name="list" class="w-3.5 h-3.5"></l-icon> 庫存總覽
+                            </button>
+                            <button type="button" @click="invSubTab = 'in'" class="px-4 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition-all" :class="invSubTab === 'in' ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-600 hover:bg-white'">
+                                <l-icon name="arrow-down-circle" class="w-3.5 h-3.5"></l-icon> 進貨作業
+                            </button>
+                            <button type="button" @click="invSubTab = 'out'" class="px-4 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition-all" :class="invSubTab === 'out' ? 'bg-rose-600 text-white shadow-sm' : 'text-slate-600 hover:bg-white'">
+                                <l-icon name="arrow-up-circle" class="w-3.5 h-3.5"></l-icon> 領料 / 出貨（可綁叫修單）
+                            </button>
+                            <button type="button" @click="openInvStocktakeTab" class="px-4 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition-all" :class="invSubTab === 'check' ? 'bg-[#009CE0] text-white shadow-sm' : 'text-slate-600 hover:bg-white'">
+                                <l-icon name="clipboard-check" class="w-3.5 h-3.5"></l-icon> 盤點調整（批次改數量/儲位）
+                            </button>
+                            <button type="button" @click="invSubTab = 'logs'" class="px-4 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition-all" :class="invSubTab === 'logs' ? 'bg-slate-800 text-white shadow-sm' : 'text-slate-600 hover:bg-white'">
+                                <l-icon name="history" class="w-3.5 h-3.5"></l-icon> 異動紀錄 ({{ invLogs.length }})
+                            </button>
+                        </div>
+
+                        <!-- 子分頁 1：庫存總覽 -->
+                        <div v-if="invSubTab === 'overview'" class="p-4 md:p-5 space-y-4">
+                            <!-- 搜尋與顯示模式列 -->
+                            <div class="flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
+                                <div class="relative flex-1 max-w-xl">
+                                    <input type="text" v-model="invSearchQuery" placeholder="搜尋料號、品名、儲位或條碼（多關鍵字請用空白隔開）..." class="input-style !pl-10 py-2.5 text-xs font-bold" />
+                                    <l-icon name="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-3"></l-icon>
+                                </div>
+                                <div class="flex items-center gap-2 justify-between md:justify-end">
+                                    <span class="text-xs font-bold text-slate-500">顯示 {{ invFilteredItems.length }} 件品項</span>
+                                    <div class="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-0.5">
+                                        <button type="button" @click="invViewMode = 'list'" class="px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1" :class="invViewMode === 'list' ? 'bg-white text-[#132356] shadow-2xs' : 'text-slate-500'">
+                                            <l-icon name="layout-list" class="w-3.5 h-3.5"></l-icon> 圖文清單
+                                        </button>
+                                        <button type="button" @click="invViewMode = 'table'" class="px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1" :class="invViewMode === 'table' ? 'bg-white text-[#132356] shadow-2xs' : 'text-slate-500'">
+                                            <l-icon name="table" class="w-3.5 h-3.5"></l-icon> 表格模式
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- 品牌分類膠囊（含品項種數 + 庫存總量雙數據） -->
+                            <div class="flex items-center gap-2 overflow-x-auto pb-1 custom-scrollbar">
+                                <button
+                                    type="button"
+                                    @click="invCategoryFilter = ''"
+                                    class="px-3.5 py-1.5 rounded-full text-xs font-extrabold whitespace-nowrap border transition-all"
+                                    :class="invCategoryFilter === '' ? 'bg-[#009CE0] text-white border-[#009CE0] shadow-xs' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'"
+                                >
+                                    全部 ({{ invStats.totalItems }}種 · 存量{{ invStats.totalQty }}件)
+                                </button>
+                                <button
+                                    v-for="cat in invCategorySummaries"
+                                    :key="cat.name"
+                                    type="button"
+                                    @click="invCategoryFilter = cat.name"
+                                    class="px-3.5 py-1.5 rounded-full text-xs font-extrabold whitespace-nowrap border transition-all"
+                                    :class="invCategoryFilter === cat.name ? 'bg-[#009CE0] text-white border-[#009CE0] shadow-xs' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'"
+                                >
+                                    {{ cat.name }} ({{ cat.count }}種 · 存量{{ cat.qty }}件)
+                                </button>
+                            </div>
+
+                            <!-- 圖文清單模式 -->
+                            <div v-if="invViewMode === 'list'" class="grid grid-cols-1 md:grid-cols-2 gap-2.5 max-h-[580px] overflow-y-auto pr-1 custom-scrollbar">
+                                <div
+                                    v-for="item in invFilteredItems"
+                                    :key="item.id"
+                                    @click="openInvModal(item)"
+                                    class="p-3 rounded-xl border border-slate-200/90 hover:border-[#009CE0] bg-white hover:bg-sky-50/30 transition-all cursor-pointer flex items-center gap-3.5 shadow-2xs"
+                                >
+                                    <div class="w-14 h-14 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-center overflow-hidden shrink-0">
+                                        <img v-if="item.image_url" :src="item.image_url" @click.stop="viewImage(item.image_url, [item.image_url])" class="w-full h-full object-contain p-0.5" loading="lazy" />
+                                        <l-icon v-else name="package" class="w-6 h-6 text-slate-300"></l-icon>
+                                    </div>
+                                    <div class="flex-1 min-w-0">
+                                        <div class="flex items-center gap-1.5 flex-wrap">
+                                            <span class="font-black text-sm text-[#0070C0] truncate">{{ item.code || '(無料號)' }}</span>
+                                            <span v-if="item.location" class="text-[10px] font-extrabold bg-amber-50 text-amber-800 border border-amber-200 px-1.5 py-0.5 rounded">📍 {{ item.location }}</span>
+                                        </div>
+                                        <div class="text-xs font-bold text-slate-600 truncate mt-0.5">{{ item.name }}</div>
+                                        <div class="text-[11px] text-slate-400 font-semibold mt-0.5 flex items-center gap-2 flex-wrap">
+                                            <span>{{ item.category }}</span>
+                                            <span>· {{ item.warehouse }}</span>
+                                            <span v-if="item.price_out > 0" class="text-emerald-700 font-bold">· 售價 ${{ item.price_out.toLocaleString() }}</span>
+                                        </div>
+                                    </div>
+                                    <div class="text-right shrink-0">
+                                        <div class="text-xl font-black leading-none" :class="item.quantity <= 0 ? 'text-rose-600' : (item.quantity <= item.min_stock ? 'text-amber-600' : 'text-[#0F1B44]')">
+                                            {{ item.quantity }}
+                                        </div>
+                                        <div class="text-[10px] font-bold text-slate-400 mt-1">{{ item.measure || '件' }}</div>
+                                    </div>
+                                </div>
+                                <div v-if="invFilteredItems.length === 0" class="md:col-span-2 text-center py-12 text-xs font-bold text-slate-400">
+                                    查無符合條件的庫存品項
+                                </div>
+                            </div>
+
+                            <!-- 表格模式 -->
+                            <div v-else class="overflow-x-auto max-h-[580px] overflow-y-auto custom-scrollbar">
+                                <table class="w-full text-left border-collapse text-xs">
+                                    <thead class="sticky top-0 bg-slate-100 text-slate-600 z-10">
+                                        <tr class="border-y border-slate-200">
+                                            <th class="py-2 px-2 w-12">圖</th>
+                                            <th class="py-2 px-2">料號</th>
+                                            <th class="py-2 px-2">品名</th>
+                                            <th class="py-2 px-2">分類 / 倉庫</th>
+                                            <th class="py-2 px-2">儲位</th>
+                                            <th class="py-2 px-2 text-right">售價</th>
+                                            <th class="py-2 px-2 text-right">庫存</th>
+                                            <th class="py-2 px-2 text-center">操作</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-slate-100">
+                                        <tr v-for="item in invFilteredItems" :key="'tb_' + item.id" class="hover:bg-sky-50/40">
+                                            <td class="py-1.5 px-2">
+                                                <img v-if="item.image_url" :src="item.image_url" @click="viewImage(item.image_url, [item.image_url])" class="w-9 h-9 object-contain rounded border border-slate-200 bg-white cursor-pointer" loading="lazy" />
+                                                <div v-else class="w-9 h-9 rounded bg-slate-100 flex items-center justify-center text-slate-300"><l-icon name="package" class="w-4 h-4"></l-icon></div>
+                                            </td>
+                                            <td class="py-1.5 px-2 font-black text-[#0070C0] whitespace-nowrap">{{ item.code }}</td>
+                                            <td class="py-1.5 px-2 font-bold text-slate-700 max-w-[220px] truncate" :title="item.name">{{ item.name }}</td>
+                                            <td class="py-1.5 px-2 text-slate-500 whitespace-nowrap">{{ item.category }} · {{ item.warehouse }}</td>
+                                            <td class="py-1.5 px-2 font-bold text-amber-800 whitespace-nowrap">{{ item.location || '-' }}</td>
+                                            <td class="py-1.5 px-2 text-right font-mono">{{ item.price_out > 0 ? '$' + item.price_out.toLocaleString() : '-' }}</td>
+                                            <td class="py-1.5 px-2 text-right font-black text-sm" :class="item.quantity <= 0 ? 'text-rose-600' : (item.quantity <= item.min_stock ? 'text-amber-600' : 'text-[#0F1B44]')">{{ item.quantity }} {{ item.measure }}</td>
+                                            <td class="py-1.5 px-2 text-center">
+                                                <button type="button" @click="openInvModal(item)" class="bg-slate-100 hover:bg-sky-100 text-slate-700 px-2.5 py-1 rounded-lg font-bold">編輯</button>
+                                            </td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <!-- 子分頁 2：進貨作業 -->
+                        <div v-else-if="invSubTab === 'in'" class="p-5 md:p-6 max-w-2xl mx-auto space-y-4">
+                            <h3 class="text-base font-black text-emerald-700 flex items-center gap-2">
+                                <l-icon name="arrow-down-circle" class="w-5 h-5"></l-icon> 零件進貨登記（即時增加庫存並寫入異動紀錄）
+                            </h3>
+                            <div class="space-y-3 bg-emerald-50/40 border border-emerald-200/80 rounded-2xl p-5">
+                                <div>
+                                    <label class="label-style">快速篩選商品</label>
+                                    <input type="text" v-model="invInForm.keyword" placeholder="輸入料號或品名篩選下方清單..." class="input-style bg-white text-xs mb-2" />
+                                    <select v-model="invInForm.itemId" class="input-style bg-white font-bold text-xs">
+                                        <option value="">-- 請選擇進貨商品（共 {{ invInOptions.length }} 項）--</option>
+                                        <option v-for="p in invInOptions" :key="'in_' + p.id" :value="p.id">
+                                            [{{ p.warehouse }}] {{ p.code }}｜{{ p.name }}（現有：{{ p.quantity }} {{ p.measure }}）
+                                        </option>
+                                    </select>
+                                </div>
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                    <div>
+                                        <label class="label-style">進貨數量</label>
+                                        <input type="number" v-model.number="invInForm.qty" min="1" class="input-style bg-white font-black text-base" />
+                                    </div>
+                                    <div>
+                                        <label class="label-style">經手人</label>
+                                        <input type="text" v-model="invInForm.operator" list="quote-maker-staff-list" placeholder="例：劉明忠 / 總公司調撥" class="input-style bg-white" />
+                                    </div>
+                                </div>
+                                <div>
+                                    <label class="label-style">進貨備註</label>
+                                    <input type="text" v-model="invInForm.note" placeholder="例：台北總部補貨單號..." class="input-style bg-white" />
+                                </div>
+                                <div v-if="invInSelectedItem" class="bg-white border border-emerald-200 rounded-xl p-3 text-xs font-bold text-emerald-800 flex items-center justify-between">
+                                    <span>{{ invInSelectedItem.code }} · {{ invInSelectedItem.name }}</span>
+                                    <span>庫存：{{ invInSelectedItem.quantity }} → <b class="text-base text-emerald-600">{{ Number(invInSelectedItem.quantity) + (Number(invInForm.qty) || 0) }}</b> {{ invInSelectedItem.measure }}</span>
+                                </div>
+                                <button type="button" @click="submitInvStockIn" :disabled="isInvLoading || !invInSelectedItem" class="w-full bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white py-3 rounded-xl text-sm font-extrabold shadow-md active:scale-[0.99]">
+                                    ✅ 確認進貨並同步雲端
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- 子分頁 3：領料 / 出貨作業（可綁定叫修單與工程師） -->
+                        <div v-else-if="invSubTab === 'out'" class="p-5 md:p-6 max-w-2xl mx-auto space-y-4">
+                            <h3 class="text-base font-black text-rose-700 flex items-center gap-2">
+                                <l-icon name="arrow-up-circle" class="w-5 h-5"></l-icon> 零件領料 / 出貨登記（可連動叫修單寫入歷程）
+                            </h3>
+                            <div class="space-y-3 bg-rose-50/40 border border-rose-200/80 rounded-2xl p-5">
+                                <div>
+                                    <label class="label-style">快速篩選商品</label>
+                                    <input type="text" v-model="invOutForm.keyword" placeholder="輸入料號或品名篩選下方清單..." class="input-style bg-white text-xs mb-2" />
+                                    <select v-model="invOutForm.itemId" class="input-style bg-white font-bold text-xs">
+                                        <option value="">-- 請選擇領料 / 出貨商品（共 {{ invOutOptions.length }} 項）--</option>
+                                        <option v-for="p in invOutOptions" :key="'out_' + p.id" :value="p.id">
+                                            [{{ p.warehouse }}{{ p.location ? '·' + p.location : '' }}] {{ p.code }}｜{{ p.name }}（現有：{{ p.quantity }} {{ p.measure }}）
+                                        </option>
+                                    </select>
+                                </div>
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                    <div>
+                                        <label class="label-style">領料 / 出貨數量</label>
+                                        <input type="number" v-model.number="invOutForm.qty" min="1" class="input-style bg-white font-black text-base" />
+                                    </div>
+                                    <div>
+                                        <label class="label-style">領料工程師 / 經手人</label>
+                                        <select v-model="invOutForm.operator" class="input-style bg-white font-bold text-xs">
+                                            <option value="">-- 選擇工程師 --</option>
+                                            <option v-for="eng in engineers" :key="'oe_' + eng" :value="eng">{{ eng }}</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                <div>
+                                    <label class="label-style text-[#0082C3]">🔗 關聯叫修單號（選填，選擇後自動寫入該單活動歷程）</label>
+                                    <select v-model="invOutForm.ticketId" class="input-style bg-white font-bold text-xs">
+                                        <option value="">-- 不關聯叫修單（一般出貨/備品）--</option>
+                                        <option v-for="t in invLinkableTickets" :key="'ot_' + t.id" :value="t.id">
+                                            [{{ t.status }}] {{ t.id }}｜{{ t.customer }}｜{{ t.model || '未填機型' }}（{{ t.engineer }}）
+                                        </option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="label-style">出貨 / 領料備註</label>
+                                    <input type="text" v-model="invOutForm.note" placeholder="例：現場更換故障零件..." class="input-style bg-white" />
+                                </div>
+                                <div v-if="invOutSelectedItem" class="bg-white border border-rose-200 rounded-xl p-3 text-xs font-bold text-rose-800 flex items-center justify-between">
+                                    <span>{{ invOutSelectedItem.code }} · {{ invOutSelectedItem.name }}</span>
+                                    <span>庫存：{{ invOutSelectedItem.quantity }} → <b class="text-base text-rose-600">{{ Math.max(0, Number(invOutSelectedItem.quantity) - (Number(invOutForm.qty) || 0)) }}</b> {{ invOutSelectedItem.measure }}</span>
+                                </div>
+                                <button type="button" @click="submitInvStockOut" :disabled="isInvLoading || !invOutSelectedItem" class="w-full bg-rose-600 hover:bg-rose-700 disabled:bg-slate-300 text-white py-3 rounded-xl text-sm font-extrabold shadow-md active:scale-[0.99]">
+                                    📦 確認領料扣庫存並同步雲端
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- 子分頁 4：盤點調整（批次快速校正實際數量與儲位） -->
+                        <div v-else-if="invSubTab === 'check'" class="p-4 md:p-5 space-y-4">
+                            <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-3 bg-sky-50/70 border border-sky-200 rounded-2xl p-4">
+                                <div>
+                                    <h3 class="text-sm font-black text-[#0F1B44]">📋 南部倉快速盤點模式（批次調整實際庫存數量與儲位編號）</h3>
+                                    <p class="text-xs text-slate-600 mt-0.5">直接在下方修改「實際盤點數」或填入「儲位編號（如 A架-2層）」，確認差異後點右側一鍵批次存回雲端！</p>
+                                </div>
+                                <div class="flex items-center gap-2 shrink-0">
+                                    <span class="text-xs font-black px-3 py-1.5 rounded-xl bg-white border border-sky-200 text-[#0082C3]">
+                                        已修改 {{ invStocktakeChangedCount }} 筆
+                                    </span>
+                                    <button type="button" @click="submitInvStocktakeBatch" :disabled="isInvLoading || invStocktakeChangedCount === 0" class="bg-[#132356] hover:bg-[#0F1B44] disabled:bg-slate-300 text-white px-4 py-2 rounded-xl text-xs font-extrabold shadow-sm">
+                                        💾 一鍵套用盤點並同步雲端
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="flex flex-wrap items-center gap-2">
+                                <input type="text" v-model="invStocktakeSearch" placeholder="篩選料號或品名..." class="input-style py-2 text-xs max-w-xs" />
+                                <select v-model="invStocktakeCat" class="input-style py-2 text-xs max-w-[200px] font-bold">
+                                    <option value="">所有品牌分類</option>
+                                    <option v-for="cat in invCategorySummaries" :key="'sc_' + cat.name" :value="cat.name">{{ cat.name }}</option>
+                                </select>
+                            </div>
+
+                            <div class="overflow-x-auto max-h-[520px] overflow-y-auto custom-scrollbar">
+                                <table class="w-full text-left border-collapse text-xs">
+                                    <thead class="sticky top-0 bg-slate-100 text-slate-700 z-10">
+                                        <tr class="border-y border-slate-200">
+                                            <th class="py-2 px-2">料號</th>
+                                            <th class="py-2 px-2">品名</th>
+                                            <th class="py-2 px-2 w-28">儲位編號</th>
+                                            <th class="py-2 px-2 w-20 text-right">帳面數量</th>
+                                            <th class="py-2 px-2 w-24 text-center">實際盤點數</th>
+                                            <th class="py-2 px-2 w-20 text-right">差異</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-slate-100">
+                                        <tr v-for="row in invStocktakeRows" :key="'st_' + row.id" :class="(row.actualQty !== row.quantity || row.editLocation !== row.location) ? 'bg-amber-50/70' : 'hover:bg-slate-50'">
+                                            <td class="py-1.5 px-2 font-black text-[#0070C0] whitespace-nowrap">{{ row.code }}</td>
+                                            <td class="py-1.5 px-2 font-bold text-slate-700 max-w-[240px] truncate" :title="row.name">{{ row.name }}</td>
+                                            <td class="py-1.5 px-2">
+                                                <input type="text" v-model="invStocktakeDraft[row.id].location" placeholder="例：A-01" class="input-style py-1 px-2 text-xs bg-white" />
+                                            </td>
+                                            <td class="py-1.5 px-2 text-right font-mono font-bold text-slate-500">{{ row.quantity }}</td>
+                                            <td class="py-1.5 px-2">
+                                                <input type="number" v-model.number="invStocktakeDraft[row.id].qty" min="0" class="input-style py-1 px-2 text-xs text-right font-black bg-white" />
+                                            </td>
+                                            <td class="py-1.5 px-2 text-right font-black" :class="(row.actualQty - row.quantity) > 0 ? 'text-emerald-600' : ((row.actualQty - row.quantity) < 0 ? 'text-rose-600' : 'text-slate-400')">
+                                                {{ (row.actualQty - row.quantity) > 0 ? '+' + (row.actualQty - row.quantity) : (row.actualQty - row.quantity) }}
+                                            </td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <!-- 子分頁 5：異動紀錄 -->
+                        <div v-else-if="invSubTab === 'logs'" class="p-4 md:p-5 space-y-3">
+                            <div class="overflow-x-auto max-h-[540px] overflow-y-auto custom-scrollbar">
+                                <table class="w-full text-left border-collapse text-xs">
+                                    <thead class="sticky top-0 bg-slate-100 text-slate-700 z-10">
+                                        <tr class="border-y border-slate-200">
+                                            <th class="py-2 px-2">時間</th>
+                                            <th class="py-2 px-2">類型</th>
+                                            <th class="py-2 px-2">倉庫</th>
+                                            <th class="py-2 px-2">料號 / 品名</th>
+                                            <th class="py-2 px-2 text-right">異動量</th>
+                                            <th class="py-2 px-2 text-right">異動後</th>
+                                            <th class="py-2 px-2">關聯叫修單</th>
+                                            <th class="py-2 px-2">經手人 / 備註</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-slate-100">
+                                        <tr v-for="(log, lIdx) in invLogs" :key="'il_' + lIdx" class="hover:bg-slate-50">
+                                            <td class="py-2 px-2 font-mono text-[11px] text-slate-500 whitespace-nowrap">{{ log.time }}</td>
+                                            <td class="py-2 px-2 whitespace-nowrap">
+                                                <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold" :class="log.type === '進貨' ? 'bg-emerald-100 text-emerald-700' : (log.type === '領料' || log.type === '出貨' ? 'bg-rose-100 text-rose-700' : 'bg-sky-100 text-sky-700')">{{ log.type }}</span>
+                                            </td>
+                                            <td class="py-2 px-2 text-slate-500 whitespace-nowrap">{{ log.warehouse }}</td>
+                                            <td class="py-2 px-2"><b class="text-[#0070C0]">{{ log.code }}</b> <span class="text-slate-600">{{ log.name }}</span></td>
+                                            <td class="py-2 px-2 text-right font-black" :class="log.delta > 0 ? 'text-emerald-600' : (log.delta < 0 ? 'text-rose-600' : 'text-slate-400')">{{ log.delta > 0 ? '+' + log.delta : log.delta }}</td>
+                                            <td class="py-2 px-2 text-right font-bold text-slate-700">{{ log.afterQty }}</td>
+                                            <td class="py-2 px-2 font-mono font-bold text-purple-700 whitespace-nowrap">{{ log.ticketId || '-' }}</td>
+                                            <td class="py-2 px-2 text-slate-600">{{ log.operator }} <span v-if="log.note" class="text-slate-400">· {{ log.note }}</span></td>
+                                        </tr>
+                                        <tr v-if="invLogs.length === 0">
+                                            <td colspan="8" class="py-10 text-center text-slate-400 font-bold">尚無庫存異動紀錄</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </template>
+
+        </div>
+
+        <!-- 新增 / 編輯庫存商品 Modal -->
+        <div v-if="showInvModal" class="fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4 backdrop-blur-sm" @click.self="showInvModal = false">
+            <div class="bg-white w-full max-w-2xl rounded-3xl shadow-2xl border border-slate-200/80 overflow-hidden flex flex-col max-h-[90vh]">
+                <div class="h-1.5 w-full bg-gradient-to-r from-[#F7E318] via-[#EE3B2B] to-[#009CE0]"></div>
+                <div class="px-6 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                    <h3 class="text-lg font-black text-[#0F1B44]">{{ invModalForm.isEdit ? '編輯庫存商品' : '新增庫存商品' }}</h3>
+                    <button type="button" @click="showInvModal = false" class="text-slate-400 hover:text-slate-700 bg-white p-1.5 rounded-full border border-slate-200"><l-icon name="x" class="w-4 h-4"></l-icon></button>
+                </div>
+                <div class="p-6 overflow-y-auto custom-scrollbar space-y-4">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                        <div>
+                            <label class="label-style">產品料號（Code）*</label>
+                            <input type="text" v-model="invModalForm.code" placeholder="例：RA-P-16.02.062P" class="input-style font-bold" />
+                        </div>
+                        <div>
+                            <label class="label-style">品牌分類</label>
+                            <input type="text" v-model="invModalForm.category" list="inv-cat-datalist" placeholder="例：Rational 蒸烤箱" class="input-style" />
+                            <datalist id="inv-cat-datalist">
+                                <option value="Rational 蒸烤箱"></option>
+                                <option value="DALLA CORTE 咖啡機"></option>
+                                <option value="FRANKE 咖啡機"></option>
+                                <option value="TONE 沖煮機"></option>
+                                <option value="Slayer 咖啡機 (SL)"></option>
+                                <option value="其它零件"></option>
+                            </datalist>
+                        </div>
+                        <div class="sm:col-span-2">
+                            <label class="label-style">品名描述 *</label>
+                            <input type="text" v-model="invModalForm.name" placeholder="例：面板旋鈕(銀)" class="input-style font-bold" />
+                        </div>
+                        <div>
+                            <label class="label-style">倉庫分區</label>
+                            <select v-model="invModalForm.warehouse" class="input-style font-bold">
+                                <option value="南區倉">南區倉</option>
+                                <option value="中區倉">中區倉</option>
+                                <option value="北區倉">北區倉</option>
+                                <option value="車載備品">車載備品</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="label-style">儲位編號（架位）</label>
+                            <input type="text" v-model="invModalForm.location" placeholder="例：A架-2層-03" class="input-style font-bold" />
+                        </div>
+                        <div>
+                            <label class="label-style">現有庫存數量</label>
+                            <input type="number" v-model.number="invModalForm.quantity" min="0" class="input-style font-black" />
+                        </div>
+                        <div class="grid grid-cols-2 gap-2">
+                            <div>
+                                <label class="label-style">安全庫存</label>
+                                <input type="number" v-model.number="invModalForm.min_stock" min="0" class="input-style" />
+                            </div>
+                            <div>
+                                <label class="label-style">單位</label>
+                                <input type="text" v-model="invModalForm.measure" placeholder="件/條/組" class="input-style" />
+                            </div>
+                        </div>
+                        <div>
+                            <label class="label-style">進價（成本）</label>
+                            <input type="number" v-model.number="invModalForm.price_in" min="0" class="input-style" />
+                        </div>
+                        <div>
+                            <label class="label-style">標準售價（報價用）</label>
+                            <input type="number" v-model.number="invModalForm.price_out" min="0" class="input-style font-bold text-emerald-700" />
+                        </div>
+                        <div>
+                            <label class="label-style">條碼（Barcode）</label>
+                            <input type="text" v-model="invModalForm.barcode" class="input-style font-mono" />
+                        </div>
+                        <div>
+                            <label class="label-style">實品圖片網址</label>
+                            <input type="text" v-model="invModalForm.image_url" placeholder="https://..." class="input-style text-xs" />
+                        </div>
+                    </div>
+                </div>
+                <div class="px-6 py-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2">
+                    <button v-if="invModalForm.isEdit" type="button" @click="deleteInvItemFromModal" class="bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-4 py-2 rounded-xl text-xs font-extrabold">
+                        🗑️ 刪除商品
+                    </button>
+                    <span v-else></span>
+                    <div class="flex items-center gap-2">
+                        <button type="button" @click="showInvModal = false" class="bg-white border border-slate-200 text-slate-600 px-4 py-2 rounded-xl text-xs font-bold">取消</button>
+                        <button type="button" @click="saveInvModalItem" :disabled="isInvLoading" class="bg-gradient-to-r from-[#132356] to-[#009CE0] text-white px-6 py-2 rounded-xl text-xs font-extrabold shadow-md">
+                            💾 儲存並同步雲端
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 報價單製作專用：「從庫存選料」快選 Modal -->
+        <div v-if="showQuoteInvPickerModal" class="fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4 backdrop-blur-sm" @click.self="showQuoteInvPickerModal = false">
+            <div class="bg-white w-full max-w-3xl rounded-3xl shadow-2xl border border-slate-200/80 overflow-hidden flex flex-col max-h-[85vh]">
+                <div class="h-1.5 w-full bg-gradient-to-r from-[#F7E318] via-[#EE3B2B] to-[#009CE0]"></div>
+                <div class="px-5 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                    <div>
+                        <h3 class="text-base font-black text-[#0F1B44] flex items-center gap-2">
+                            <l-icon name="boxes" class="w-5 h-5 text-orange-500"></l-icon> 從庫存快選零件帶入報價單
+                        </h3>
+                        <p class="text-[11px] text-slate-500 font-medium">點選任一零件即可自動帶入料號、品名、單位與標準售價（同時顯示南區倉現有存量）</p>
+                    </div>
+                    <button type="button" @click="showQuoteInvPickerModal = false" class="text-slate-400 hover:text-slate-700 bg-white p-1.5 rounded-full border border-slate-200"><l-icon name="x" class="w-4 h-4"></l-icon></button>
+                </div>
+                <div class="p-4 border-b border-slate-100 flex flex-wrap gap-2">
+                    <input type="text" v-model="quoteInvPickerQuery" placeholder="輸入料號或品名搜尋（例如：門膠條、旋鈕、16.02）..." class="input-style py-2 text-xs flex-1 min-w-[200px]" autofocus />
+                    <select v-model="quoteInvPickerCat" class="input-style py-2 text-xs w-48 font-bold">
+                        <option value="">全部品牌</option>
+                        <option v-for="cat in invCategorySummaries" :key="'qp_' + cat.name" :value="cat.name">{{ cat.name }}</option>
+                    </select>
+                </div>
+                <div class="p-4 overflow-y-auto custom-scrollbar flex-1 space-y-2">
+                    <div
+                        v-for="item in quoteInvPickerResults"
+                        :key="'qpi_' + item.id"
+                        @click="pickInvItemForQuote(item)"
+                        class="p-2.5 rounded-xl border border-slate-200 hover:border-orange-400 hover:bg-orange-50/40 cursor-pointer transition-all flex items-center justify-between gap-3"
+                    >
+                        <div class="flex items-center gap-3 min-w-0">
+                            <img v-if="item.image_url" :src="item.image_url" class="w-10 h-10 object-contain rounded-lg border border-slate-200 bg-white shrink-0" loading="lazy" />
+                            <div v-else class="w-10 h-10 rounded-lg bg-slate-100 flex items-center justify-center text-slate-300 shrink-0"><l-icon name="package" class="w-5 h-5"></l-icon></div>
+                            <div class="min-w-0">
+                                <div class="font-black text-xs text-[#0070C0] truncate">{{ item.code }} <span class="text-slate-700 font-bold ml-1">{{ item.name }}</span></div>
+                                <div class="text-[11px] text-slate-400 font-semibold">{{ item.category }} · {{ item.warehouse }} {{ item.location ? '📍' + item.location : '' }}</div>
+                            </div>
+                        </div>
+                        <div class="text-right shrink-0 flex items-center gap-3">
+                            <div>
+                                <div class="text-xs font-black" :class="item.quantity > 0 ? 'text-emerald-700' : 'text-rose-600'">庫存 {{ item.quantity }} {{ item.measure }}</div>
+                                <div class="text-[11px] font-bold text-slate-500">{{ item.price_out > 0 ? '$' + item.price_out.toLocaleString() : '待填單價' }}</div>
+                            </div>
+                            <span class="bg-orange-500 text-white px-2.5 py-1 rounded-lg text-[11px] font-extrabold">+ 帶入</span>
+                        </div>
+                    </div>
+                    <div v-if="quoteInvPickerResults.length === 0" class="text-center py-8 text-xs font-bold text-slate-400">查無符合零件</div>
+                </div>
+            </div>
         </div>
 
         <!-- 助理專用「績效分析」密碼驗證 Modal (密碼: 5483) -->
@@ -7580,6 +8167,563 @@ window.onerror = function(msg, url, line, col, error) {
                     }
                 };
 
+                // =========================================================================
+                // 庫存管理中心 (南部倉 249 筆種子 + 雲端試算表同步 + 報價選料 + 領料綁叫修單)
+                // =========================================================================
+                const INV_LOCAL_KEY = 'local_repair_inventory_v1';
+                const INV_LOGS_LOCAL_KEY = 'local_repair_inventory_logs_v1';
+
+                const loadInitialInventory = () => {
+                    try {
+                        const saved = localStorage.getItem(INV_LOCAL_KEY);
+                        if (saved) {
+                            const arr = JSON.parse(saved);
+                            if (Array.isArray(arr) && arr.length > 0) return arr;
+                        }
+                    } catch (e) {}
+                    if (Array.isArray(window.DEFAULT_INVENTORY_SEED) && window.DEFAULT_INVENTORY_SEED.length > 0) {
+                        return window.DEFAULT_INVENTORY_SEED.map(p => ({ ...p }));
+                    }
+                    return [];
+                };
+
+                const loadInitialInvLogs = () => {
+                    try {
+                        const saved = localStorage.getItem(INV_LOGS_LOCAL_KEY);
+                        if (saved) {
+                            const arr = JSON.parse(saved);
+                            if (Array.isArray(arr)) return arr;
+                        }
+                    } catch (e) {}
+                    return [];
+                };
+
+                const invItems = ref(loadInitialInventory());
+                const invLogs = ref(loadInitialInvLogs());
+                const invCloudSynced = ref(false);
+                const isInvLoading = ref(false);
+                const invNotice = ref('');
+                const invError = ref('');
+                const invWarehouseOptions = ['南區倉', '中區倉', '北區倉', '車載備品', '全部倉庫'];
+                const invWarehouseFilter = ref('南區倉');
+                const invSubTab = ref('overview'); // 'overview' | 'in' | 'out' | 'check' | 'logs'
+                const invViewMode = ref('list'); // 'list' | 'table'
+                const invSearchQuery = ref('');
+                const invCategoryFilter = ref('');
+                const invLowStockOnly = ref(false);
+
+                const invInForm = reactive({ keyword: '', itemId: '', qty: 1, operator: '', note: '' });
+                const invOutForm = reactive({ keyword: '', itemId: '', qty: 1, operator: '', ticketId: '', note: '' });
+                const invStocktakeSearch = ref('');
+                const invStocktakeCat = ref('');
+                const invStocktakeDraft = reactive({});
+
+                const showInvModal = ref(false);
+                const invModalForm = reactive({
+                    isEdit: false, id: '', code: '', name: '', category: 'Rational 蒸烤箱',
+                    warehouse: '南區倉', location: '', quantity: 0, min_stock: 1, measure: '件',
+                    price_in: 0, price_out: 0, barcode: '', image_url: ''
+                });
+
+                const showQuoteInvPickerModal = ref(false);
+                const quoteInvPickerQuery = ref('');
+                const quoteInvPickerCat = ref('');
+
+                const persistInvLocal = () => {
+                    try { localStorage.setItem(INV_LOCAL_KEY, JSON.stringify(invItems.value)); } catch (e) {}
+                    try { localStorage.setItem(INV_LOGS_LOCAL_KEY, JSON.stringify(invLogs.value.slice(0, 300))); } catch (e) {}
+                };
+
+                const invNowStr = () => {
+                    const d = new Date();
+                    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
+                };
+
+                const invWarehouseScopedItems = computed(() => {
+                    if (invWarehouseFilter.value === '全部倉庫') return invItems.value;
+                    return invItems.value.filter(p => (p.warehouse || '南區倉') === invWarehouseFilter.value);
+                });
+
+                const invStats = computed(() => {
+                    const list = invWarehouseScopedItems.value;
+                    const totalItems = list.length;
+                    const totalQty = list.reduce((s, p) => s + (Number(p.quantity) || 0), 0);
+                    const lowStockCount = list.filter(p => (Number(p.quantity) || 0) <= (Number(p.min_stock) || 1)).length;
+                    return { totalItems, totalQty: Math.round(totalQty * 100) / 100, lowStockCount };
+                });
+
+                const invCategorySummaries = computed(() => {
+                    const map = {};
+                    invWarehouseScopedItems.value.forEach(p => {
+                        const c = p.category || '其它零件';
+                        if (!map[c]) map[c] = { name: c, count: 0, qty: 0 };
+                        map[c].count += 1;
+                        map[c].qty += (Number(p.quantity) || 0);
+                    });
+                    return Object.values(map).sort((a, b) => b.count - a.count);
+                });
+
+                const invFilteredItems = computed(() => {
+                    const kwTokens = String(invSearchQuery.value || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+                    return invWarehouseScopedItems.value.filter(p => {
+                        if (invCategoryFilter.value && (p.category || '其它零件') !== invCategoryFilter.value) return false;
+                        if (invLowStockOnly.value && (Number(p.quantity) || 0) > (Number(p.min_stock) || 1)) return false;
+                        if (kwTokens.length > 0) {
+                            const hay = `${p.code} ${p.name} ${p.category} ${p.location} ${p.barcode} ${p.warehouse}`.toLowerCase();
+                            if (!kwTokens.every(tk => hay.includes(tk))) return false;
+                        }
+                        return true;
+                    });
+                });
+
+                const invInOptions = computed(() => {
+                    const kw = String(invInForm.keyword || '').trim().toLowerCase();
+                    return invWarehouseScopedItems.value.filter(p => !kw || `${p.code} ${p.name} ${p.location}`.toLowerCase().includes(kw));
+                });
+                const invInSelectedItem = computed(() => invItems.value.find(p => String(p.id) === String(invInForm.itemId)) || null);
+
+                const invOutOptions = computed(() => {
+                    const kw = String(invOutForm.keyword || '').trim().toLowerCase();
+                    return invWarehouseScopedItems.value.filter(p => !kw || `${p.code} ${p.name} ${p.location}`.toLowerCase().includes(kw));
+                });
+                const invOutSelectedItem = computed(() => invItems.value.find(p => String(p.id) === String(invOutForm.itemId)) || null);
+
+                const invLinkableTickets = computed(() => {
+                    return tickets.value
+                        .filter(t => t && !t.isArchived && !['完修', '取消叫修'].includes(normalizeStatus(t.status)))
+                        .slice(0, 80);
+                });
+
+                const initInvStocktakeDraft = () => {
+                    invItems.value.forEach(p => {
+                        invStocktakeDraft[p.id] = { qty: Number(p.quantity) || 0, location: p.location || '' };
+                    });
+                };
+
+                const openInvStocktakeTab = () => {
+                    initInvStocktakeDraft();
+                    invSubTab.value = 'check';
+                };
+
+                const invStocktakeRows = computed(() => {
+                    const kw = String(invStocktakeSearch.value || '').trim().toLowerCase();
+                    return invWarehouseScopedItems.value
+                        .filter(p => {
+                            if (invStocktakeCat.value && (p.category || '其它零件') !== invStocktakeCat.value) return false;
+                            if (kw && !`${p.code} ${p.name} ${p.location}`.toLowerCase().includes(kw)) return false;
+                            return true;
+                        })
+                        .map(p => {
+                            if (!invStocktakeDraft[p.id]) {
+                                invStocktakeDraft[p.id] = { qty: Number(p.quantity) || 0, location: p.location || '' };
+                            }
+                            return {
+                                ...p,
+                                actualQty: Number(invStocktakeDraft[p.id].qty) || 0,
+                                editLocation: String(invStocktakeDraft[p.id].location || '').trim()
+                            };
+                        });
+                });
+
+                const invStocktakeChangedCount = computed(() => {
+                    let cnt = 0;
+                    invItems.value.forEach(p => {
+                        const d = invStocktakeDraft[p.id];
+                        if (!d) return;
+                        if ((Number(d.qty) || 0) !== (Number(p.quantity) || 0) || String(d.location || '').trim() !== String(p.location || '').trim()) {
+                            cnt++;
+                        }
+                    });
+                    return cnt;
+                });
+
+                const fetchInventoryFromCloud = async (silent = true) => {
+                    if (!apiUrl.value) return;
+                    if (!silent) isInvLoading.value = true;
+                    invError.value = '';
+                    try {
+                        const res = await fetchWithRetry(`${apiUrl.value}?action=getInventory&t=${Date.now()}`, {
+                            method: 'GET', redirect: 'follow', mode: 'cors', credentials: 'omit'
+                        }, 1, 500, 12000);
+                        const txt = await res.text();
+                        if (txt.trim().startsWith('<')) throw new Error('雲端 API 回傳非 JSON 格式');
+                        const data = JSON.parse(txt);
+                        if (data.status === 'success' && Array.isArray(data.inventory)) {
+                            if (data.inventory.length > 0) {
+                                invItems.value = data.inventory;
+                                if (Array.isArray(data.inventoryLogs)) invLogs.value = data.inventoryLogs;
+                                invCloudSynced.value = true;
+                                persistInvLocal();
+                                if (!silent) invNotice.value = `✅ 已從雲端同步最新庫存（共 ${data.inventory.length} 筆品項）！`;
+                            } else {
+                                invCloudSynced.value = false;
+                                if (!silent) invNotice.value = '雲端「庫存零件主檔」尚無資料，您可點上方「同步全部至雲端」一次匯入 249 筆南部庫存！';
+                            }
+                        }
+                    } catch (err) {
+                        invCloudSynced.value = false;
+                        if (!silent) invError.value = '雲端庫存讀取提示（若尚未部署新版 Code.gs 請先更新 GAS，目前維持使用本機 249 筆種子庫存）：' + (err.message || err);
+                    } finally {
+                        if (!silent) isInvLoading.value = false;
+                    }
+                };
+
+                const postInventoryAction = async (payload) => {
+                    if (!apiUrl.value) return { status: 'local' };
+                    const res = await fetch(apiUrl.value, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                        body: JSON.stringify(payload)
+                    });
+                    const txt = await res.text();
+                    if (txt.trim().startsWith('<')) throw new Error('GAS 尚未部署新版庫存 API，請將最新 Code.gs 貼上並建立新版本部署');
+                    return JSON.parse(txt);
+                };
+
+                const openInventoryPage = () => {
+                    activeView.value = 'inventory';
+                    if (window.innerWidth < 1024) isSidebarOpen.value = false;
+                    fetchInventoryFromCloud(true);
+                };
+
+                const confirmSyncAllInventoryToCloud = () => {
+                    confirmDialog.title = '同步全部庫存至雲端試算表';
+                    confirmDialog.message = `確定將目前共 ${invItems.value.length} 筆庫存品項寫入 Google 試算表「庫存零件主檔」嗎？（所有工程師與助理將立即同步此份庫存）`;
+                    confirmDialog.isWarning = false;
+                    confirmDialog.onConfirm = async () => {
+                        confirmDialog.isOpen = false;
+                        isInvLoading.value = true;
+                        invError.value = '';
+                        try {
+                            const res = await postInventoryAction({
+                                action: 'saveInventoryAll',
+                                inventory: invItems.value,
+                                logsToAppend: [{
+                                    time: invNowStr(), type: '初始化', warehouse: invWarehouseFilter.value,
+                                    code: 'ALL', name: `全量同步 ${invItems.value.length} 筆品項`, delta: 0, afterQty: invStats.value.totalQty,
+                                    ticketId: '', operator: '系統管理者', note: '初始化/全量同步至 Google 試算表'
+                                }]
+                            });
+                            if (res.status === 'success') {
+                                invCloudSynced.value = true;
+                                invNotice.value = `🎉 已成功將 ${invItems.value.length} 筆庫存寫入 Google 試算表雲端資料庫！`;
+                                fetchInventoryFromCloud(true);
+                            } else {
+                                throw new Error(res.message || '雲端同步失敗');
+                            }
+                        } catch (err) {
+                            invError.value = err.message || '雲端同步失敗';
+                        } finally {
+                            isInvLoading.value = false;
+                        }
+                    };
+                    confirmDialog.isOpen = true;
+                };
+
+                const submitInvStockIn = async () => {
+                    const item = invInSelectedItem.value;
+                    const qty = Number(invInForm.qty) || 0;
+                    if (!item || qty <= 0) return;
+                    isInvLoading.value = true;
+                    invError.value = '';
+                    try {
+                        item.quantity = Number(item.quantity || 0) + qty;
+                        item.updated_at = invNowStr();
+                        const log = {
+                            time: item.updated_at, type: '進貨', warehouse: item.warehouse || '南區倉',
+                            code: item.code, name: item.name, delta: qty, afterQty: item.quantity,
+                            ticketId: '', operator: invInForm.operator || '管理者', note: invInForm.note || ''
+                        };
+                        invLogs.value.unshift(log);
+                        persistInvLocal();
+                        await postInventoryAction({ action: 'inventoryUpsert', item, log });
+                        invCloudSynced.value = true;
+                        invNotice.value = `✅ 進貨完成：${item.code} ${item.name} +${qty}（現有 ${item.quantity} ${item.measure}）`;
+                        invInForm.qty = 1;
+                        invInForm.note = '';
+                    } catch (err) {
+                        invError.value = '本機已更新，雲端同步提示：' + (err.message || err);
+                    } finally {
+                        isInvLoading.value = false;
+                    }
+                };
+
+                const submitInvStockOut = async () => {
+                    const item = invOutSelectedItem.value;
+                    const qty = Number(invOutForm.qty) || 0;
+                    if (!item || qty <= 0) return;
+                    isInvLoading.value = true;
+                    invError.value = '';
+                    try {
+                        item.quantity = Math.max(0, Number(item.quantity || 0) - qty);
+                        item.updated_at = invNowStr();
+                        const linkedTicket = invOutForm.ticketId ? tickets.value.find(t => String(t.id) === String(invOutForm.ticketId)) : null;
+                        const op = invOutForm.operator || (linkedTicket ? linkedTicket.engineer : '管理者');
+                        const log = {
+                            time: item.updated_at, type: '領料', warehouse: item.warehouse || '南區倉',
+                            code: item.code, name: item.name, delta: -qty, afterQty: item.quantity,
+                            ticketId: linkedTicket ? linkedTicket.id : '',
+                            operator: op,
+                            note: invOutForm.note || (linkedTicket ? `客戶：${linkedTicket.customer}` : '')
+                        };
+                        invLogs.value.unshift(log);
+                        persistInvLocal();
+
+                        // 若有關聯叫修單，自動寫入該叫修單的活動歷程並同步
+                        if (linkedTicket) {
+                            addTicketLog(
+                                linkedTicket,
+                                '領用零件',
+                                `自「${item.warehouse || '南區倉'}」領用 ${item.code} ${item.name} × ${qty} ${item.measure}（剩餘 ${item.quantity}）`,
+                                op
+                            );
+                            await saveData();
+                        }
+
+                        await postInventoryAction({ action: 'inventoryUpsert', item, log });
+                        invCloudSynced.value = true;
+                        invNotice.value = `📦 領料扣庫存完成：${item.code} -${qty}（剩餘 ${item.quantity}）${linkedTicket ? `，並已自動寫入叫修單 ${linkedTicket.id} 歷程！` : ''}`;
+                        invOutForm.qty = 1;
+                        invOutForm.note = '';
+                        invOutForm.ticketId = '';
+                    } catch (err) {
+                        invError.value = '本機已扣減，雲端同步提示：' + (err.message || err);
+                    } finally {
+                        isInvLoading.value = false;
+                    }
+                };
+
+                const submitInvStocktakeBatch = () => {
+                    const changedCount = invStocktakeChangedCount.value;
+                    if (changedCount === 0) return;
+                    confirmDialog.title = '確認套用盤點調整';
+                    confirmDialog.message = `本次共調整了 ${changedCount} 筆零件的實際盤點數量或儲位編號，確定套用並同步至雲端試算表嗎？`;
+                    confirmDialog.isWarning = false;
+                    confirmDialog.onConfirm = async () => {
+                        confirmDialog.isOpen = false;
+                        isInvLoading.value = true;
+                        invError.value = '';
+                        try {
+                            const nowStr = invNowStr();
+                            const logsToAppend = [];
+                            invItems.value.forEach(p => {
+                                const d = invStocktakeDraft[p.id];
+                                if (!d) return;
+                                const newQty = Math.max(0, Number(d.qty) || 0);
+                                const newLoc = String(d.location || '').trim();
+                                const oldQty = Number(p.quantity) || 0;
+                                const oldLoc = String(p.location || '').trim();
+                                if (newQty !== oldQty || newLoc !== oldLoc) {
+                                    p.quantity = newQty;
+                                    p.location = newLoc;
+                                    p.updated_at = nowStr;
+                                    const noteParts = [];
+                                    if (newQty !== oldQty) noteParts.push(`數量 ${oldQty}→${newQty}`);
+                                    if (newLoc !== oldLoc) noteParts.push(`儲位 ${oldLoc || '空'}→${newLoc || '空'}`);
+                                    const lg = {
+                                        time: nowStr, type: '盤點', warehouse: p.warehouse || '南區倉',
+                                        code: p.code, name: p.name, delta: newQty - oldQty, afterQty: newQty,
+                                        ticketId: '', operator: '盤點調整', note: noteParts.join('；')
+                                    };
+                                    logsToAppend.push(lg);
+                                    invLogs.value.unshift(lg);
+                                }
+                            });
+                            persistInvLocal();
+                            await postInventoryAction({ action: 'saveInventoryAll', inventory: invItems.value, logsToAppend });
+                            invCloudSynced.value = true;
+                            invNotice.value = `🎉 已套用 ${logsToAppend.length} 筆盤點與儲位調整並同步雲端！`;
+                        } catch (err) {
+                            invError.value = '本機盤點已更新，雲端同步提示：' + (err.message || err);
+                        } finally {
+                            isInvLoading.value = false;
+                        }
+                    };
+                    confirmDialog.isOpen = true;
+                };
+
+                const openInvModal = (item) => {
+                    if (item) {
+                        invModalForm.isEdit = true;
+                        invModalForm.id = item.id;
+                        invModalForm.code = item.code || '';
+                        invModalForm.name = item.name || '';
+                        invModalForm.category = item.category || '其它零件';
+                        invModalForm.warehouse = item.warehouse || '南區倉';
+                        invModalForm.location = item.location || '';
+                        invModalForm.quantity = Number(item.quantity) || 0;
+                        invModalForm.min_stock = Number(item.min_stock) || 1;
+                        invModalForm.measure = item.measure || '件';
+                        invModalForm.price_in = Number(item.price_in) || 0;
+                        invModalForm.price_out = Number(item.price_out) || 0;
+                        invModalForm.barcode = item.barcode || '';
+                        invModalForm.image_url = item.image_url || '';
+                    } else {
+                        invModalForm.isEdit = false;
+                        invModalForm.id = 'INV-' + Date.now();
+                        invModalForm.code = '';
+                        invModalForm.name = '';
+                        invModalForm.category = invCategoryFilter.value || 'Rational 蒸烤箱';
+                        invModalForm.warehouse = invWarehouseFilter.value === '全部倉庫' ? '南區倉' : invWarehouseFilter.value;
+                        invModalForm.location = '';
+                        invModalForm.quantity = 0;
+                        invModalForm.min_stock = 1;
+                        invModalForm.measure = '件';
+                        invModalForm.price_in = 0;
+                        invModalForm.price_out = 0;
+                        invModalForm.barcode = '';
+                        invModalForm.image_url = '';
+                    }
+                    showInvModal.value = true;
+                };
+
+                const saveInvModalItem = async () => {
+                    if (!invModalForm.code.trim() || !invModalForm.name.trim()) {
+                        alert('請填寫「產品料號」與「品名描述」！');
+                        return;
+                    }
+                    isInvLoading.value = true;
+                    invError.value = '';
+                    try {
+                        const nowStr = invNowStr();
+                        const payloadItem = {
+                            id: invModalForm.id,
+                            code: invModalForm.code.trim(),
+                            name: invModalForm.name.trim(),
+                            category: invModalForm.category.trim() || '其它零件',
+                            warehouse: invModalForm.warehouse || '南區倉',
+                            location: invModalForm.location.trim(),
+                            quantity: Math.max(0, Number(invModalForm.quantity) || 0),
+                            min_stock: Math.max(0, Number(invModalForm.min_stock) || 0),
+                            measure: invModalForm.measure.trim() || '件',
+                            price_in: Number(invModalForm.price_in) || 0,
+                            price_out: Number(invModalForm.price_out) || 0,
+                            barcode: invModalForm.barcode.trim(),
+                            image_url: invModalForm.image_url.trim(),
+                            updated_at: nowStr
+                        };
+                        let delta = payloadItem.quantity;
+                        const idx = invItems.value.findIndex(p => String(p.id) === String(payloadItem.id));
+                        if (idx >= 0) {
+                            delta = payloadItem.quantity - (Number(invItems.value[idx].quantity) || 0);
+                            invItems.value[idx] = payloadItem;
+                        } else {
+                            invItems.value.unshift(payloadItem);
+                        }
+                        const log = {
+                            time: nowStr, type: invModalForm.isEdit ? '編輯' : '新增',
+                            warehouse: payloadItem.warehouse, code: payloadItem.code, name: payloadItem.name,
+                            delta, afterQty: payloadItem.quantity, ticketId: '', operator: '管理者',
+                            note: payloadItem.location ? `儲位：${payloadItem.location}` : ''
+                        };
+                        invLogs.value.unshift(log);
+                        persistInvLocal();
+                        showInvModal.value = false;
+                        await postInventoryAction({ action: 'inventoryUpsert', item: payloadItem, log });
+                        invCloudSynced.value = true;
+                        invNotice.value = `✅ 已儲存商品：${payloadItem.code} ${payloadItem.name}`;
+                    } catch (err) {
+                        invError.value = '本機已儲存，雲端同步提示：' + (err.message || err);
+                    } finally {
+                        isInvLoading.value = false;
+                    }
+                };
+
+                const deleteInvItemFromModal = () => {
+                    const targetId = invModalForm.id;
+                    const targetCode = invModalForm.code;
+                    const targetName = invModalForm.name;
+                    confirmDialog.title = '確認刪除庫存商品';
+                    confirmDialog.message = `確定要永久刪除「${targetCode} ${targetName}」嗎？此操作無法復原。`;
+                    confirmDialog.isWarning = true;
+                    confirmDialog.onConfirm = async () => {
+                        confirmDialog.isOpen = false;
+                        showInvModal.value = false;
+                        isInvLoading.value = true;
+                        try {
+                            invItems.value = invItems.value.filter(p => String(p.id) !== String(targetId));
+                            const log = {
+                                time: invNowStr(), type: '刪除', warehouse: invModalForm.warehouse || '南區倉',
+                                code: targetCode, name: targetName, delta: -(Number(invModalForm.quantity) || 0),
+                                afterQty: 0, ticketId: '', operator: '管理者', note: '移除品項'
+                            };
+                            invLogs.value.unshift(log);
+                            persistInvLocal();
+                            await postInventoryAction({ action: 'inventoryDelete', id: targetId, log });
+                            invNotice.value = `🗑️ 已刪除商品：${targetCode} ${targetName}`;
+                        } catch (err) {
+                            invError.value = '本機已刪除，雲端同步提示：' + (err.message || err);
+                        } finally {
+                            isInvLoading.value = false;
+                        }
+                    };
+                    confirmDialog.isOpen = true;
+                };
+
+                const exportLowStockExcel = () => {
+                    if (!window.XLSX) { alert('Excel 匯出元件尚未載入'); return; }
+                    const lowList = invWarehouseScopedItems.value.filter(p => (Number(p.quantity) || 0) <= (Number(p.min_stock) || 1));
+                    if (lowList.length === 0) {
+                        invNotice.value = '目前沒有低於安全庫存的品項！';
+                        return;
+                    }
+                    const rows = lowList.map(p => ({
+                        '倉庫分區': p.warehouse || '南區倉',
+                        '儲位編號': p.location || '',
+                        '品牌分類': p.category || '',
+                        '產品料號': p.code,
+                        '品名描述': p.name,
+                        '現有庫存': p.quantity,
+                        '安全庫存': p.min_stock,
+                        '建議補貨數': Math.max(1, (Number(p.min_stock) || 1) - (Number(p.quantity) || 0)),
+                        '單位': p.measure || '件',
+                        '標準售價': p.price_out || 0
+                    }));
+                    const ws = window.XLSX.utils.json_to_sheet(rows);
+                    const wb = window.XLSX.utils.book_new();
+                    window.XLSX.utils.book_append_sheet(wb, ws, '低庫存補貨清單');
+                    const todayCompact = getTodayIso().replace(/-/g, '');
+                    window.XLSX.writeFile(wb, `${invWarehouseFilter.value}_低庫存補貨清單_${todayCompact}.xlsx`);
+                    invNotice.value = `📥 已匯出 ${lowList.length} 筆低庫存補貨清單 Excel！`;
+                };
+
+                // 報價單製作 → 從庫存快選零件
+                const openQuoteInvPickerModal = () => {
+                    quoteInvPickerQuery.value = '';
+                    quoteInvPickerCat.value = '';
+                    showQuoteInvPickerModal.value = true;
+                };
+
+                const quoteInvPickerResults = computed(() => {
+                    const tokens = String(quoteInvPickerQuery.value || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+                    return invItems.value.filter(p => {
+                        if (quoteInvPickerCat.value && (p.category || '其它零件') !== quoteInvPickerCat.value) return false;
+                        if (tokens.length > 0) {
+                            const hay = `${p.code} ${p.name} ${p.category} ${p.location}`.toLowerCase();
+                            if (!tokens.every(tk => hay.includes(tk))) return false;
+                        }
+                        return true;
+                    }).slice(0, 60);
+                });
+
+                const pickInvItemForQuote = (item) => {
+                    const label = `${item.code ? item.code + ' ' : ''}${item.name}`.trim();
+                    const emptyRow = quoteMakerForm.items.find(it => !it.name && !it.model && it.qty === '' && it.price === '');
+                    const targetRow = emptyRow || (quoteMakerForm.items.length < 10 ? (quoteMakerForm.items.push(createEmptyQuoteItem()), quoteMakerForm.items[quoteMakerForm.items.length - 1]) : null);
+                    if (!targetRow) {
+                        quoteMakerErrorText.value = '報價單明細已達上限 10 筆，請先刪除空白或舊列！';
+                        showQuoteInvPickerModal.value = false;
+                        return;
+                    }
+                    targetRow.name = label;
+                    targetRow.qty = 1;
+                    targetRow.unit = item.measure || '件';
+                    targetRow.price = item.price_out > 0 ? item.price_out : '';
+                    targetRow.manualTotal = '';
+                    showQuoteInvPickerModal.value = false;
+                    quoteMakerStatusText.value = `📦 已從庫存帶入「${label}」（${item.warehouse || '南區倉'}現有 ${item.quantity} ${item.measure || '件'}）！`;
+                };
+
                 return {
                     statuses, engineers, tickets, formData, getTickets, getStatusColor, normalizeStatus, handleDateAndStatus,
                     isOverdue, onDragStart, onDrop, handleAddTicket, unassignedTickets,
@@ -7614,6 +8758,17 @@ window.onerror = function(msg, url, line, col, error) {
                     applyTicketToQuoteMaker, openQuoteMakerPage, triggerQuoteMakerTemplateUpload,
                     resetQuoteMakerToBuiltinTemplate, handleQuoteMakerTemplateUpload,
                     exportQuoteMakerExcel, exportQuoteMakerPDF, saveQuoteMakerPdfToTicket,
+                    invItems, invLogs, invCloudSynced, isInvLoading, invNotice, invError,
+                    invWarehouseOptions, invWarehouseFilter, invSubTab, invViewMode, invSearchQuery, invCategoryFilter, invLowStockOnly,
+                    invStats, invCategorySummaries, invFilteredItems,
+                    invInForm, invInOptions, invInSelectedItem, submitInvStockIn,
+                    invOutForm, invOutOptions, invOutSelectedItem, invLinkableTickets, submitInvStockOut,
+                    invStocktakeSearch, invStocktakeCat, invStocktakeDraft, invStocktakeRows, invStocktakeChangedCount,
+                    openInvStocktakeTab, submitInvStocktakeBatch,
+                    showInvModal, invModalForm, openInvModal, saveInvModalItem, deleteInvItemFromModal,
+                    openInventoryPage, fetchInventoryFromCloud, confirmSyncAllInventoryToCloud, exportLowStockExcel,
+                    showQuoteInvPickerModal, quoteInvPickerQuery, quoteInvPickerCat, quoteInvPickerResults,
+                    openQuoteInvPickerModal, pickInvItemForQuote,
                     fetchData, quotingTickets, quoteStats, changeQuoteState,
                     quotePageFilter, quoteSearchQuery, quoteEngineerFilter, filteredQuotingTickets,
                     uploadingQuoteTicketId, triggerQuoteFileUpload, handleDirectQuoteUpload, removeQuoteAttachment,

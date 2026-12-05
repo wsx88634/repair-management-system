@@ -15,6 +15,9 @@
     <!-- Vue 3 -->
     <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
 
+    <!-- 南部倉零件庫存種子資料 (唯讀查詢用) -->
+    <script src="./inventory_seed.js?v=20261205"></script>
+
     <style type="text/tailwindcss">
         @layer utilities {
             .input-style {
@@ -196,23 +199,27 @@ window.onerror = function(msg, url, line, col, error) {
                 </div>
             </header>
 
-            <!-- 4 大分頁導覽列 (桌面與平板頂部顯示，手機底部固定顯示) -->
-            <nav class="hidden md:grid grid-cols-4 gap-2.5 bg-white p-2 rounded-2xl shadow-sm border border-slate-200/80">
-                <button @click="activeTab = 'todo'" class="py-2.5 px-3 rounded-xl text-sm font-extrabold flex items-center justify-center gap-2 transition-all" :class="activeTab === 'todo' ? 'bg-gradient-to-r from-[#132356] to-[#009CE0] text-white shadow-md shadow-[#132356]/20' : 'text-slate-600 hover:bg-slate-100'">
+            <!-- 5 大分頁導覽列 (桌面與平板頂部顯示，手機底部固定顯示) -->
+            <nav class="hidden md:grid grid-cols-5 gap-2 bg-white p-2 rounded-2xl shadow-sm border border-slate-200/80">
+                <button @click="activeTab = 'todo'" class="py-2.5 px-2.5 rounded-xl text-sm font-extrabold flex items-center justify-center gap-1.5 transition-all" :class="activeTab === 'todo' ? 'bg-gradient-to-r from-[#132356] to-[#009CE0] text-white shadow-md shadow-[#132356]/20' : 'text-slate-600 hover:bg-slate-100'">
                     <l-icon name="clipboard-list" class="w-4 h-4"></l-icon>
                     <span>我的待辦</span>
-                    <span class="text-xs px-2 py-0.5 rounded-full" :class="activeTab === 'todo' ? 'bg-white/20 text-white' : 'bg-sky-100 text-[#132356]'">{{ myTodoTickets.length }}</span>
+                    <span class="text-xs px-1.5 py-0.5 rounded-full" :class="activeTab === 'todo' ? 'bg-white/20 text-white' : 'bg-sky-100 text-[#132356]'">{{ myTodoTickets.length }}</span>
                 </button>
-                <button @click="activeTab = 'quote'" class="py-2.5 px-3 rounded-xl text-sm font-extrabold flex items-center justify-center gap-2 transition-all" :class="activeTab === 'quote' ? 'bg-purple-600 text-white shadow-md shadow-purple-600/20' : 'text-slate-600 hover:bg-slate-100'">
+                <button @click="activeTab = 'quote'" class="py-2.5 px-2.5 rounded-xl text-sm font-extrabold flex items-center justify-center gap-1.5 transition-all" :class="activeTab === 'quote' ? 'bg-purple-600 text-white shadow-md shadow-purple-600/20' : 'text-slate-600 hover:bg-slate-100'">
                     <l-icon name="file-spreadsheet" class="w-4 h-4"></l-icon>
                     <span>我的報價</span>
-                    <span class="text-xs px-2 py-0.5 rounded-full" :class="activeTab === 'quote' ? 'bg-white/20 text-white' : 'bg-purple-100 text-purple-700'">{{ myQuotingTickets.length }}</span>
+                    <span class="text-xs px-1.5 py-0.5 rounded-full" :class="activeTab === 'quote' ? 'bg-white/20 text-white' : 'bg-purple-100 text-purple-700'">{{ myQuotingTickets.length }}</span>
                 </button>
-                <button @click="activeTab = 'history'" class="py-2.5 px-3 rounded-xl text-sm font-extrabold flex items-center justify-center gap-2 transition-all" :class="activeTab === 'history' ? 'bg-[#009CE0] text-white shadow-md shadow-[#009CE0]/25' : 'text-slate-600 hover:bg-slate-100'">
+                <button @click="activeTab = 'history'" class="py-2.5 px-2.5 rounded-xl text-sm font-extrabold flex items-center justify-center gap-1.5 transition-all" :class="activeTab === 'history' ? 'bg-[#009CE0] text-white shadow-md shadow-[#009CE0]/25' : 'text-slate-600 hover:bg-slate-100'">
                     <l-icon name="search" class="w-4 h-4"></l-icon>
                     <span>歷史查詢</span>
                 </button>
-                <button @click="activeTab = 'stats'" class="py-2.5 px-3 rounded-xl text-sm font-extrabold flex items-center justify-center gap-2 transition-all" :class="activeTab === 'stats' ? 'bg-[#132356] text-white shadow-md shadow-[#132356]/20' : 'text-slate-600 hover:bg-slate-100'">
+                <button @click="openEngInventoryTab" class="py-2.5 px-2.5 rounded-xl text-sm font-extrabold flex items-center justify-center gap-1.5 transition-all" :class="activeTab === 'inventory' ? 'bg-orange-600 text-white shadow-md shadow-orange-600/20' : 'text-slate-600 hover:bg-slate-100'">
+                    <l-icon name="boxes" class="w-4 h-4"></l-icon>
+                    <span>查庫存</span>
+                </button>
+                <button @click="activeTab = 'stats'" class="py-2.5 px-2.5 rounded-xl text-sm font-extrabold flex items-center justify-center gap-1.5 transition-all" :class="activeTab === 'stats' ? 'bg-[#132356] text-white shadow-md shadow-[#132356]/20' : 'text-slate-600 hover:bg-slate-100'">
                     <l-icon name="bar-chart-3" class="w-4 h-4"></l-icon>
                     <span>我的績效</span>
                 </button>
@@ -579,25 +586,100 @@ window.onerror = function(msg, url, line, col, error) {
                 </div>
             </section>
 
-            <!-- 手機底部固定導覽列 -->
-            <nav class="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-lg z-30 grid grid-cols-4 px-2 py-1.5">
+            <!-- =================================================== -->
+            <!-- 分頁 5：零件庫存查詢（唯讀查詢，可看實品照、儲位與現有存量） -->
+            <!-- =================================================== -->
+            <section v-else-if="activeTab === 'inventory'" class="space-y-4">
+                <div class="bg-white p-4 md:p-5 rounded-2xl shadow-sm border border-orange-200/80 space-y-3.5">
+                    <div class="flex items-center justify-between gap-2 flex-wrap">
+                        <div>
+                            <h2 class="text-base font-black text-[#0F1B44] flex items-center gap-2">
+                                <l-icon name="boxes" class="w-5 h-5 text-orange-500"></l-icon>
+                                南部倉零件庫存查詢（唯讀）
+                            </h2>
+                            <p class="text-[11px] text-slate-400 font-medium mt-0.5">外勤即時查料號、實品圖片、儲位與現有剩餘庫存（點擊照片可放大）</p>
+                        </div>
+                        <button type="button" @click="fetchEngInventory(false)" :disabled="engInvLoading" class="bg-orange-50 hover:bg-orange-100 text-orange-800 border border-orange-200 px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1">
+                            <l-icon name="refresh-cw" class="w-3.5 h-3.5" :class="engInvLoading ? 'animate-spin' : ''"></l-icon> 同步最新庫存
+                        </button>
+                    </div>
+
+                    <!-- 搜尋框與只看有貨切換 -->
+                    <div class="flex flex-col sm:flex-row gap-2">
+                        <div class="relative flex-1">
+                            <input type="text" v-model="engInvQuery" placeholder="輸入料號、品名或儲位（例：門膠條、旋鈕、16.02）..." class="input-style !pl-10 py-2.5 text-xs font-bold" />
+                            <l-icon name="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-3"></l-icon>
+                        </div>
+                        <button type="button" @click="engInvInStockOnly = !engInvInStockOnly" class="px-3.5 py-2 rounded-xl text-xs font-extrabold border whitespace-nowrap transition-all" :class="engInvInStockOnly ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-slate-50 text-slate-600 border-slate-200'">
+                            {{ engInvInStockOnly ? '✅ 僅顯示有庫存' : '顯示全部（含 0 庫存）' }}
+                        </button>
+                    </div>
+
+                    <!-- 品牌分類膠囊 -->
+                    <div class="flex items-center gap-1.5 overflow-x-auto pb-1 custom-scrollbar">
+                        <button type="button" @click="engInvCat = ''" class="px-3 py-1.5 rounded-full text-xs font-extrabold whitespace-nowrap border" :class="engInvCat === '' ? 'bg-orange-600 text-white border-orange-600' : 'bg-white text-slate-600 border-slate-200'">
+                            全部 ({{ engInvItems.length }})
+                        </button>
+                        <button v-for="c in engInvCategories" :key="'ec_' + c.name" type="button" @click="engInvCat = c.name" class="px-3 py-1.5 rounded-full text-xs font-extrabold whitespace-nowrap border" :class="engInvCat === c.name ? 'bg-orange-600 text-white border-orange-600' : 'bg-white text-slate-600 border-slate-200'">
+                            {{ c.name }} ({{ c.count }})
+                        </button>
+                    </div>
+
+                    <div class="text-[11px] font-bold text-slate-400">共找到 {{ engFilteredInvItems.length }} 筆零件（點擊圖片可全螢幕檢視）</div>
+
+                    <!-- 零件圖文清單 -->
+                    <div class="space-y-2 max-h-[60vh] overflow-y-auto pr-1 custom-scrollbar">
+                        <div v-for="item in engFilteredInvItems.slice(0, engInvLimit)" :key="'ei_' + item.id" class="p-3 rounded-xl border border-slate-200/90 bg-white flex items-center gap-3">
+                            <div class="w-14 h-14 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center overflow-hidden shrink-0">
+                                <img v-if="item.image_url" :src="item.image_url" @click="viewImage(item.image_url, [item.image_url])" class="w-full h-full object-contain p-0.5 cursor-pointer" loading="lazy" />
+                                <l-icon v-else name="package" class="w-6 h-6 text-slate-300"></l-icon>
+                            </div>
+                            <div class="flex-1 min-w-0">
+                                <div class="flex items-center gap-1.5 flex-wrap">
+                                    <span class="font-black text-sm text-[#0070C0] truncate">{{ item.code || '(無料號)' }}</span>
+                                    <span v-if="item.location" class="text-[10px] font-extrabold bg-amber-50 text-amber-800 border border-amber-200 px-1.5 py-0.5 rounded">📍 {{ item.location }}</span>
+                                </div>
+                                <div class="text-xs font-bold text-slate-700 truncate mt-0.5">{{ item.name }}</div>
+                                <div class="text-[11px] text-slate-400 font-semibold mt-0.5">{{ item.category }} · {{ item.warehouse || '南區倉' }}</div>
+                            </div>
+                            <div class="text-right shrink-0">
+                                <div class="text-xl font-black leading-none" :class="item.quantity <= 0 ? 'text-rose-600' : (item.quantity <= item.min_stock ? 'text-amber-600' : 'text-emerald-700')">{{ item.quantity }}</div>
+                                <div class="text-[10px] font-bold text-slate-400 mt-1">{{ item.measure || '件' }}</div>
+                            </div>
+                        </div>
+                        <div v-if="engFilteredInvItems.length > engInvLimit" class="text-center pt-2">
+                            <button type="button" @click="engInvLimit += 50" class="bg-white hover:bg-orange-50 text-orange-700 border border-orange-200 px-4 py-2 rounded-xl text-xs font-bold">
+                                載入更多零件（尚有 {{ engFilteredInvItems.length - engInvLimit }} 筆）
+                            </button>
+                        </div>
+                        <div v-if="engFilteredInvItems.length === 0" class="text-center py-8 text-xs font-bold text-slate-400">查無符合條件的零件</div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 手機底部固定導覽列 (5大分頁) -->
+            <nav class="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-lg z-30 grid grid-cols-5 px-1 py-1.5">
                 <button @click="activeTab = 'todo'" class="flex flex-col items-center justify-center py-1.5 rounded-xl relative" :class="activeTab === 'todo' ? 'text-[#132356] font-extrabold bg-sky-50' : 'text-slate-500 font-bold'">
                     <l-icon name="clipboard-list" class="w-5 h-5"></l-icon>
-                    <span class="text-[11px] mt-0.5">我的待辦</span>
-                    <span v-if="myTodoTickets.length > 0" class="absolute top-0.5 right-3 text-[10px] font-black px-1.5 rounded-full" :class="myTodoCounts.overdue > 0 ? 'bg-rose-600 text-white' : 'bg-[#009CE0] text-white'">{{ myTodoTickets.length }}</span>
+                    <span class="text-[10px] mt-0.5">待辦</span>
+                    <span v-if="myTodoTickets.length > 0" class="absolute top-0.5 right-1.5 text-[9px] font-black px-1 rounded-full" :class="myTodoCounts.overdue > 0 ? 'bg-rose-600 text-white' : 'bg-[#009CE0] text-white'">{{ myTodoTickets.length }}</span>
                 </button>
                 <button @click="activeTab = 'quote'" class="flex flex-col items-center justify-center py-1.5 rounded-xl relative" :class="activeTab === 'quote' ? 'text-purple-600 font-extrabold bg-purple-50/70' : 'text-slate-500 font-bold'">
                     <l-icon name="file-spreadsheet" class="w-5 h-5"></l-icon>
-                    <span class="text-[11px] mt-0.5">我的報價</span>
-                    <span v-if="myQuotingTickets.length > 0" class="absolute top-0.5 right-3 text-[10px] font-black bg-purple-600 text-white px-1.5 rounded-full">{{ myQuotingTickets.length }}</span>
+                    <span class="text-[10px] mt-0.5">報價</span>
+                    <span v-if="myQuotingTickets.length > 0" class="absolute top-0.5 right-1.5 text-[9px] font-black bg-purple-600 text-white px-1 rounded-full">{{ myQuotingTickets.length }}</span>
                 </button>
                 <button @click="activeTab = 'history'" class="flex flex-col items-center justify-center py-1.5 rounded-xl" :class="activeTab === 'history' ? 'text-[#009CE0] font-extrabold bg-sky-50' : 'text-slate-500 font-bold'">
                     <l-icon name="search" class="w-5 h-5"></l-icon>
-                    <span class="text-[11px] mt-0.5">歷史查詢</span>
+                    <span class="text-[10px] mt-0.5">歷史</span>
+                </button>
+                <button @click="openEngInventoryTab" class="flex flex-col items-center justify-center py-1.5 rounded-xl" :class="activeTab === 'inventory' ? 'text-orange-600 font-extrabold bg-orange-50' : 'text-slate-500 font-bold'">
+                    <l-icon name="boxes" class="w-5 h-5"></l-icon>
+                    <span class="text-[10px] mt-0.5">查庫存</span>
                 </button>
                 <button @click="activeTab = 'stats'" class="flex flex-col items-center justify-center py-1.5 rounded-xl" :class="activeTab === 'stats' ? 'text-[#132356] font-extrabold bg-slate-100' : 'text-slate-500 font-bold'">
                     <l-icon name="bar-chart-3" class="w-5 h-5"></l-icon>
-                    <span class="text-[11px] mt-0.5">我的績效</span>
+                    <span class="text-[10px] mt-0.5">績效</span>
                 </button>
             </nav>
         </div>
@@ -1588,6 +1670,70 @@ window.onerror = function(msg, url, line, col, error) {
                     }, 30000);
                 });
 
+                // 工程師個人工作台：零件庫存唯讀查詢
+                const loadEngInitInv = () => {
+                    try {
+                        const saved = localStorage.getItem('local_repair_inventory_v1');
+                        if (saved) {
+                            const arr = JSON.parse(saved);
+                            if (Array.isArray(arr) && arr.length > 0) return arr;
+                        }
+                    } catch (e) {}
+                    return Array.isArray(window.DEFAULT_INVENTORY_SEED) ? window.DEFAULT_INVENTORY_SEED.map(p => ({ ...p })) : [];
+                };
+                const engInvItems = ref(loadEngInitInv());
+                const engInvLoading = ref(false);
+                const engInvQuery = ref('');
+                const engInvCat = ref('');
+                const engInvInStockOnly = ref(false);
+                const engInvLimit = ref(60);
+
+                const engInvCategories = computed(() => {
+                    const map = {};
+                    engInvItems.value.forEach(p => {
+                        const c = p.category || '其它零件';
+                        map[c] = (map[c] || 0) + 1;
+                    });
+                    return Object.entries(map).map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
+                });
+
+                const engFilteredInvItems = computed(() => {
+                    const tokens = String(engInvQuery.value || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+                    return engInvItems.value.filter(p => {
+                        if (engInvCat.value && (p.category || '其它零件') !== engInvCat.value) return false;
+                        if (engInvInStockOnly.value && (Number(p.quantity) || 0) <= 0) return false;
+                        if (tokens.length > 0) {
+                            const hay = `${p.code} ${p.name} ${p.category} ${p.location} ${p.warehouse}`.toLowerCase();
+                            if (!tokens.every(tk => hay.includes(tk))) return false;
+                        }
+                        return true;
+                    });
+                });
+
+                const fetchEngInventory = async (silent = true) => {
+                    if (!apiUrl.value) return;
+                    if (!silent) engInvLoading.value = true;
+                    try {
+                        const res = await fetch(`${apiUrl.value}?action=getInventory&t=${Date.now()}`, { method: 'GET', redirect: 'follow', mode: 'cors', credentials: 'omit' });
+                        const txt = await res.text();
+                        if (!txt.trim().startsWith('<')) {
+                            const data = JSON.parse(txt);
+                            if (data.status === 'success' && Array.isArray(data.inventory) && data.inventory.length > 0) {
+                                engInvItems.value = data.inventory;
+                                try { localStorage.setItem('local_repair_inventory_v1', JSON.stringify(data.inventory)); } catch (e) {}
+                            }
+                        }
+                    } catch (e) {} finally {
+                        if (!silent) engInvLoading.value = false;
+                    }
+                };
+
+                const openEngInventoryTab = () => {
+                    activeTab.value = 'inventory';
+                    engInvLimit.value = 60;
+                    fetchEngInventory(true);
+                };
+
                 return {
                     statuses, engineers, activeEngineersList, tickets,
                     currentEngineer, selectedLoginEng, loginPassword, showLoginPwd, rememberLogin, loginError, loginNotice, isLoggingIn,
@@ -1597,6 +1743,8 @@ window.onerror = function(msg, url, line, col, error) {
                     myTodoTickets, myTodoCounts, filteredMyTodoTickets, myQuotingTickets,
                     allMatchedHistoryTickets, displayHistoryTickets, toggleNote, isNoteOpen,
                     myPersonalStats, myRecentCompleted,
+                    engInvItems, engInvLoading, engInvQuery, engInvCat, engInvInStockOnly, engInvLimit,
+                    engInvCategories, engFilteredInvItems, fetchEngInventory, openEngInventoryTab,
                     selectedTicket, editData, openTicketModal, closeTicketModal, saveTicketModal, onEditDetailsInput, onEditIssueInput,
                     savedNoteTicketId, saveInlineRepairNote,
                     quickChangeStatus, handleDateAndStatus, normalizeStatus, isOverdue, getStatusColor, parseDetails, getDisplayLogs,

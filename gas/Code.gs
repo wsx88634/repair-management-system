@@ -8,6 +8,8 @@
 const SPREADSHEET_ID = "1MkdyLZ2BRIHcS7WwwklWE47g6h7PJFafq8-cP4wmvn8"; // 若指定試算表ID可精準鎖定；若留空自動選取雲端最新建立的「叫修管理系統資料庫」
 const TICKET_SHEET_NAME = "叫修單據紀錄";
 const SYSTEM_SHEET_NAME = "系統設定與團隊";
+const INVENTORY_SHEET_NAME = "庫存零件主檔";
+const INVENTORY_LOG_SHEET_NAME = "庫存異動紀錄";
 
 // LINE Bot 自動報修設定
 const LINE_PASSCODE = "888"; // 通關密語 (包含此暗號且包含 報修/叫修/派工 才會自動進件)
@@ -85,6 +87,39 @@ function getDbSheets() {
 }
 
 /**
+ * 取得或建立「庫存零件主檔」與「庫存異動紀錄」工作表（共用同一份 Google 試算表）
+ */
+function getInventorySheets(existingSs) {
+  const ss = existingSs || getDbSheets().ss;
+
+  let invSheet = ss.getSheetByName(INVENTORY_SHEET_NAME);
+  if (!invSheet) {
+    invSheet = ss.insertSheet(INVENTORY_SHEET_NAME);
+    const invHeaders = [
+      "ID", "料號 (code)", "品名 (name)", "品牌分類 (category)", "倉庫分區 (warehouse)",
+      "儲位編號 (location)", "現有庫存 (quantity)", "安全庫存 (min_stock)", "單位 (measure)",
+      "進價 (price_in)", "售價 (price_out)", "條碼 (barcode)", "圖片網址 (image_url)", "最後更新時間"
+    ];
+    invSheet.appendRow(invHeaders);
+    invSheet.getRange(1, 1, 1, invHeaders.length).setFontWeight("bold").setBackground("#0f1b44").setFontColor("#ffffff");
+    invSheet.setFrozenRows(1);
+  }
+
+  let logSheet = ss.getSheetByName(INVENTORY_LOG_SHEET_NAME);
+  if (!logSheet) {
+    logSheet = ss.insertSheet(INVENTORY_LOG_SHEET_NAME);
+    const logHeaders = [
+      "異動時間", "類型", "倉庫分區", "料號", "品名", "異動量", "異動後庫存", "關聯叫修單號", "經手人/工程師", "備註"
+    ];
+    logSheet.appendRow(logHeaders);
+    logSheet.getRange(1, 1, 1, logHeaders.length).setFontWeight("bold").setBackground("#0f1b44").setFontColor("#ffffff");
+    logSheet.setFrozenRows(1);
+  }
+
+  return { ss, invSheet, logSheet };
+}
+
+/**
  * GET 請求處理器
  */
 function doGet(e) {
@@ -94,8 +129,60 @@ function doGet(e) {
     return respondJSON({ status: "success", message: "叫修系統 API 運作正常 (Execute as Me 免混淆)" });
   }
 
+  if (action === "getInventory") {
+    try {
+      const { invSheet, logSheet } = getInventorySheets();
+      const invRows = invSheet.getDataRange().getValues();
+      const inventory = [];
+      for (let i = 1; i < invRows.length; i++) {
+        const r = invRows[i];
+        if (!r[0] && !r[1]) continue;
+        inventory.push({
+          id: String(r[0] || ("INV-" + i)),
+          code: String(r[1] || ""),
+          name: String(r[2] || ""),
+          category: String(r[3] || "其它零件"),
+          warehouse: String(r[4] || "南區倉"),
+          location: String(r[5] || ""),
+          quantity: Number(r[6]) || 0,
+          min_stock: Number(r[7]) || 0,
+          measure: String(r[8] || "件"),
+          price_in: Number(r[9]) || 0,
+          price_out: Number(r[10]) || 0,
+          barcode: String(r[11] || ""),
+          image_url: String(r[12] || ""),
+          updated_at: r[13] ? formatDate(r[13]) : ""
+        });
+      }
+
+      const logRows = logSheet.getDataRange().getValues();
+      const inventoryLogs = [];
+      const startIdx = Math.max(1, logRows.length - 300); // 最新 300 筆異動紀錄
+      for (let i = logRows.length - 1; i >= startIdx; i--) {
+        const r = logRows[i];
+        if (!r[0] && !r[3]) continue;
+        inventoryLogs.push({
+          time: r[0] ? formatDate(r[0]) : "",
+          type: String(r[1] || ""),
+          warehouse: String(r[2] || "南區倉"),
+          code: String(r[3] || ""),
+          name: String(r[4] || ""),
+          delta: Number(r[5]) || 0,
+          afterQty: Number(r[6]) || 0,
+          ticketId: String(r[7] || ""),
+          operator: String(r[8] || ""),
+          note: String(r[9] || "")
+        });
+      }
+
+      return respondJSON({ status: "success", inventory: inventory, inventoryLogs: inventoryLogs });
+    } catch (err) {
+      return respondJSON({ status: "error", message: err.toString() });
+    }
+  }
+
   try {
-    const { ticketSheet, sysSheet } = getDbSheets();
+    const { ss, ticketSheet, sysSheet } = getDbSheets();
 
     // 讀取工程師名單與帳號設定
     let engineers = [...DEFAULT_ENGINEERS];
@@ -224,7 +311,7 @@ function doPost(e) {
       return respondJSON({ status: "success", message: "LINE Webhook processed" });
     }
 
-    const { ticketSheet, sysSheet } = getDbSheets();
+    const { ss, ticketSheet, sysSheet } = getDbSheets();
 
     // 0.5 工程師登入驗證 (記錄最後登入時間並回傳憑證版本)
     if (body.action === "engineerLogin" && body.engineer) {
@@ -304,6 +391,139 @@ function doPost(e) {
         ticketSheet.appendRow(rowData);
       }
       return respondJSON({ status: "success", mode: "single", id: targetId, message: "單筆單據精準更新成功" });
+    }
+
+    // 0.7 庫存管理：全量初始化 / 批次盤點同步 (saveInventoryAll)
+    if (body.action === "saveInventoryAll" && Array.isArray(body.inventory)) {
+      const { invSheet, logSheet } = getInventorySheets(ss);
+      const lastRow = invSheet.getLastRow();
+      if (lastRow > 1) {
+        invSheet.getRange(2, 1, lastRow - 1, 14).clearContent();
+      }
+      const nowStr = formatDate(new Date());
+      const rows = body.inventory.map(p => [
+        String(p.id || ""),
+        String(p.code || ""),
+        String(p.name || ""),
+        String(p.category || "其它零件"),
+        String(p.warehouse || "南區倉"),
+        String(p.location || ""),
+        Number(p.quantity) || 0,
+        Number(p.min_stock) || 0,
+        String(p.measure || "件"),
+        Number(p.price_in) || 0,
+        Number(p.price_out) || 0,
+        String(p.barcode || ""),
+        String(p.image_url || ""),
+        p.updated_at || nowStr
+      ]);
+      if (rows.length > 0) {
+        invSheet.getRange(2, 1, rows.length, 14).setValues(rows);
+      }
+      if (Array.isArray(body.logsToAppend) && body.logsToAppend.length > 0) {
+        const logRows = body.logsToAppend.map(l => [
+          l.time || nowStr,
+          String(l.type || "盤點"),
+          String(l.warehouse || "南區倉"),
+          String(l.code || ""),
+          String(l.name || ""),
+          Number(l.delta) || 0,
+          Number(l.afterQty) || 0,
+          String(l.ticketId || ""),
+          String(l.operator || ""),
+          String(l.note || "")
+        ]);
+        logSheet.getRange(logSheet.getLastRow() + 1, 1, logRows.length, 10).setValues(logRows);
+      }
+      return respondJSON({ status: "success", count: rows.length, message: "庫存全量同步成功" });
+    }
+
+    // 0.8 庫存管理：單筆原子新增 / 更新 / 進出貨 (inventoryUpsert)
+    if (body.action === "inventoryUpsert" && body.item && body.item.id) {
+      const { invSheet, logSheet } = getInventorySheets(ss);
+      const p = body.item;
+      const targetId = String(p.id).trim();
+      const lastRow = invSheet.getLastRow();
+      let matchedRow = -1;
+      if (lastRow > 1) {
+        const ids = invSheet.getRange(2, 1, lastRow - 1, 1).getValues();
+        for (let i = 0; i < ids.length; i++) {
+          if (String(ids[i][0] || "").trim() === targetId) {
+            matchedRow = i + 2;
+            break;
+          }
+        }
+      }
+      const nowStr = formatDate(new Date());
+      const rowData = [
+        targetId,
+        String(p.code || ""),
+        String(p.name || ""),
+        String(p.category || "其它零件"),
+        String(p.warehouse || "南區倉"),
+        String(p.location || ""),
+        Number(p.quantity) || 0,
+        Number(p.min_stock) || 0,
+        String(p.measure || "件"),
+        Number(p.price_in) || 0,
+        Number(p.price_out) || 0,
+        String(p.barcode || ""),
+        String(p.image_url || ""),
+        nowStr
+      ];
+      if (matchedRow > 0) {
+        invSheet.getRange(matchedRow, 1, 1, 14).setValues([rowData]);
+      } else {
+        invSheet.appendRow(rowData);
+      }
+      if (body.log) {
+        const l = body.log;
+        logSheet.appendRow([
+          l.time || nowStr,
+          String(l.type || ""),
+          String(l.warehouse || p.warehouse || "南區倉"),
+          String(l.code || p.code || ""),
+          String(l.name || p.name || ""),
+          Number(l.delta) || 0,
+          Number(l.afterQty !== undefined ? l.afterQty : p.quantity) || 0,
+          String(l.ticketId || ""),
+          String(l.operator || ""),
+          String(l.note || "")
+        ]);
+      }
+      return respondJSON({ status: "success", id: targetId, message: "單筆庫存更新成功" });
+    }
+
+    // 0.9 庫存管理：單筆刪除 (inventoryDelete)
+    if (body.action === "inventoryDelete" && body.id) {
+      const { invSheet, logSheet } = getInventorySheets(ss);
+      const targetId = String(body.id).trim();
+      const lastRow = invSheet.getLastRow();
+      if (lastRow > 1) {
+        const ids = invSheet.getRange(2, 1, lastRow - 1, 1).getValues();
+        for (let i = ids.length - 1; i >= 0; i--) {
+          if (String(ids[i][0] || "").trim() === targetId) {
+            invSheet.deleteRow(i + 2);
+            break;
+          }
+        }
+      }
+      if (body.log) {
+        const l = body.log;
+        logSheet.appendRow([
+          l.time || formatDate(new Date()),
+          "刪除",
+          String(l.warehouse || "南區倉"),
+          String(l.code || ""),
+          String(l.name || ""),
+          Number(l.delta) || 0,
+          0,
+          "",
+          String(l.operator || "管理者"),
+          String(l.note || "刪除商品")
+        ]);
+      }
+      return respondJSON({ status: "success", id: targetId, message: "庫存品項已刪除" });
     }
 
     // 1. 更新工程師團隊與帳號設定
