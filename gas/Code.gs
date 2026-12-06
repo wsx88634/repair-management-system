@@ -10,6 +10,7 @@ const TICKET_SHEET_NAME = "叫修單據紀錄";
 const SYSTEM_SHEET_NAME = "系統設定與團隊";
 const INVENTORY_SHEET_NAME = "庫存零件主檔";
 const INVENTORY_LOG_SHEET_NAME = "庫存異動紀錄";
+const INVENTORY_ORDERS_SHEET_NAME = "庫存出貨單";
 
 // LINE Bot 自動報修設定
 const LINE_PASSCODE = "888"; // 通關密語 (包含此暗號且包含 報修/叫修/派工 才會自動進件)
@@ -109,14 +110,25 @@ function getInventorySheets(existingSs) {
   if (!logSheet) {
     logSheet = ss.insertSheet(INVENTORY_LOG_SHEET_NAME);
     const logHeaders = [
-      "異動時間", "類型", "倉庫分區", "料號", "品名", "異動量", "異動後庫存", "關聯叫修單號", "經手人/工程師", "備註"
+      "異動時間", "類型", "倉庫分區", "料號", "品名", "異動量", "異動後庫存", "關聯叫修單號", "經手人/工程師", "備註", "出貨店家"
     ];
     logSheet.appendRow(logHeaders);
     logSheet.getRange(1, 1, 1, logHeaders.length).setFontWeight("bold").setBackground("#0f1b44").setFontColor("#ffffff");
     logSheet.setFrozenRows(1);
   }
 
-  return { ss, invSheet, logSheet };
+  let orderSheet = ss.getSheetByName(INVENTORY_ORDERS_SHEET_NAME);
+  if (!orderSheet) {
+    orderSheet = ss.insertSheet(INVENTORY_ORDERS_SHEET_NAME);
+    const orderHeaders = [
+      "出貨單號", "出貨日期", "出貨店家名稱", "領料工程師/經手人", "關聯叫修單號", "備註", "品項明細 JSON", "最後更新時間"
+    ];
+    orderSheet.appendRow(orderHeaders);
+    orderSheet.getRange(1, 1, 1, orderHeaders.length).setFontWeight("bold").setBackground("#0f1b44").setFontColor("#ffffff");
+    orderSheet.setFrozenRows(1);
+  }
+
+  return { ss, invSheet, logSheet, orderSheet };
 }
 
 /**
@@ -131,7 +143,7 @@ function doGet(e) {
 
   if (action === "getInventory") {
     try {
-      const { invSheet, logSheet } = getInventorySheets();
+      const { invSheet, logSheet, orderSheet } = getInventorySheets();
       const invRows = invSheet.getDataRange().getValues();
       const inventory = [];
       for (let i = 1; i < invRows.length; i++) {
@@ -157,7 +169,7 @@ function doGet(e) {
 
       const logRows = logSheet.getDataRange().getValues();
       const inventoryLogs = [];
-      const startIdx = Math.max(1, logRows.length - 300); // 最新 300 筆異動紀錄
+      const startIdx = Math.max(1, logRows.length - 500); // 最新 500 筆異動紀錄
       for (let i = logRows.length - 1; i >= startIdx; i--) {
         const r = logRows[i];
         if (!r[0] && !r[3]) continue;
@@ -171,11 +183,31 @@ function doGet(e) {
           afterQty: Number(r[6]) || 0,
           ticketId: String(r[7] || ""),
           operator: String(r[8] || ""),
-          note: String(r[9] || "")
+          note: String(r[9] || ""),
+          customer: String(r[10] || "")
         });
       }
 
-      return respondJSON({ status: "success", inventory: inventory, inventoryLogs: inventoryLogs });
+      const orderRows = orderSheet.getDataRange().getValues();
+      const inventoryOrders = [];
+      for (let i = orderRows.length - 1; i >= 1; i--) {
+        const r = orderRows[i];
+        if (!r[0]) continue;
+        let items = [];
+        try { items = JSON.parse(r[6] || "[]"); } catch (ex) { items = []; }
+        inventoryOrders.push({
+          orderId: String(r[0] || ""),
+          shipDate: r[1] ? formatDateOnly(r[1]) : "",
+          customer: String(r[2] || ""),
+          operator: String(r[3] || ""),
+          ticketId: String(r[4] || ""),
+          note: String(r[5] || ""),
+          items: Array.isArray(items) ? items : [],
+          updatedAt: r[7] ? formatDate(r[7]) : ""
+        });
+      }
+
+      return respondJSON({ status: "success", inventory: inventory, inventoryLogs: inventoryLogs, inventoryOrders: inventoryOrders });
     } catch (err) {
       return respondJSON({ status: "error", message: err.toString() });
     }
@@ -431,9 +463,10 @@ function doPost(e) {
           Number(l.afterQty) || 0,
           String(l.ticketId || ""),
           String(l.operator || ""),
-          String(l.note || "")
+          String(l.note || ""),
+          String(l.customer || "")
         ]);
-        logSheet.getRange(logSheet.getLastRow() + 1, 1, logRows.length, 10).setValues(logRows);
+        logSheet.getRange(logSheet.getLastRow() + 1, 1, logRows.length, 11).setValues(logRows);
       }
       return respondJSON({ status: "success", count: rows.length, message: "庫存全量同步成功" });
     }
@@ -488,7 +521,8 @@ function doPost(e) {
           Number(l.afterQty !== undefined ? l.afterQty : p.quantity) || 0,
           String(l.ticketId || ""),
           String(l.operator || ""),
-          String(l.note || "")
+          String(l.note || ""),
+          String(l.customer || "")
         ]);
       }
       return respondJSON({ status: "success", id: targetId, message: "單筆庫存更新成功" });
@@ -520,10 +554,138 @@ function doPost(e) {
           0,
           "",
           String(l.operator || "管理者"),
-          String(l.note || "刪除商品")
+          String(l.note || "刪除商品"),
+          ""
         ]);
       }
       return respondJSON({ status: "success", id: targetId, message: "庫存品項已刪除" });
+    }
+
+    // 0.95 庫存管理：多品項出貨單新增或修改（同步更新受影響零件庫存 + 寫入出貨單 + 寫入異動紀錄）
+    if (body.action === "saveInventoryOrder" && body.order && body.order.orderId) {
+      const { invSheet, logSheet, orderSheet } = getInventorySheets(ss);
+      const nowStr = formatDate(new Date());
+
+      // 1. 更新受影響之零件庫存列
+      if (Array.isArray(body.updatedItems) && body.updatedItems.length > 0) {
+        const lastRow = invSheet.getLastRow();
+        const idToRow = {};
+        if (lastRow > 1) {
+          const ids = invSheet.getRange(2, 1, lastRow - 1, 1).getValues();
+          for (let i = 0; i < ids.length; i++) {
+            const k = String(ids[i][0] || "").trim();
+            if (k) idToRow[k] = i + 2;
+          }
+        }
+        body.updatedItems.forEach(p => {
+          const tid = String(p.id || "").trim();
+          const rIdx = idToRow[tid];
+          if (rIdx) {
+            invSheet.getRange(rIdx, 7).setValue(Number(p.quantity) || 0);
+            invSheet.getRange(rIdx, 14).setValue(nowStr);
+          }
+        });
+      }
+
+      // 2. 新增或覆寫「庫存出貨單」
+      const o = body.order;
+      const targetOrderId = String(o.orderId).trim();
+      const oLastRow = orderSheet.getLastRow();
+      let matchedOrderRow = -1;
+      if (oLastRow > 1) {
+        const oIds = orderSheet.getRange(2, 1, oLastRow - 1, 1).getValues();
+        for (let i = 0; i < oIds.length; i++) {
+          if (String(oIds[i][0] || "").trim() === targetOrderId) {
+            matchedOrderRow = i + 2;
+            break;
+          }
+        }
+      }
+      const orderRow = [
+        targetOrderId,
+        String(o.shipDate || ""),
+        String(o.customer || ""),
+        String(o.operator || ""),
+        String(o.ticketId || ""),
+        String(o.note || ""),
+        JSON.stringify(o.items || []),
+        nowStr
+      ];
+      if (matchedOrderRow > 0) {
+        orderSheet.getRange(matchedOrderRow, 1, 1, 8).setValues([orderRow]);
+      } else {
+        orderSheet.appendRow(orderRow);
+      }
+
+      // 3. 寫入異動紀錄 (含出貨店家第 11 欄)
+      if (Array.isArray(body.logsToAppend) && body.logsToAppend.length > 0) {
+        const logRows = body.logsToAppend.map(l => [
+          l.time || nowStr,
+          String(l.type || "出貨"),
+          String(l.warehouse || "南區倉"),
+          String(l.code || ""),
+          String(l.name || ""),
+          Number(l.delta) || 0,
+          Number(l.afterQty) || 0,
+          String(l.ticketId || ""),
+          String(l.operator || ""),
+          String(l.note || ""),
+          String(l.customer || "")
+        ]);
+        logSheet.getRange(logSheet.getLastRow() + 1, 1, logRows.length, 11).setValues(logRows);
+      }
+      return respondJSON({ status: "success", orderId: targetOrderId, message: "出貨單儲存並同步庫存成功" });
+    }
+
+    // 0.96 庫存管理：刪除出貨單並退回庫存 (deleteInventoryOrder)
+    if (body.action === "deleteInventoryOrder" && body.orderId) {
+      const { invSheet, logSheet, orderSheet } = getInventorySheets(ss);
+      const nowStr = formatDate(new Date());
+      if (Array.isArray(body.updatedItems) && body.updatedItems.length > 0) {
+        const lastRow = invSheet.getLastRow();
+        const idToRow = {};
+        if (lastRow > 1) {
+          const ids = invSheet.getRange(2, 1, lastRow - 1, 1).getValues();
+          for (let i = 0; i < ids.length; i++) {
+            const k = String(ids[i][0] || "").trim();
+            if (k) idToRow[k] = i + 2;
+          }
+        }
+        body.updatedItems.forEach(p => {
+          const rIdx = idToRow[String(p.id || "").trim()];
+          if (rIdx) {
+            invSheet.getRange(rIdx, 7).setValue(Number(p.quantity) || 0);
+            invSheet.getRange(rIdx, 14).setValue(nowStr);
+          }
+        });
+      }
+      const oLastRow = orderSheet.getLastRow();
+      if (oLastRow > 1) {
+        const oIds = orderSheet.getRange(2, 1, oLastRow - 1, 1).getValues();
+        for (let i = oIds.length - 1; i >= 0; i--) {
+          if (String(oIds[i][0] || "").trim() === String(body.orderId).trim()) {
+            orderSheet.deleteRow(i + 2);
+            break;
+          }
+        }
+      }
+      if (Array.isArray(body.logsToAppend) && body.logsToAppend.length > 0) {
+        const logRows = body.logsToAppend.map(l => [
+          l.time || nowStr,
+          String(l.type || "出貨退回"),
+          String(l.warehouse || "南區倉"),
+          String(l.code || ""),
+          String(l.name || ""),
+          Number(l.delta) || 0,
+          Number(l.afterQty) || 0,
+          String(l.ticketId || ""),
+          String(l.operator || ""),
+          String(l.note || ""),
+          String(l.customer || "")
+        ]);
+        logSheet.getRange(logSheet.getLastRow() + 1, 1, logRows.length, 11).setValues(logRows);
+      }
+      return respondJSON({ status: "success", orderId: body.orderId, message: "出貨單已刪除並退回庫存" });
     }
 
     // 1. 更新工程師團隊與帳號設定
