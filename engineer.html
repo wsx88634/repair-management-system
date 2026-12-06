@@ -5,6 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>叫修輔助管理系統 - 工程師個人工作台</title>
     <link rel="icon" type="image/png" href="./logo.png">
+    <link rel="manifest" href="./manifest-engineer.json">
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+    <meta name="theme-color" content="#0F1B44">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="Inno 工程師">
 
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
@@ -1662,6 +1669,9 @@ window.onerror = function(msg, url, line, col, error) {
 
                 let lastAutoFetchAt = 0;
                 onMounted(() => {
+                    if ('serviceWorker' in navigator && window.location.protocol !== 'file:') {
+                        navigator.serviceWorker.register('./sw.js').catch(() => {});
+                    }
                     lastAutoFetchAt = Date.now();
                     fetchData(false);
                     // 手機休眠省流：螢幕鎖定或切換至其他 App 時暫停背景同步，切回畫面時自動刷新

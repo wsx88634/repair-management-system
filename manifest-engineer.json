@@ -1,0 +1,26 @@
+{
+  "name": "Inno 工程師個人工作台",
+  "short_name": "Inno 工程師",
+  "description": "立智傑國際｜工程師外勤叫修回報、拍照上傳與零件庫存即時查詢",
+  "start_url": "/engineer.html",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#ffffff",
+  "theme_color": "#0F1B44",
+  "lang": "zh-TW",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

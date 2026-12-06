@@ -5,6 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>叫修輔助管理系統</title>
     <link rel="icon" type="image/png" href="./logo.png">
+    <link rel="manifest" href="./manifest.json">
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+    <meta name="theme-color" content="#0F1B44">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="Inno 叫修管理">
     
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
@@ -129,7 +136,15 @@ window.onerror = function(msg, url, line, col, error) {
                         </button>
                     </div>
 
-                    <div class="pt-3 border-t border-slate-100 text-center space-y-1">
+                    <div class="pt-3 border-t border-slate-100 text-center space-y-2">
+                        <button
+                            v-if="pwaInstallPrompt"
+                            type="button"
+                            @click="triggerPwaInstall"
+                            class="w-full py-2 px-3 rounded-xl text-xs font-extrabold bg-sky-50 hover:bg-sky-100 text-[#0082C3] border border-sky-200 flex items-center justify-center gap-1.5 transition-all"
+                        >
+                            <l-icon name="smartphone" class="w-4 h-4"></l-icon> 📲 安裝成手機 / 電腦桌面 App（免費免商店）
+                        </button>
                         <div class="text-[11px] font-semibold text-slate-400">所有資料皆受雲端後端加密憑證保護，未登入無法存取</div>
                         <a href="./engineer.html" class="inline-flex items-center gap-1 text-xs font-extrabold text-[#0082C3] hover:underline">
                             👷 前往工程師個人工作台 →
@@ -4623,6 +4638,14 @@ window.onerror = function(msg, url, line, col, error) {
                 const showAdminLoginPwd = ref(false);
                 const adminLoginError = ref('');
                 const isAdminLoggingIn = ref(false);
+                const pwaInstallPrompt = ref(null);
+
+                const triggerPwaInstall = async () => {
+                    if (!pwaInstallPrompt.value) return;
+                    pwaInstallPrompt.value.prompt();
+                    try { await pwaInstallPrompt.value.userChoice; } catch (e) {}
+                    pwaInstallPrompt.value = null;
+                };
 
                 const clearSensitiveLocalCache = () => {
                     ['local_repair_tickets_v2', 'local_repair_engineers_v2', 'local_repair_engineer_accounts_v1',
@@ -5687,6 +5710,13 @@ window.onerror = function(msg, url, line, col, error) {
 
                 onMounted(() => {
                     window.addEventListener('keydown', handleKeyDown);
+                    window.addEventListener('beforeinstallprompt', (e) => {
+                        e.preventDefault();
+                        pwaInstallPrompt.value = e;
+                    });
+                    if ('serviceWorker' in navigator && window.location.protocol !== 'file:') {
+                        navigator.serviceWorker.register('./sw.js').catch(() => {});
+                    }
                     if (isAdminAuthenticated.value) {
                         fetchData(false);
                         fetchInventoryFromCloud(true);
@@ -10166,6 +10196,7 @@ window.onerror = function(msg, url, line, col, error) {
 
                 return {
                     isAdminAuthenticated, adminLoginPwd, showAdminLoginPwd, adminLoginError, isAdminLoggingIn, submitAdminLogin, adminLogout,
+                    pwaInstallPrompt, triggerPwaInstall,
                     statuses, engineers, tickets, formData, getTickets, getStatusColor, normalizeStatus, handleDateAndStatus,
                     isOverdue, onDragStart, onDrop, handleAddTicket, unassignedTickets,
                     onFormDetailsInput, onFormIssueInput, onEditDetailsInput, onEditIssueInput,
