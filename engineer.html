@@ -1305,7 +1305,7 @@ window.onerror = function(msg, url, line, col, error) {
                                 engineers.value = data.engineers;
                                 localStorage.setItem("local_repair_engineers_v2", JSON.stringify(engineers.value));
                             }
-                            if (data.engineerAccounts && typeof data.engineerAccounts === 'object') {
+                            if (data.engineerAccounts && typeof data.engineerAccounts === 'object' && Object.keys(data.engineerAccounts).length > 0) {
                                 engineerAccounts.value = data.engineerAccounts;
                                 localStorage.setItem("local_repair_engineer_accounts_v1", JSON.stringify(engineerAccounts.value));
                                 validateActiveSession();
