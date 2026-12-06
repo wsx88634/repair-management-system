@@ -13,6 +13,10 @@ const INVENTORY_LOG_SHEET_NAME = "庫存異動紀錄";
 const INVENTORY_ORDERS_SHEET_NAME = "庫存出貨單";
 const INVENTORY_IN_ORDERS_SHEET_NAME = "庫存進貨單";
 
+// 全站後端權限驗證設定（僅存於 Google Apps Script 後端，不暴露於前端網頁）
+const ADMIN_LOGIN_PASSWORD = "54839497";
+const AUTH_SALT = "INNO_REPAIR_2026_SECURE_SALT_V1";
+
 // LINE Bot 自動報修設定
 const LINE_PASSCODE = "888"; // 通關密語 (包含此暗號且包含 報修/叫修/派工 才會自動進件)
 const LINE_CHANNEL_ACCESS_TOKEN = "3MCMc4/f/yB96MxkBtKm5E49QTR3ybLSt0VP+WkUaLWkHziBuUbybaYg9vIK7Ab2/5o5ENV4D8EFUmThyG6TylE5g31yH0tVxUlU40KZOPP32OxjljOVKktKxk6PT4Br3AEMcVkXu6RX209/5zwRSQdB04t89/1O/w1cDnyilFU=";
@@ -144,18 +148,115 @@ function getInventorySheets(existingSs) {
 }
 
 /**
+ * 安全雜湊與權限憑證工具 (SHA-256)
+ */
+function sha256Hex(str) {
+  const digest = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(str || ""), Utilities.Charset.UTF_8);
+  return digest.map(b => ("0" + ((b < 0 ? b + 256 : b).toString(16))).slice(-2)).join("");
+}
+
+function getSystemAuthState(sysSheet) {
+  let engineers = [...DEFAULT_ENGINEERS];
+  let engineerAccounts = {};
+  let adminTokenVersion = 1;
+  const sysData = sysSheet.getDataRange().getValues();
+  for (let i = 1; i < sysData.length; i++) {
+    const key = String(sysData[i][0] || "").trim();
+    const val = sysData[i][1];
+    if (key === "engineers" && val) {
+      try {
+        const parsed = JSON.parse(val);
+        if (Array.isArray(parsed) && parsed.length >= 1) engineers = parsed;
+      } catch (ex) {}
+    } else if (key === "engineer_accounts" && val) {
+      try {
+        const parsedAcc = JSON.parse(val);
+        if (parsedAcc && typeof parsedAcc === "object") engineerAccounts = parsedAcc;
+      } catch (ex) {}
+    } else if (key === "admin_token_version" && val) {
+      const n = Number(val);
+      if (n >= 1) adminTokenVersion = n;
+    }
+  }
+  return { engineers, engineerAccounts, adminTokenVersion };
+}
+
+function makeAdminToken(ver) {
+  const v = Number(ver) || 1;
+  const sig = sha256Hex("admin|" + ADMIN_LOGIN_PASSWORD + "|" + v + "|" + AUTH_SALT);
+  return "admin|" + v + "|" + sig;
+}
+
+function makeEngineerToken(engName, pwd, ver) {
+  const v = Number(ver) || 1;
+  const sig = sha256Hex("eng|" + engName + "|" + String(pwd || "1234") + "|" + v + "|" + AUTH_SALT);
+  return "eng|" + encodeURIComponent(engName) + "|" + v + "|" + sig;
+}
+
+function verifyAuthToken(token, sysSheet) {
+  const raw = String(token || "").trim();
+  if (!raw) return { ok: false };
+  const parts = raw.split("|");
+  const state = getSystemAuthState(sysSheet);
+
+  if (parts[0] === "admin" && parts.length === 3) {
+    const ver = Number(parts[1]) || 0;
+    if (ver !== state.adminTokenVersion) return { ok: false };
+    const expected = makeAdminToken(state.adminTokenVersion);
+    if (raw === expected) return { ok: true, role: "admin" };
+    return { ok: false };
+  }
+
+  if (parts[0] === "eng" && parts.length === 4) {
+    let engName = "";
+    try { engName = decodeURIComponent(parts[1]); } catch (ex) { return { ok: false }; }
+    const ver = Number(parts[2]) || 0;
+    const acc = state.engineerAccounts[engName] || { password: "1234", active: true, tokenVersion: 1 };
+    if (acc.active === false) return { ok: false };
+    const accVer = Number(acc.tokenVersion) || 1;
+    if (ver !== accVer) return { ok: false };
+    const expected = makeEngineerToken(engName, String(acc.password || "1234").trim(), accVer);
+    if (raw === expected) return { ok: true, role: "engineer", engineer: engName };
+    return { ok: false };
+  }
+
+  return { ok: false };
+}
+
+/**
  * GET 請求處理器
  */
 function doGet(e) {
   const action = e && e.parameter && e.parameter.action ? e.parameter.action : "getData";
+  const token = e && e.parameter && e.parameter.token ? String(e.parameter.token) : "";
 
   if (action === "ping") {
     return respondJSON({ status: "success", message: "叫修系統 API 運作正常 (Execute as Me 免混淆)" });
   }
 
+  // 僅供工程師登入畫面顯示姓名清單，不回傳任何單據、密碼或庫存資料
+  if (action === "getEngineerList") {
+    try {
+      const { sysSheet } = getDbSheets();
+      const { engineers, engineerAccounts } = getSystemAuthState(sysSheet);
+      const activeEngineers = engineers.filter(name => {
+        const acc = engineerAccounts[name];
+        return !acc || acc.active !== false;
+      });
+      return respondJSON({ status: "success", engineers: activeEngineers });
+    } catch (err) {
+      return respondJSON({ status: "error", message: err.toString() });
+    }
+  }
+
   if (action === "getInventory") {
     try {
-      const { invSheet, logSheet, orderSheet, inOrderSheet } = getInventorySheets();
+      const { ss, sysSheet } = getDbSheets();
+      const auth = verifyAuthToken(token, sysSheet);
+      if (!auth.ok) {
+        return respondJSON({ status: "unauthorized", message: "未授權存取，請先登入系統" });
+      }
+      const { invSheet, logSheet, orderSheet, inOrderSheet } = getInventorySheets(ss);
       const invRows = invSheet.getDataRange().getValues();
       const inventory = [];
       for (let i = 1; i < invRows.length; i++) {
@@ -237,6 +338,10 @@ function doGet(e) {
         });
       }
 
+      if (auth.role === "engineer") {
+        return respondJSON({ status: "success", inventory: inventory });
+      }
+
       return respondJSON({ status: "success", inventory: inventory, inventoryLogs: inventoryLogs, inventoryOrders: inventoryOrders, inventoryInOrders: inventoryInOrders });
     } catch (err) {
       return respondJSON({ status: "error", message: err.toString() });
@@ -245,6 +350,10 @@ function doGet(e) {
 
   try {
     const { ss, ticketSheet, sysSheet } = getDbSheets();
+    const auth = verifyAuthToken(token, sysSheet);
+    if (!auth.ok) {
+      return respondJSON({ status: "unauthorized", message: "未授權存取，請先登入系統" });
+    }
 
     // 讀取工程師名單與帳號設定
     let engineers = [...DEFAULT_ENGINEERS];
@@ -328,7 +437,7 @@ function doGet(e) {
       status: "success",
       tickets: tickets,
       engineers: engineers,
-      engineerAccounts: engineerAccounts
+      engineerAccounts: auth.role === "admin" ? engineerAccounts : {}
     });
   } catch (err) {
     return respondJSON({ status: "error", message: err.toString() });
@@ -357,12 +466,7 @@ function doPost(e) {
       }
     }
 
-    if (body.action === "uploadImage" && body.image) {
-      const res = saveImageToDrive(body.image, body.fileName);
-      return respondJSON(res);
-    }
-
-    // 0. LINE Webhook 訊息處理 (來自 LINE Bot 的自動進件事件)
+    // 0. LINE Webhook 訊息處理 (來自 LINE Bot 的自動進件事件，必須在權限驗證之前執行)
     if (body.events && Array.isArray(body.events)) {
       if (body.events.length === 0) {
         // LINE Verify 按鈕測試事件：0.1 秒極速回覆 200 OK，防止 LINE 控制台逾時 (Timeout)
@@ -375,7 +479,22 @@ function doPost(e) {
 
     const { ss, ticketSheet, sysSheet } = getDbSheets();
 
-    // 0.5 工程師登入驗證 (記錄最後登入時間並回傳憑證版本)
+    // 0.4 主看板管理者登入驗證 (密碼僅存於 GAS 後端，簽發 SHA-256 Token)
+    if (body.action === "adminLogin") {
+      const inputPwd = String(body.password || "").trim();
+      if (inputPwd !== ADMIN_LOGIN_PASSWORD) {
+        return respondJSON({ status: "unauthorized", code: "WRONG_PASSWORD", message: "管理者密碼錯誤，請重新輸入。" });
+      }
+      const { adminTokenVersion } = getSystemAuthState(sysSheet);
+      return respondJSON({
+        status: "success",
+        role: "admin",
+        token: makeAdminToken(adminTokenVersion),
+        tokenVersion: adminTokenVersion
+      });
+    }
+
+    // 0.5 工程師登入驗證 (記錄最後登入時間並簽發專屬 SHA-256 Token)
     if (body.action === "engineerLogin" && body.engineer) {
       const targetEng = String(body.engineer).trim();
       const inputPwd = String(body.password || "").trim();
@@ -408,10 +527,26 @@ function doPost(e) {
       }
       return respondJSON({
         status: "success",
+        role: "engineer",
         engineer: targetEng,
+        token: makeEngineerToken(targetEng, expectedPwd, acc.tokenVersion),
         tokenVersion: acc.tokenVersion,
         lastLogin: acc.lastLogin
       });
+    }
+
+    // 0.55 全域後端權限驗證守門員（所有寫入與上傳操作皆須通過驗證）
+    const auth = verifyAuthToken(body.token, sysSheet);
+    if (!auth.ok) {
+      return respondJSON({ status: "unauthorized", message: "未授權操作，請先登入系統" });
+    }
+    if (auth.role === "engineer" && body.action !== "uploadImage" && body.action !== "updateSingleTicket") {
+      return respondJSON({ status: "forbidden", message: "此操作僅限管理者權限" });
+    }
+
+    if (body.action === "uploadImage" && body.image) {
+      const res = saveImageToDrive(body.image, body.fileName);
+      return respondJSON(res);
     }
 
     // 0.6 單筆單據精準更新 (高併發防卡頓、100% 防多人互相覆蓋)

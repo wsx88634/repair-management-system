@@ -1,0 +1,14 @@
+# 安全防護：不將後端原始碼、內部腳本、手冊與歷史資料檔上傳至 Vercel 公開靜態空間
+gas/
+scratch/
+tools/
+*.md
+*.txt
+*.pdf
+boss_report.html
+user_manual.html
+engineer_manual.html
+release_notes.html
+imported_data.json
+inventory_seed.js
+inventory_history_seed.js

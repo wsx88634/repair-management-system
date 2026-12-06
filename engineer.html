@@ -15,8 +15,7 @@
     <!-- Vue 3 -->
     <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
 
-    <!-- 南部倉零件庫存種子資料 (唯讀查詢用，2026-12-06 .bp2 匯入) -->
-    <script src="./inventory_seed.js?v=20261206bp2"></script>
+    <!-- 庫存與單據資料皆於工程師登入驗證後從 GAS 雲端安全載入 -->
 
     <style type="text/tailwindcss">
         @layer utilities {
@@ -931,13 +930,14 @@ window.onerror = function(msg, url, line, col, error) {
                         const raw = localStorage.getItem(SESSION_KEY) || sessionStorage.getItem(SESSION_KEY);
                         if (!raw) return null;
                         const s = JSON.parse(raw);
-                        if (s && s.engineer) return s;
+                        if (s && s.engineer && s.token) return s;
                     } catch (e) {}
                     return null;
                 };
                 const savedSession = loadSavedSession();
                 const currentEngineer = ref(savedSession ? savedSession.engineer : '');
                 const currentTokenVersion = ref(savedSession ? (Number(savedSession.tokenVersion) || 1) : 1);
+                const engAuthToken = ref(savedSession ? String(savedSession.token || '') : '');
 
                 const selectedLoginEng = ref('');
                 const loginPassword = ref('');
@@ -1014,12 +1014,17 @@ window.onerror = function(msg, url, line, col, error) {
                 const performLogout = (noticeMsg = '') => {
                     currentEngineer.value = '';
                     currentTokenVersion.value = 1;
+                    engAuthToken.value = '';
                     selectedLoginEng.value = '';
                     loginPassword.value = '';
                     loginError.value = '';
                     loginNotice.value = noticeMsg;
+                    tickets.value = [];
+                    engInvItems.value = [];
                     localStorage.removeItem(SESSION_KEY);
                     sessionStorage.removeItem(SESSION_KEY);
+                    localStorage.removeItem("local_repair_tickets_v2");
+                    localStorage.removeItem("local_repair_inventory_v1");
                 };
 
                 const confirmLogout = () => {
@@ -1039,46 +1044,26 @@ window.onerror = function(msg, url, line, col, error) {
                     isLoggingIn.value = true;
                     loginError.value = '';
                     try {
-                        // 先與雲端核對一次最新帳號設定
-                        let verifiedVersion = 1;
-                        let backendHandled = false;
-                        try {
-                            const res = await fetchWithRetry(API_URL, {
-                                method: 'POST',
-                                redirect: 'follow',
-                                mode: 'cors',
-                                credentials: 'omit',
-                                headers: { "Content-Type": "text/plain;charset=utf-8" },
-                                body: JSON.stringify({ action: 'engineerLogin', engineer: eng, password: pwd })
-                            }, 1, 500, 10000);
-                            const txt = await res.text();
-                            const json = JSON.parse(txt);
-                            if (json && (json.code === 'WRONG_PASSWORD' || json.code === 'ACCOUNT_DISABLED')) {
-                                loginError.value = json.message || "帳號或密碼不正確";
-                                return;
-                            }
-                            if (json && json.status === 'success' && json.engineer === eng) {
-                                backendHandled = true;
-                                verifiedVersion = Number(json.tokenVersion) || 1;
-                            }
-                        } catch (netErr) {
-                            // 若 GAS 尚未部署新版 Code.gs 或暫時離線，自動回退比對本機同步之帳號設定
+                        const res = await fetchWithRetry(API_URL, {
+                            method: 'POST',
+                            redirect: 'follow',
+                            mode: 'cors',
+                            credentials: 'omit',
+                            headers: { "Content-Type": "text/plain;charset=utf-8" },
+                            body: JSON.stringify({ action: 'engineerLogin', engineer: eng, password: pwd })
+                        }, 1, 500, 12000);
+                        const txt = await res.text();
+                        if (txt.trim().startsWith('<')) {
+                            loginError.value = "後端尚未部署最新版安全驗證 Code.gs，請聯絡主管更新部署。";
+                            return;
                         }
-
-                        if (!backendHandled) {
-                            const acc = getAccountConfig(eng);
-                            if (acc.active === false) {
-                                loginError.value = "此帳號已被管理者停用，請聯絡主管。";
-                                return;
-                            }
-                            if (pwd !== acc.password) {
-                                loginError.value = "密碼不正確，請重新輸入（預設密碼 1234）。";
-                                return;
-                            }
-                            verifiedVersion = acc.tokenVersion;
+                        const json = JSON.parse(txt);
+                        if (!json || json.status !== 'success' || !json.token) {
+                            loginError.value = (json && json.message) ? json.message : "帳號或密碼不正確，請重新輸入。";
+                            return;
                         }
-
-                        const sessionObj = { engineer: eng, tokenVersion: verifiedVersion, loginAt: Date.now() };
+                        const verifiedVersion = Number(json.tokenVersion) || 1;
+                        const sessionObj = { engineer: eng, token: json.token, tokenVersion: verifiedVersion, loginAt: Date.now() };
                         if (rememberLogin.value) {
                             localStorage.setItem(SESSION_KEY, JSON.stringify(sessionObj));
                             sessionStorage.removeItem(SESSION_KEY);
@@ -1088,9 +1073,13 @@ window.onerror = function(msg, url, line, col, error) {
                         }
                         currentEngineer.value = eng;
                         currentTokenVersion.value = verifiedVersion;
+                        engAuthToken.value = json.token;
                         loginNotice.value = '';
                         activeTab.value = 'todo';
-                        fetchData(false, true);
+                        fetchData(false);
+                        fetchEngInventory(true);
+                    } catch (netErr) {
+                        loginError.value = "雲端驗證連線逾時，請確認網路狀態後重試。";
                     } finally {
                         isLoggingIn.value = false;
                     }
@@ -1272,17 +1261,38 @@ window.onerror = function(msg, url, line, col, error) {
                 let hasPendingSync = false;
                 let syncTimeout = null;
 
+                const fetchPublicEngineerList = async () => {
+                    try {
+                        const res = await fetchWithRetry(`${API_URL}?action=getEngineerList&t=${Date.now()}`, {
+                            method: 'GET', redirect: 'follow', mode: 'cors', credentials: 'omit'
+                        }, 1, 500, 10000);
+                        const data = await res.json();
+                        if (data && data.status === 'success' && Array.isArray(data.engineers) && data.engineers.length > 0) {
+                            engineers.value = data.engineers;
+                            localStorage.setItem("local_repair_engineers_v2", JSON.stringify(engineers.value));
+                        }
+                    } catch (e) {}
+                };
+
                 const fetchData = async (isBackground = false) => {
                     if (isSaving.value || isSyncing) return;
+                    if (!engAuthToken.value) {
+                        await fetchPublicEngineerList();
+                        return;
+                    }
                     if (!isBackground) isLoading.value = true;
                     try {
-                        const res = await fetchWithRetry(`${API_URL}?action=getData&t=${Date.now()}`, {
+                        const res = await fetchWithRetry(`${API_URL}?action=getData&token=${encodeURIComponent(engAuthToken.value)}&t=${Date.now()}`, {
                             method: 'GET',
                             redirect: 'follow',
                             mode: 'cors',
                             credentials: 'omit'
                         }, 2, 600, 12000);
                         const data = await res.json();
+                        if (data && data.status === 'unauthorized') {
+                            performLogout('您的登入憑證已失效或帳號已更新，請重新登入。');
+                            return;
+                        }
                         if (data && data.status === 'success') {
                             if (Array.isArray(data.engineers) && data.engineers.length > 0) {
                                 engineers.value = data.engineers;
@@ -1372,16 +1382,17 @@ window.onerror = function(msg, url, line, col, error) {
                             mode: 'cors',
                             credentials: 'omit',
                             headers: { "Content-Type": "text/plain;charset=utf-8" },
-                            body: JSON.stringify({ action: 'updateSingleTicket', ticket: safeTicket })
+                            body: JSON.stringify({ action: 'updateSingleTicket', token: engAuthToken.value, ticket: safeTicket })
                         }, 2, 500, 12000);
                         const txt = await res.text();
                         let json = null;
                         try { json = JSON.parse(txt); } catch (e) {}
+                        if (json && json.status === 'unauthorized') {
+                            performLogout('您的登入憑證已失效，請重新登入後再回報。');
+                            return;
+                        }
                         if (json && json.status === 'success' && json.mode === 'single') {
                             isApiConnected.value = true;
-                        } else {
-                            // 若 GAS 尚未部署新版 Code.gs，自動降級回相容同步
-                            await performCloudSync();
                         }
                     } catch (err) {
                         isApiConnected.value = false;
@@ -1602,7 +1613,7 @@ window.onerror = function(msg, url, line, col, error) {
                         mode: 'cors',
                         credentials: 'omit',
                         headers: { "Content-Type": "text/plain;charset=utf-8" },
-                        body: JSON.stringify({ action: 'uploadImage', image: base64, fileName: file.name })
+                        body: JSON.stringify({ action: 'uploadImage', token: engAuthToken.value, image: base64, fileName: file.name })
                     }, 2, 1000, 20000);
                     const json = JSON.parse(await res.text());
                     if (json && json.status === 'success' && json.url) return json.url;
@@ -1711,13 +1722,17 @@ window.onerror = function(msg, url, line, col, error) {
                 });
 
                 const fetchEngInventory = async (silent = true) => {
-                    if (!API_URL) return;
+                    if (!API_URL || !engAuthToken.value) return;
                     if (!silent) engInvLoading.value = true;
                     try {
-                        const res = await fetch(`${API_URL}?action=getInventory&t=${Date.now()}`, { method: 'GET', redirect: 'follow', mode: 'cors', credentials: 'omit' });
+                        const res = await fetch(`${API_URL}?action=getInventory&token=${encodeURIComponent(engAuthToken.value)}&t=${Date.now()}`, { method: 'GET', redirect: 'follow', mode: 'cors', credentials: 'omit' });
                         const txt = await res.text();
                         if (!txt.trim().startsWith('<')) {
                             const data = JSON.parse(txt);
+                            if (data && data.status === 'unauthorized') {
+                                performLogout('您的登入憑證已失效，請重新登入。');
+                                return;
+                            }
                             if (data.status === 'success' && Array.isArray(data.inventory) && data.inventory.length > 0) {
                                 engInvItems.value = data.inventory;
                                 try { localStorage.setItem('local_repair_inventory_v1', JSON.stringify(data.inventory)); } catch (e) {}
