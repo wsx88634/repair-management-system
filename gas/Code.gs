@@ -181,7 +181,7 @@ function doGet(e) {
 
       const logRows = logSheet.getDataRange().getValues();
       const inventoryLogs = [];
-      const startIdx = Math.max(1, logRows.length - 500); // 最新 500 筆異動紀錄
+      const startIdx = Math.max(1, logRows.length - 2500); // 最新 2500 筆異動紀錄
       for (let i = logRows.length - 1; i >= startIdx; i--) {
         const r = logRows[i];
         if (!r[0] && !r[3]) continue;
@@ -455,9 +455,9 @@ function doPost(e) {
       return respondJSON({ status: "success", mode: "single", id: targetId, message: "單筆單據精準更新成功" });
     }
 
-    // 0.7 庫存管理：全量初始化 / 批次盤點同步 (saveInventoryAll)
+    // 0.7 庫存管理：全量初始化 / 批次盤點同步 (saveInventoryAll，支援連同歷史進出貨單與異動紀錄一次寫入)
     if (body.action === "saveInventoryAll" && Array.isArray(body.inventory)) {
-      const { invSheet, logSheet } = getInventorySheets(ss);
+      const { invSheet, logSheet, orderSheet, inOrderSheet } = getInventorySheets(ss);
       const lastRow = invSheet.getLastRow();
       if (lastRow > 1) {
         invSheet.getRange(2, 1, lastRow - 1, 14).clearContent();
@@ -481,6 +481,62 @@ function doPost(e) {
       ]);
       if (rows.length > 0) {
         invSheet.getRange(2, 1, rows.length, 14).setValues(rows);
+      }
+
+      if (body.replaceHistory) {
+        if (Array.isArray(body.inventoryOrders)) {
+          const oLast = orderSheet.getLastRow();
+          if (oLast > 1) orderSheet.getRange(2, 1, oLast - 1, 8).clearContent();
+          const ordRows = body.inventoryOrders.slice().reverse().map(o => [
+            String(o.orderId || ""),
+            String(o.shipDate || ""),
+            String(o.customer || ""),
+            String(o.operator || ""),
+            String(o.ticketId || ""),
+            String(o.note || ""),
+            JSON.stringify(o.items || []),
+            o.updatedAt || nowStr
+          ]);
+          if (ordRows.length > 0) {
+            orderSheet.getRange(2, 1, ordRows.length, 8).setValues(ordRows);
+          }
+        }
+        if (Array.isArray(body.inventoryInOrders)) {
+          const ioLast = inOrderSheet.getLastRow();
+          if (ioLast > 1) inOrderSheet.getRange(2, 1, ioLast - 1, 7).clearContent();
+          const inRows = body.inventoryInOrders.slice().reverse().map(o => [
+            String(o.orderId || ""),
+            String(o.inDate || ""),
+            String(o.supplier || ""),
+            String(o.operator || ""),
+            String(o.note || ""),
+            JSON.stringify(o.items || []),
+            o.updatedAt || nowStr
+          ]);
+          if (inRows.length > 0) {
+            inOrderSheet.getRange(2, 1, inRows.length, 7).setValues(inRows);
+          }
+        }
+        if (Array.isArray(body.inventoryLogs)) {
+          const lLast = logSheet.getLastRow();
+          if (lLast > 1) logSheet.getRange(2, 1, lLast - 1, 11).clearContent();
+          const histRows = body.inventoryLogs.slice().reverse().map(l => [
+            l.time || nowStr,
+            String(l.type || ""),
+            String(l.warehouse || "南區倉"),
+            String(l.code || ""),
+            String(l.name || ""),
+            Number(l.delta) || 0,
+            Number(l.afterQty) || 0,
+            String(l.ticketId || ""),
+            String(l.operator || ""),
+            String(l.note || ""),
+            String(l.customer || l.supplier || "")
+          ]);
+          if (histRows.length > 0) {
+            logSheet.getRange(2, 1, histRows.length, 11).setValues(histRows);
+          }
+        }
       }
       if (Array.isArray(body.logsToAppend) && body.logsToAppend.length > 0) {
         const logRows = body.logsToAppend.map(l => [

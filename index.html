@@ -26,8 +26,9 @@
     <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
 
-    <!-- 南部倉 249 筆零件庫存種子資料 -->
-    <script src="./inventory_seed.js?v=20261205"></script>
+    <!-- 南部倉 268 筆零件庫存與 1,016 筆歷史進出貨種子資料 (2026-12-06 .bp2 匯入) -->
+    <script src="./inventory_seed.js?v=20261206bp2"></script>
+    <script src="./inventory_history_seed.js?v=20261206bp2"></script>
 
     <style type="text/tailwindcss">
         @layer utilities {
@@ -8635,15 +8636,21 @@ window.onerror = function(msg, url, line, col, error) {
                 const INV_LOGS_LOCAL_KEY = 'local_repair_inventory_logs_v1';
                 const INV_ORDERS_LOCAL_KEY = 'local_repair_inventory_orders_v1';
                 const INV_IN_ORDERS_LOCAL_KEY = 'local_repair_inventory_in_orders_v1';
+                const INV_SEED_VER_KEY = 'local_repair_inventory_seed_ver_v1';
+
+                const currentInvSeedVer = window.DEFAULT_INVENTORY_SEED_VERSION || '';
+                const needMigrateInvSeed = Boolean(currentInvSeedVer && localStorage.getItem(INV_SEED_VER_KEY) !== currentInvSeedVer);
 
                 const loadInitialInventory = () => {
-                    try {
-                        const saved = localStorage.getItem(INV_LOCAL_KEY);
-                        if (saved) {
-                            const arr = JSON.parse(saved);
-                            if (Array.isArray(arr) && arr.length > 0) return arr;
-                        }
-                    } catch (e) {}
+                    if (!needMigrateInvSeed) {
+                        try {
+                            const saved = localStorage.getItem(INV_LOCAL_KEY);
+                            if (saved) {
+                                const arr = JSON.parse(saved);
+                                if (Array.isArray(arr) && arr.length > 0) return arr;
+                            }
+                        } catch (e) {}
+                    }
                     if (Array.isArray(window.DEFAULT_INVENTORY_SEED) && window.DEFAULT_INVENTORY_SEED.length > 0) {
                         return window.DEFAULT_INVENTORY_SEED.map(p => ({ ...p }));
                     }
@@ -8651,35 +8658,50 @@ window.onerror = function(msg, url, line, col, error) {
                 };
 
                 const loadInitialInvLogs = () => {
-                    try {
-                        const saved = localStorage.getItem(INV_LOGS_LOCAL_KEY);
-                        if (saved) {
-                            const arr = JSON.parse(saved);
-                            if (Array.isArray(arr)) return arr;
-                        }
-                    } catch (e) {}
+                    if (!needMigrateInvSeed) {
+                        try {
+                            const saved = localStorage.getItem(INV_LOGS_LOCAL_KEY);
+                            if (saved) {
+                                const arr = JSON.parse(saved);
+                                if (Array.isArray(arr) && arr.length > 0) return arr;
+                            }
+                        } catch (e) {}
+                    }
+                    if (Array.isArray(window.DEFAULT_INVENTORY_LOGS_SEED) && window.DEFAULT_INVENTORY_LOGS_SEED.length > 0) {
+                        return window.DEFAULT_INVENTORY_LOGS_SEED.map(x => ({ ...x }));
+                    }
                     return [];
                 };
 
                 const loadInitialInvOrders = () => {
-                    try {
-                        const saved = localStorage.getItem(INV_ORDERS_LOCAL_KEY);
-                        if (saved) {
-                            const arr = JSON.parse(saved);
-                            if (Array.isArray(arr)) return arr;
-                        }
-                    } catch (e) {}
+                    if (!needMigrateInvSeed) {
+                        try {
+                            const saved = localStorage.getItem(INV_ORDERS_LOCAL_KEY);
+                            if (saved) {
+                                const arr = JSON.parse(saved);
+                                if (Array.isArray(arr) && arr.length > 0) return arr;
+                            }
+                        } catch (e) {}
+                    }
+                    if (Array.isArray(window.DEFAULT_INVENTORY_ORDERS_SEED) && window.DEFAULT_INVENTORY_ORDERS_SEED.length > 0) {
+                        return window.DEFAULT_INVENTORY_ORDERS_SEED.map(x => ({ ...x, items: (x.items || []).map(it => ({ ...it })) }));
+                    }
                     return [];
                 };
 
                 const loadInitialInvInOrders = () => {
-                    try {
-                        const saved = localStorage.getItem(INV_IN_ORDERS_LOCAL_KEY);
-                        if (saved) {
-                            const arr = JSON.parse(saved);
-                            if (Array.isArray(arr)) return arr;
-                        }
-                    } catch (e) {}
+                    if (!needMigrateInvSeed) {
+                        try {
+                            const saved = localStorage.getItem(INV_IN_ORDERS_LOCAL_KEY);
+                            if (saved) {
+                                const arr = JSON.parse(saved);
+                                if (Array.isArray(arr) && arr.length > 0) return arr;
+                            }
+                        } catch (e) {}
+                    }
+                    if (Array.isArray(window.DEFAULT_INVENTORY_IN_ORDERS_SEED) && window.DEFAULT_INVENTORY_IN_ORDERS_SEED.length > 0) {
+                        return window.DEFAULT_INVENTORY_IN_ORDERS_SEED.map(x => ({ ...x, items: (x.items || []).map(it => ({ ...it })) }));
+                    }
                     return [];
                 };
 
@@ -8750,10 +8772,16 @@ window.onerror = function(msg, url, line, col, error) {
 
                 const persistInvLocal = () => {
                     try { localStorage.setItem(INV_LOCAL_KEY, JSON.stringify(invItems.value)); } catch (e) {}
-                    try { localStorage.setItem(INV_LOGS_LOCAL_KEY, JSON.stringify(invLogs.value.slice(0, 500))); } catch (e) {}
-                    try { localStorage.setItem(INV_ORDERS_LOCAL_KEY, JSON.stringify(invOrders.value.slice(0, 300))); } catch (e) {}
-                    try { localStorage.setItem(INV_IN_ORDERS_LOCAL_KEY, JSON.stringify(invInOrders.value.slice(0, 300))); } catch (e) {}
+                    try { localStorage.setItem(INV_LOGS_LOCAL_KEY, JSON.stringify(invLogs.value.slice(0, 2500))); } catch (e) {}
+                    try { localStorage.setItem(INV_ORDERS_LOCAL_KEY, JSON.stringify(invOrders.value.slice(0, 600))); } catch (e) {}
+                    try { localStorage.setItem(INV_IN_ORDERS_LOCAL_KEY, JSON.stringify(invInOrders.value.slice(0, 600))); } catch (e) {}
+                    if (currentInvSeedVer) {
+                        try { localStorage.setItem(INV_SEED_VER_KEY, currentInvSeedVer); } catch (e) {}
+                    }
                 };
+                if (needMigrateInvSeed) {
+                    persistInvLocal();
+                }
 
                 const invNowStr = () => {
                     const d = new Date();
@@ -8870,15 +8898,15 @@ window.onerror = function(msg, url, line, col, error) {
                         if (data.status === 'success' && Array.isArray(data.inventory)) {
                             if (data.inventory.length > 0) {
                                 invItems.value = data.inventory;
-                                if (Array.isArray(data.inventoryLogs)) invLogs.value = data.inventoryLogs;
-                                if (Array.isArray(data.inventoryOrders)) invOrders.value = data.inventoryOrders;
-                                if (Array.isArray(data.inventoryInOrders)) invInOrders.value = data.inventoryInOrders;
+                                if (Array.isArray(data.inventoryLogs) && data.inventoryLogs.length > 0) invLogs.value = data.inventoryLogs;
+                                if (Array.isArray(data.inventoryOrders) && data.inventoryOrders.length > 0) invOrders.value = data.inventoryOrders;
+                                if (Array.isArray(data.inventoryInOrders) && data.inventoryInOrders.length > 0) invInOrders.value = data.inventoryInOrders;
                                 invCloudSynced.value = true;
                                 persistInvLocal();
-                                if (!silent) invNotice.value = `✅ 已從雲端同步最新庫存（共 ${data.inventory.length} 筆品項、${invInOrders.value.length} 張進貨單、${invOrders.value.length} 張出貨單）！`;
+                                if (!silent) invNotice.value = `✅ 已從雲端同步最新庫存（共 ${data.inventory.length} 筆品項、${invInOrders.value.length} 張進貨單、${invOrders.value.length} 張出貨單、${invLogs.value.length} 筆異動紀錄）！`;
                             } else {
                                 invCloudSynced.value = false;
-                                if (!silent) invNotice.value = '雲端「庫存零件主檔」尚無資料，您可點上方「同步全部至雲端」一次匯入 249 筆南部庫存！';
+                                if (!silent) invNotice.value = `雲端「庫存零件主檔」尚無資料，您可點上方「同步全部至雲端」一次匯入 ${invItems.value.length} 筆庫存與 ${invLogs.value.length} 筆歷史紀錄！`;
                             }
                         }
                     } catch (err) {
@@ -8908,8 +8936,8 @@ window.onerror = function(msg, url, line, col, error) {
                 };
 
                 const confirmSyncAllInventoryToCloud = () => {
-                    confirmDialog.title = '同步全部庫存至雲端試算表';
-                    confirmDialog.message = `確定將目前共 ${invItems.value.length} 筆庫存品項寫入 Google 試算表「庫存零件主檔」嗎？（所有工程師與助理將立即同步此份庫存）`;
+                    confirmDialog.title = '同步全部庫存與歷史紀錄至雲端試算表';
+                    confirmDialog.message = `確定將目前共 ${invItems.value.length} 筆庫存品項、${invInOrders.value.length} 張進貨單、${invOrders.value.length} 張出貨單與 ${invLogs.value.length} 筆異動紀錄一次寫入 Google 試算表嗎？（所有工程師與助理將立即同步此份完整資料）`;
                     confirmDialog.isWarning = false;
                     confirmDialog.onConfirm = async () => {
                         confirmDialog.isOpen = false;
@@ -8919,15 +8947,14 @@ window.onerror = function(msg, url, line, col, error) {
                             const res = await postInventoryAction({
                                 action: 'saveInventoryAll',
                                 inventory: invItems.value,
-                                logsToAppend: [{
-                                    time: invNowStr(), type: '初始化', warehouse: invWarehouseFilter.value,
-                                    code: 'ALL', name: `全量同步 ${invItems.value.length} 筆品項`, delta: 0, afterQty: invStats.value.totalQty,
-                                    ticketId: '', operator: '系統管理者', note: '初始化/全量同步至 Google 試算表'
-                                }]
+                                inventoryOrders: invOrders.value,
+                                inventoryInOrders: invInOrders.value,
+                                inventoryLogs: invLogs.value,
+                                replaceHistory: true
                             });
                             if (res.status === 'success') {
                                 invCloudSynced.value = true;
-                                invNotice.value = `🎉 已成功將 ${invItems.value.length} 筆庫存寫入 Google 試算表雲端資料庫！`;
+                                invNotice.value = `🎉 已成功將 ${invItems.value.length} 筆庫存、${invInOrders.value.length} 張進貨單、${invOrders.value.length} 張出貨單與 ${invLogs.value.length} 筆歷史紀錄同步至 Google 試算表！`;
                                 fetchInventoryFromCloud(true);
                             } else {
                                 throw new Error(res.message || '雲端同步失敗');
