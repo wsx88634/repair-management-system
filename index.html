@@ -2757,10 +2757,10 @@ window.onerror = function(msg, url, line, col, error) {
                                 <l-icon name="list" class="w-3.5 h-3.5"></l-icon> 庫存總覽
                             </button>
                             <button type="button" @click="invSubTab = 'in'" class="px-4 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition-all" :class="invSubTab === 'in' ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-600 hover:bg-white'">
-                                <l-icon name="arrow-down-circle" class="w-3.5 h-3.5"></l-icon> 進貨作業
+                                <l-icon name="arrow-down-circle" class="w-3.5 h-3.5"></l-icon> 進貨作業（多品項進貨單）
                             </button>
                             <button type="button" @click="invSubTab = 'out'" class="px-4 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition-all" :class="invSubTab === 'out' ? 'bg-rose-600 text-white shadow-sm' : 'text-slate-600 hover:bg-white'">
-                                <l-icon name="arrow-up-circle" class="w-3.5 h-3.5"></l-icon> 領料 / 出貨（可綁叫修單）
+                                <l-icon name="arrow-up-circle" class="w-3.5 h-3.5"></l-icon> 領料 / 出貨（多品項出貨單）
                             </button>
                             <button type="button" @click="openInvStocktakeTab" class="px-4 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition-all" :class="invSubTab === 'check' ? 'bg-[#009CE0] text-white shadow-sm' : 'text-slate-600 hover:bg-white'">
                                 <l-icon name="clipboard-check" class="w-3.5 h-3.5"></l-icon> 盤點調整（批次改數量/儲位）
@@ -2890,43 +2890,163 @@ window.onerror = function(msg, url, line, col, error) {
                             </div>
                         </div>
 
-                        <!-- 子分頁 2：進貨作業 -->
-                        <div v-else-if="invSubTab === 'in'" class="p-5 md:p-6 max-w-2xl mx-auto space-y-4">
-                            <h3 class="text-base font-black text-emerald-700 flex items-center gap-2">
-                                <l-icon name="arrow-down-circle" class="w-5 h-5"></l-icon> 零件進貨登記（即時增加庫存並寫入異動紀錄）
-                            </h3>
-                            <div class="space-y-3 bg-emerald-50/40 border border-emerald-200/80 rounded-2xl p-5">
-                                <div>
-                                    <label class="label-style">快速篩選商品</label>
-                                    <input type="text" v-model="invInForm.keyword" placeholder="輸入料號或品名篩選下方清單..." class="input-style bg-white text-xs mb-2" />
-                                    <select v-model="invInForm.itemId" class="input-style bg-white font-bold text-xs">
-                                        <option value="">-- 請選擇進貨商品（共 {{ invInOptions.length }} 項）--</option>
-                                        <option v-for="p in invInOptions" :key="'in_' + p.id" :value="p.id">
-                                            [{{ p.warehouse }}] {{ p.code }}｜{{ p.name }}（現有：{{ p.quantity }} {{ p.measure }}）
-                                        </option>
-                                    </select>
+                        <!-- 子分頁 2：多品項進貨作業（比照出貨單格式：支援進貨名稱/廠商、日期、備註、多料號、Excel 貼上批次帶入、事後修改與刪除扣回） -->
+                        <div v-else-if="invSubTab === 'in'" class="p-4 md:p-6 space-y-6">
+                            <!-- 上半部：新增 / 修改進貨單表單 -->
+                            <div class="rounded-2xl border p-5 space-y-4 transition-all" :class="invInForm.editingOrderId ? 'bg-amber-50/60 border-amber-300 ring-2 ring-amber-200' : 'bg-emerald-50/40 border-emerald-200/80'">
+                                <div class="flex flex-wrap items-center justify-between gap-2">
+                                    <h3 class="text-base font-black flex items-center gap-2" :class="invInForm.editingOrderId ? 'text-amber-800' : 'text-emerald-700'">
+                                        <l-icon :name="invInForm.editingOrderId ? 'edit-3' : 'arrow-down-circle'" class="w-5 h-5"></l-icon>
+                                        <span>{{ invInForm.editingOrderId ? '修改進貨單：' + invInForm.editingOrderId + '（儲存時自動依差額校正庫存）' : '新增零件進貨單（支援整批多品項料號 & Excel 直接貼上）' }}</span>
+                                    </h3>
+                                    <button v-if="invInForm.editingOrderId" type="button" @click="cancelEditInvInOrder" class="bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 px-3 py-1.5 rounded-xl text-xs font-extrabold">
+                                        ✕ 取消修改（改回新增）
+                                    </button>
                                 </div>
-                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                    <div>
-                                        <label class="label-style">進貨數量</label>
-                                        <input type="number" v-model.number="invInForm.qty" min="1" class="input-style bg-white font-black text-base" />
+
+                                <!-- 單據表頭欄位：進貨名稱/廠商、進貨日期、經手人、備註 -->
+                                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                                    <div class="sm:col-span-2">
+                                        <label class="label-style text-emerald-800">🏭 進貨名稱 / 廠商來源 *</label>
+                                        <input type="text" v-model="invInForm.supplier" placeholder="例：台北總公司調撥、德國原廠補貨、Rational 12月進貨..." class="input-style bg-white font-bold" />
                                     </div>
                                     <div>
-                                        <label class="label-style">經手人</label>
-                                        <input type="text" v-model="invInForm.operator" list="quote-maker-staff-list" placeholder="例：劉明忠 / 總公司調撥" class="input-style bg-white" />
+                                        <label class="label-style">📅 進貨日期 *</label>
+                                        <input type="date" v-model="invInForm.inDate" class="input-style bg-white font-bold" />
+                                    </div>
+                                    <div>
+                                        <label class="label-style">👤 經手人</label>
+                                        <input type="text" v-model="invInForm.operator" list="quote-maker-staff-list" placeholder="例：劉明忠 / 倉管" class="input-style bg-white font-bold" />
+                                    </div>
+                                    <div class="sm:col-span-2 lg:col-span-4">
+                                        <label class="label-style">📝 進貨備註</label>
+                                        <input type="text" v-model="invInForm.note" placeholder="例：補貨單號、箱數、驗收備註..." class="input-style bg-white" />
                                     </div>
                                 </div>
-                                <div>
-                                    <label class="label-style">進貨備註</label>
-                                    <input type="text" v-model="invInForm.note" placeholder="例：台北總部補貨單號..." class="input-style bg-white" />
+
+                                <!-- 加入多品項料號選擇器 + Excel 複製貼上批次匯入按鈕 -->
+                                <div class="bg-white rounded-xl border border-slate-200/90 p-4 space-y-3">
+                                    <div class="text-xs font-extrabold text-[#0F1B44] flex items-center justify-between flex-wrap gap-2">
+                                        <div class="flex items-center gap-2 flex-wrap">
+                                            <span>📦 挑選本次進貨零件（可連續加入多個不同料號）</span>
+                                            <span class="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">已加入 {{ invInForm.items.length }} 項</span>
+                                        </div>
+                                        <button type="button" @click="openInvExcelPasteModal('in')" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-xl text-xs font-extrabold shadow-xs flex items-center gap-1.5 transition-all active:scale-95">
+                                            <l-icon name="clipboard-paste" class="w-3.5 h-3.5"></l-icon> 📋 從 Excel 複製貼上批次匯入
+                                        </button>
+                                    </div>
+                                    <div class="grid grid-cols-1 md:grid-cols-12 gap-2 items-end">
+                                        <div class="md:col-span-3">
+                                            <label class="text-[11px] font-bold text-slate-500 block mb-1">關鍵字快篩</label>
+                                            <input type="text" v-model="invInForm.keyword" placeholder="搜料號或品名..." class="input-style py-2 text-xs" />
+                                        </div>
+                                        <div class="md:col-span-5">
+                                            <label class="text-[11px] font-bold text-slate-500 block mb-1">選擇料號 / 品名（共 {{ invInOptions.length }} 項）</label>
+                                            <select v-model="invInForm.pickerItemId" class="input-style py-2 text-xs font-bold">
+                                                <option value="">-- 請選擇要加入進貨單的零件 --</option>
+                                                <option v-for="p in invInOptions" :key="'in_' + p.id" :value="p.id">
+                                                    [{{ p.warehouse }}{{ p.location ? '·' + p.location : '' }}] {{ p.code }}｜{{ p.name }}（存:{{ p.quantity }} {{ p.measure }}）
+                                                </option>
+                                            </select>
+                                        </div>
+                                        <div class="md:col-span-2">
+                                            <label class="text-[11px] font-bold text-slate-500 block mb-1">進貨數量</label>
+                                            <input type="number" v-model.number="invInForm.pickerQty" min="1" class="input-style py-2 text-xs font-black text-center" />
+                                        </div>
+                                        <div class="md:col-span-2">
+                                            <button type="button" @click="addInvInLineItem" :disabled="!invInForm.pickerItemId" class="w-full bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white py-2 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1">
+                                                <l-icon name="plus" class="w-3.5 h-3.5"></l-icon> 加入品項
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    <!-- 已加入進貨單之多品項明細表 -->
+                                    <div v-if="invInForm.items.length > 0" class="overflow-x-auto pt-2 border-t border-slate-100">
+                                        <table class="w-full text-left border-collapse text-xs">
+                                            <thead>
+                                                <tr class="bg-slate-100 text-slate-600">
+                                                    <th class="py-1.5 px-2 w-8 text-center">#</th>
+                                                    <th class="py-1.5 px-2">料號</th>
+                                                    <th class="py-1.5 px-2">品名</th>
+                                                    <th class="py-1.5 px-2 w-24 text-center">進貨數量</th>
+                                                    <th class="py-1.5 px-2 text-right">庫存變化預覽</th>
+                                                    <th class="py-1.5 px-2 w-10 text-center">刪</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody class="divide-y divide-slate-100">
+                                                <tr v-for="(line, lIdx) in invInForm.items" :key="'iln_' + line.itemId">
+                                                    <td class="py-2 px-2 text-center font-bold text-slate-400">{{ lIdx + 1 }}</td>
+                                                    <td class="py-2 px-2 font-black text-[#0070C0] whitespace-nowrap">{{ line.code }}</td>
+                                                    <td class="py-2 px-2 font-bold text-slate-700">{{ line.name }}</td>
+                                                    <td class="py-1.5 px-2">
+                                                        <input type="number" v-model.number="line.qty" min="1" class="input-style py-1 px-2 text-xs text-center font-black bg-white" />
+                                                    </td>
+                                                    <td class="py-2 px-2 text-right font-bold whitespace-nowrap">
+                                                        <span class="text-slate-500">{{ getInvInPreviewBaseQty(line.itemId) }}</span>
+                                                        →
+                                                        <span class="text-emerald-700 font-black">
+                                                            {{ getInvInPreviewBaseQty(line.itemId) + (Number(line.qty) || 0) }} {{ line.measure }}
+                                                        </span>
+                                                    </td>
+                                                    <td class="py-1.5 px-2 text-center">
+                                                        <button type="button" @click="removeInvInLineItem(lIdx)" class="text-slate-400 hover:text-rose-600 p-1"><l-icon name="trash-2" class="w-4 h-4"></l-icon></button>
+                                                    </td>
+                                                </tr>
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                    <div v-else class="text-center py-4 text-xs font-bold text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-200">
+                                        請從上方挑選零件並點「➕ 加入品項」，或點右上角「📋 從 Excel 複製貼上批次匯入」一次帶入整批進貨！
+                                    </div>
                                 </div>
-                                <div v-if="invInSelectedItem" class="bg-white border border-emerald-200 rounded-xl p-3 text-xs font-bold text-emerald-800 flex items-center justify-between">
-                                    <span>{{ invInSelectedItem.code }} · {{ invInSelectedItem.name }}</span>
-                                    <span>庫存：{{ invInSelectedItem.quantity }} → <b class="text-base text-emerald-600">{{ Number(invInSelectedItem.quantity) + (Number(invInForm.qty) || 0) }}</b> {{ invInSelectedItem.measure }}</span>
-                                </div>
-                                <button type="button" @click="submitInvStockIn" :disabled="isInvLoading || !invInSelectedItem" class="w-full bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white py-3 rounded-xl text-sm font-extrabold shadow-md active:scale-[0.99]">
-                                    ✅ 確認進貨並同步雲端
+
+                                <button type="button" @click="submitInvStockInOrder" :disabled="isInvLoading || invInForm.items.length === 0" class="w-full py-3 rounded-xl text-sm font-extrabold text-white shadow-md active:scale-[0.99] transition-all" :class="invInForm.editingOrderId ? 'bg-amber-600 hover:bg-amber-700 disabled:bg-slate-300' : 'bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300'">
+                                    {{ invInForm.editingOrderId ? '💾 儲存進貨單修改（自動校正差額）並同步雲端' : '✅ 確認進貨入庫（共 ' + invInForm.items.length + ' 項品項）並同步雲端' }}
                                 </button>
+                            </div>
+
+                            <!-- 下半部：近期已送出進貨單列表（可隨時點選修改調整、複製Excel或刪除扣回） -->
+                            <div class="space-y-3">
+                                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                    <h4 class="text-sm font-black text-[#0F1B44] flex items-center gap-2">
+                                        <l-icon name="file-check-2" class="w-4 h-4 text-emerald-600"></l-icon>
+                                        已送出之進貨單紀錄（共 {{ invInOrders.length }} 張，點「修改」可隨時調整品項與數量）
+                                    </h4>
+                                    <input type="text" v-model="invInOrderSearch" placeholder="搜尋進貨名稱、單號、料號或備註..." class="input-style py-1.5 text-xs sm:w-64" />
+                                </div>
+
+                                <div class="space-y-2.5 max-h-[420px] overflow-y-auto pr-1 custom-scrollbar">
+                                    <div v-for="ord in invFilteredInOrders" :key="ord.orderId" class="bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs space-y-2.5" :class="invInForm.editingOrderId === ord.orderId ? 'border-amber-400 ring-2 ring-amber-200' : ''">
+                                        <div class="flex flex-wrap items-center justify-between gap-2">
+                                            <div class="flex items-center gap-2 flex-wrap">
+                                                <span class="font-mono text-xs font-black bg-emerald-50 text-emerald-800 px-2 py-0.5 rounded-lg border border-emerald-200">{{ ord.orderId }}</span>
+                                                <span class="text-xs font-extrabold bg-sky-50 text-[#0082C3] border border-sky-200 px-2 py-0.5 rounded-full">📅 {{ ord.inDate }}</span>
+                                                <span class="font-black text-sm text-[#0F1B44]">🏭 {{ ord.supplier || '(未填進貨名稱)' }}</span>
+                                                <span v-if="ord.operator" class="text-[11px] font-bold text-slate-500">👤 {{ ord.operator }}</span>
+                                            </div>
+                                            <div class="flex items-center gap-1.5 flex-wrap">
+                                                <button type="button" @click="copyInvOrderToExcel(ord)" class="bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 px-2.5 py-1 rounded-xl text-xs font-bold" title="複製為 Excel 表格格式">
+                                                    📋 複製 Excel
+                                                </button>
+                                                <button type="button" @click="startEditInvInOrder(ord)" class="bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 px-3 py-1 rounded-xl text-xs font-extrabold flex items-center gap-1">
+                                                    <l-icon name="edit-3" class="w-3.5 h-3.5"></l-icon> 修改調整
+                                                </button>
+                                                <button type="button" @click="confirmDeleteInvInOrder(ord)" class="bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-2.5 py-1 rounded-xl text-xs font-bold" title="刪除此進貨單並將數量扣回庫存">
+                                                    🗑️ 刪除扣回
+                                                </button>
+                                            </div>
+                                        </div>
+                                        <div class="flex flex-wrap gap-1.5">
+                                            <span v-for="(it, iIdx) in (ord.items || [])" :key="iIdx" class="text-xs font-bold bg-slate-50 border border-slate-200 px-2.5 py-1 rounded-lg text-slate-700">
+                                                <b class="text-[#0070C0]">{{ it.code }}</b> {{ it.name }} × <b class="text-emerald-700">+{{ it.qty }}</b> {{ it.measure || '件' }}
+                                            </span>
+                                        </div>
+                                        <div v-if="ord.note" class="text-[11px] text-slate-500 font-medium">📝 備註：{{ ord.note }}</div>
+                                    </div>
+                                    <div v-if="invFilteredInOrders.length === 0" class="text-center py-8 text-xs font-bold text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-200">
+                                        尚無進貨單紀錄
+                                    </div>
+                                </div>
                             </div>
                         </div>
 
@@ -2979,8 +3099,13 @@ window.onerror = function(msg, url, line, col, error) {
                                 <!-- 加入多品項料號選擇器 -->
                                 <div class="bg-white rounded-xl border border-slate-200/90 p-4 space-y-3">
                                     <div class="text-xs font-extrabold text-[#0F1B44] flex items-center justify-between flex-wrap gap-2">
-                                        <span>📦 挑選本次出貨零件（可連續加入多個不同料號）</span>
-                                        <span class="text-[11px] font-bold text-rose-600">目前已加入 {{ invOutForm.items.length }} 個品項</span>
+                                        <div class="flex items-center gap-2 flex-wrap">
+                                            <span>📦 挑選本次出貨零件（可連續加入多個不同料號）</span>
+                                            <span class="text-[11px] font-bold text-rose-600 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-full">已加入 {{ invOutForm.items.length }} 項</span>
+                                        </div>
+                                        <button type="button" @click="openInvExcelPasteModal('out')" class="bg-[#0082C3] hover:bg-[#0069A0] text-white px-3 py-1.5 rounded-xl text-xs font-extrabold shadow-xs flex items-center gap-1.5 transition-all active:scale-95">
+                                            <l-icon name="clipboard-paste" class="w-3.5 h-3.5"></l-icon> 📋 從 Excel 複製貼上批次匯入
+                                        </button>
                                     </div>
                                     <div class="grid grid-cols-1 md:grid-cols-12 gap-2 items-end">
                                         <div class="md:col-span-3">
@@ -3072,7 +3197,10 @@ window.onerror = function(msg, url, line, col, error) {
                                                 <span v-if="ord.ticketId" class="text-[11px] font-bold bg-purple-50 text-purple-700 border border-purple-200 px-2 py-0.5 rounded-full">🔗 {{ ord.ticketId }}</span>
                                                 <span v-if="ord.operator" class="text-[11px] font-bold text-slate-500">👷 {{ ord.operator }}</span>
                                             </div>
-                                            <div class="flex items-center gap-1.5">
+                                            <div class="flex items-center gap-1.5 flex-wrap">
+                                                <button type="button" @click="copyInvOrderToExcel(ord)" class="bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 px-2.5 py-1 rounded-xl text-xs font-bold" title="複製為 Excel 表格格式">
+                                                    📋 複製 Excel
+                                                </button>
                                                 <button type="button" @click="startEditInvOutOrder(ord)" class="bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 px-3 py-1 rounded-xl text-xs font-extrabold flex items-center gap-1">
                                                     <l-icon name="edit-3" class="w-3.5 h-3.5"></l-icon> 修改調整
                                                 </button>
@@ -3165,7 +3293,7 @@ window.onerror = function(msg, url, line, col, error) {
                                             <th class="py-2 px-2">時間 / 日期</th>
                                             <th class="py-2 px-2">類型</th>
                                             <th class="py-2 px-2">料號 / 品名</th>
-                                            <th class="py-2 px-2">出貨店家 / 客戶</th>
+                                            <th class="py-2 px-2">對象（店家 / 廠商）</th>
                                             <th class="py-2 px-2 text-right">異動量</th>
                                             <th class="py-2 px-2 text-right">異動後</th>
                                             <th class="py-2 px-2">叫修單</th>
@@ -3344,7 +3472,7 @@ window.onerror = function(msg, url, line, col, error) {
                                 <tr class="bg-slate-100 text-slate-700 border-y border-slate-200">
                                     <th class="py-2 px-2.5">異動日期 / 時間</th>
                                     <th class="py-2 px-2.5">類型</th>
-                                    <th class="py-2 px-2.5">出貨店家 / 客戶</th>
+                                    <th class="py-2 px-2.5">對象（店家 / 廠商）</th>
                                     <th class="py-2 px-2.5 text-right">進出貨數量</th>
                                     <th class="py-2 px-2.5 text-right">異動後庫存</th>
                                     <th class="py-2 px-2.5">關聯叫修單</th>
@@ -3368,6 +3496,132 @@ window.onerror = function(msg, url, line, col, error) {
                     </div>
                     <div v-else class="text-center py-12 text-xs font-bold text-slate-400 bg-slate-50 rounded-2xl border border-dashed border-slate-200">
                         此零件尚無任何進貨或出貨使用紀錄
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Excel 複製貼上批次匯入＋二次數量確認 Modal（進貨單 / 出貨單共用） -->
+        <div v-if="showInvExcelPasteModal" class="fixed inset-0 bg-slate-900/55 z-50 flex items-center justify-center p-4 backdrop-blur-sm" @click.self="showInvExcelPasteModal = false">
+            <div class="bg-white w-full max-w-4xl rounded-3xl shadow-2xl border border-slate-200/80 overflow-hidden flex flex-col max-h-[90vh]">
+                <div class="h-1.5 w-full" :class="invExcelPasteMode === 'in' ? 'bg-gradient-to-r from-emerald-500 via-teal-500 to-sky-500' : 'bg-gradient-to-r from-rose-500 via-amber-500 to-[#009CE0]'"></div>
+                <div class="px-6 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-3">
+                    <div>
+                        <h3 class="text-base font-black text-[#0F1B44] flex items-center gap-2">
+                            <l-icon name="clipboard-paste" class="w-5 h-5" :class="invExcelPasteMode === 'in' ? 'text-emerald-600' : 'text-[#0082C3]'"></l-icon>
+                            <span>從 Excel 直接複製貼上批次帶入（{{ invExcelPasteMode === 'in' ? '進貨單入庫' : '出貨單領料' }}）</span>
+                        </h3>
+                        <p class="text-[11px] text-slate-500 font-semibold mt-0.5">
+                            在倉庫系統或 Excel 框選多列複製後直接貼到下方（支援「料號 + 數量」或「料號 + 品名 + 數量」等任意常見欄位順序），系統將自動比對料號並讓您二次確認數量！
+                        </p>
+                    </div>
+                    <button type="button" @click="showInvExcelPasteModal = false" class="text-slate-400 hover:text-slate-700 bg-white p-1.5 rounded-full border border-slate-200 shrink-0"><l-icon name="x" class="w-4 h-4"></l-icon></button>
+                </div>
+
+                <div class="p-5 overflow-y-auto custom-scrollbar flex-1 space-y-4">
+                    <!-- 步驟 1：貼上 Excel 內容 -->
+                    <div class="space-y-2">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <label class="text-xs font-black text-[#0F1B44]">步驟 1：貼上 Excel 複製內容（Ctrl+V）</label>
+                            <div class="flex items-center gap-2">
+                                <button type="button" @click="invExcelPasteRaw = ''; invExcelPasteRows = []" class="text-[11px] font-bold text-slate-500 hover:text-slate-700 px-2 py-1 rounded-lg border border-slate-200 bg-white">
+                                    清空重貼
+                                </button>
+                                <button type="button" @click="parseInvExcelPaste" class="bg-[#132356] hover:bg-[#0F1B44] text-white px-3.5 py-1.5 rounded-xl text-xs font-extrabold shadow-xs flex items-center gap-1">
+                                    <l-icon name="scan-search" class="w-3.5 h-3.5"></l-icon> 立即解析比對
+                                </button>
+                            </div>
+                        </div>
+                        <textarea
+                            v-model="invExcelPasteRaw"
+                            @input="parseInvExcelPaste"
+                            rows="4"
+                            placeholder="直接從 Excel 複製貼上即可，範例格式：&#10;RA-P-40.00.453P	固態繼電器	2&#10;RA-P-40.02.684P	3&#10;（支援 Tab 分隔、逗號分隔，自動跳過「料號/品名/數量」表頭列）"
+                            class="input-style font-mono text-xs leading-relaxed bg-slate-50 focus:bg-white"
+                        ></textarea>
+                    </div>
+
+                    <!-- 步驟 2：二次確認對照表 -->
+                    <div v-if="invExcelPasteRows.length > 0" class="space-y-2.5">
+                        <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5">
+                            <div class="text-xs font-black text-[#0F1B44] flex items-center gap-2 flex-wrap">
+                                <span>步驟 2：核對解析結果與數量（共 {{ invExcelPasteRows.length }} 列）</span>
+                                <span class="text-[11px] font-extrabold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full">✅ 已選取匯入 {{ invExcelPasteSummary.selectedCount }} 項（總計 {{ invExcelPasteSummary.totalQty }} 件）</span>
+                                <span v-if="invExcelPasteSummary.unmatchedCount > 0" class="text-[11px] font-extrabold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">⚠️ {{ invExcelPasteSummary.unmatchedCount }} 列未自動比對（可於右側手動指定）</span>
+                            </div>
+                        </div>
+
+                        <div class="overflow-x-auto border border-slate-200 rounded-2xl">
+                            <table class="w-full text-left border-collapse text-xs">
+                                <thead>
+                                    <tr class="bg-slate-100 text-slate-700 border-b border-slate-200">
+                                        <th class="py-2 px-2 w-10 text-center">匯入</th>
+                                        <th class="py-2 px-2">Excel 貼上原文</th>
+                                        <th class="py-2 px-2 w-24 text-center">比對狀態</th>
+                                        <th class="py-2 px-2 min-w-[230px]">對應系統零件（可手動改選）</th>
+                                        <th class="py-2 px-2 w-24 text-center">確認數量</th>
+                                        <th class="py-2 px-2 text-right whitespace-nowrap">庫存變化預覽</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-slate-100">
+                                    <tr v-for="(row, rIdx) in invExcelPasteRows" :key="'ep_' + rIdx" :class="row.selected && row.matchedItemId ? 'bg-emerald-50/35' : (!row.matchedItemId ? 'bg-amber-50/50' : 'opacity-60')">
+                                        <td class="py-2 px-2 text-center">
+                                            <input type="checkbox" v-model="row.selected" :disabled="!row.matchedItemId" class="w-4 h-4 accent-[#0082C3] cursor-pointer" />
+                                        </td>
+                                        <td class="py-2 px-2 font-mono text-[11px] text-slate-600 max-w-[200px] truncate" :title="row.rawLine">{{ row.rawLine }}</td>
+                                        <td class="py-2 px-2 text-center whitespace-nowrap">
+                                            <span v-if="row.matchType === 'exact'" class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-800">精準比對</span>
+                                            <span v-else-if="row.matchType === 'fuzzy'" class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-sky-100 text-sky-800">模糊比對</span>
+                                            <span v-else-if="row.matchType === 'manual'" class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-purple-100 text-purple-800">手動指定</span>
+                                            <span v-else class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-800">未找到</span>
+                                        </td>
+                                        <td class="py-1.5 px-2">
+                                            <select v-model="row.matchedItemId" @change="onInvExcelRowManualSelect(row)" class="input-style py-1 px-2 text-xs font-bold bg-white">
+                                                <option value="">-- 請選擇對應零件（略過則不勾選）--</option>
+                                                <option v-for="p in invWarehouseScopedItems" :key="'epo_' + p.id" :value="p.id">
+                                                    {{ p.code }}｜{{ p.name }}（存:{{ p.quantity }}）
+                                                </option>
+                                            </select>
+                                        </td>
+                                        <td class="py-1.5 px-2">
+                                            <input type="number" v-model.number="row.qty" min="1" class="input-style py-1 px-2 text-xs text-center font-black bg-white" />
+                                        </td>
+                                        <td class="py-2 px-2 text-right font-bold whitespace-nowrap">
+                                            <template v-if="getInvItemById(row.matchedItemId)">
+                                                <span class="text-slate-500">{{ getInvItemById(row.matchedItemId).quantity }}</span>
+                                                →
+                                                <span v-if="invExcelPasteMode === 'in'" class="text-emerald-700 font-black">
+                                                    {{ Number(getInvItemById(row.matchedItemId).quantity || 0) + (Number(row.qty) || 0) }}
+                                                </span>
+                                                <span v-else :class="(Number(getInvItemById(row.matchedItemId).quantity || 0) - (Number(row.qty) || 0)) < 0 ? 'text-rose-600 font-black' : 'text-[#0082C3] font-black'">
+                                                    {{ Math.max(0, Number(getInvItemById(row.matchedItemId).quantity || 0) - (Number(row.qty) || 0)) }}
+                                                </span>
+                                            </template>
+                                            <span v-else class="text-slate-400">-</span>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 底部確認按鈕 -->
+                <div class="px-6 py-4 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                    <div class="text-xs font-bold text-slate-500">
+                        帶入後會先放入下方單據明細，讓您最後再次確認日期／店家／備註後再點送出同步雲端。
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <button type="button" @click="showInvExcelPasteModal = false" class="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 bg-white border border-slate-200 hover:bg-slate-100">取消</button>
+                        <button
+                            type="button"
+                            @click="confirmInvExcelPasteImport"
+                            :disabled="invExcelPasteSummary.selectedCount === 0"
+                            class="px-5 py-2.5 rounded-xl text-xs font-extrabold text-white shadow-md disabled:bg-slate-300 transition-all active:scale-95"
+                            :class="invExcelPasteMode === 'in' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-[#0082C3] hover:bg-[#0069A0]'"
+                        >
+                            ✅ 確認帶入 {{ invExcelPasteSummary.selectedCount }} 項品項（共 {{ invExcelPasteSummary.totalQty }} 件）
+                        </button>
                     </div>
                 </div>
             </div>
@@ -8380,6 +8634,7 @@ window.onerror = function(msg, url, line, col, error) {
                 const INV_LOCAL_KEY = 'local_repair_inventory_v1';
                 const INV_LOGS_LOCAL_KEY = 'local_repair_inventory_logs_v1';
                 const INV_ORDERS_LOCAL_KEY = 'local_repair_inventory_orders_v1';
+                const INV_IN_ORDERS_LOCAL_KEY = 'local_repair_inventory_in_orders_v1';
 
                 const loadInitialInventory = () => {
                     try {
@@ -8417,9 +8672,21 @@ window.onerror = function(msg, url, line, col, error) {
                     return [];
                 };
 
+                const loadInitialInvInOrders = () => {
+                    try {
+                        const saved = localStorage.getItem(INV_IN_ORDERS_LOCAL_KEY);
+                        if (saved) {
+                            const arr = JSON.parse(saved);
+                            if (Array.isArray(arr)) return arr;
+                        }
+                    } catch (e) {}
+                    return [];
+                };
+
                 const invItems = ref(loadInitialInventory());
                 const invLogs = ref(loadInitialInvLogs());
                 const invOrders = ref(loadInitialInvOrders());
+                const invInOrders = ref(loadInitialInvInOrders());
                 const invCloudSynced = ref(false);
                 const isInvLoading = ref(false);
                 const invNotice = ref('');
@@ -8432,9 +8699,20 @@ window.onerror = function(msg, url, line, col, error) {
                 const invCategoryFilter = ref('');
                 const invLowStockOnly = ref(false);
                 const invOrderSearch = ref('');
+                const invInOrderSearch = ref('');
                 const invLogSearch = ref('');
 
-                const invInForm = reactive({ keyword: '', itemId: '', qty: 1, operator: '', note: '' });
+                const invInForm = reactive({
+                    editingOrderId: '',
+                    supplier: '',
+                    inDate: getTodayIso(),
+                    operator: '',
+                    note: '',
+                    keyword: '',
+                    pickerItemId: '',
+                    pickerQty: 1,
+                    items: [] // [{ itemId, code, name, measure, warehouse, qty }]
+                });
                 const invOutForm = reactive({
                     editingOrderId: '',
                     customer: '',
@@ -8447,6 +8725,11 @@ window.onerror = function(msg, url, line, col, error) {
                     pickerQty: 1,
                     items: [] // [{ itemId, code, name, measure, warehouse, qty }]
                 });
+
+                const showInvExcelPasteModal = ref(false);
+                const invExcelPasteMode = ref('out'); // 'in' | 'out'
+                const invExcelPasteRaw = ref('');
+                const invExcelPasteRows = ref([]); // [{ rawLine, matchType, matchedItemId, qty, selected }]
                 const invStocktakeSearch = ref('');
                 const invStocktakeCat = ref('');
                 const invStocktakeDraft = reactive({});
@@ -8469,6 +8752,7 @@ window.onerror = function(msg, url, line, col, error) {
                     try { localStorage.setItem(INV_LOCAL_KEY, JSON.stringify(invItems.value)); } catch (e) {}
                     try { localStorage.setItem(INV_LOGS_LOCAL_KEY, JSON.stringify(invLogs.value.slice(0, 500))); } catch (e) {}
                     try { localStorage.setItem(INV_ORDERS_LOCAL_KEY, JSON.stringify(invOrders.value.slice(0, 300))); } catch (e) {}
+                    try { localStorage.setItem(INV_IN_ORDERS_LOCAL_KEY, JSON.stringify(invInOrders.value.slice(0, 300))); } catch (e) {}
                 };
 
                 const invNowStr = () => {
@@ -8517,7 +8801,6 @@ window.onerror = function(msg, url, line, col, error) {
                     const kw = String(invInForm.keyword || '').trim().toLowerCase();
                     return invWarehouseScopedItems.value.filter(p => !kw || `${p.code} ${p.name} ${p.location}`.toLowerCase().includes(kw));
                 });
-                const invInSelectedItem = computed(() => invItems.value.find(p => String(p.id) === String(invInForm.itemId)) || null);
 
                 const invOutOptions = computed(() => {
                     const kw = String(invOutForm.keyword || '').trim().toLowerCase();
@@ -8589,9 +8872,10 @@ window.onerror = function(msg, url, line, col, error) {
                                 invItems.value = data.inventory;
                                 if (Array.isArray(data.inventoryLogs)) invLogs.value = data.inventoryLogs;
                                 if (Array.isArray(data.inventoryOrders)) invOrders.value = data.inventoryOrders;
+                                if (Array.isArray(data.inventoryInOrders)) invInOrders.value = data.inventoryInOrders;
                                 invCloudSynced.value = true;
                                 persistInvLocal();
-                                if (!silent) invNotice.value = `✅ 已從雲端同步最新庫存（共 ${data.inventory.length} 筆品項、${invOrders.value.length} 張出貨單）！`;
+                                if (!silent) invNotice.value = `✅ 已從雲端同步最新庫存（共 ${data.inventory.length} 筆品項、${invInOrders.value.length} 張進貨單、${invOrders.value.length} 張出貨單）！`;
                             } else {
                                 invCloudSynced.value = false;
                                 if (!silent) invNotice.value = '雲端「庫存零件主檔」尚無資料，您可點上方「同步全部至雲端」一次匯入 249 筆南部庫存！';
@@ -8657,31 +8941,473 @@ window.onerror = function(msg, url, line, col, error) {
                     confirmDialog.isOpen = true;
                 };
 
-                const submitInvStockIn = async () => {
-                    const item = invInSelectedItem.value;
-                    const qty = Number(invInForm.qty) || 0;
-                    if (!item || qty <= 0) return;
+                const getInvItemById = (itemId) => invItems.value.find(x => String(x.id) === String(itemId)) || null;
+
+                const addInvInLineItem = () => {
+                    const p = invItems.value.find(x => String(x.id) === String(invInForm.pickerItemId));
+                    const qty = Math.max(1, Number(invInForm.pickerQty) || 1);
+                    if (!p) return;
+                    const existing = invInForm.items.find(it => String(it.itemId) === String(p.id));
+                    if (existing) {
+                        existing.qty = (Number(existing.qty) || 0) + qty;
+                    } else {
+                        invInForm.items.push({
+                            itemId: String(p.id),
+                            code: p.code || '',
+                            name: p.name || '',
+                            measure: p.measure || '件',
+                            warehouse: p.warehouse || '南區倉',
+                            qty
+                        });
+                    }
+                    invInForm.pickerItemId = '';
+                    invInForm.pickerQty = 1;
+                };
+
+                const removeInvInLineItem = (idx) => {
+                    invInForm.items.splice(idx, 1);
+                };
+
+                const resetInvInForm = () => {
+                    invInForm.editingOrderId = '';
+                    invInForm.supplier = '';
+                    invInForm.inDate = getTodayIso();
+                    invInForm.operator = '';
+                    invInForm.note = '';
+                    invInForm.keyword = '';
+                    invInForm.pickerItemId = '';
+                    invInForm.pickerQty = 1;
+                    invInForm.items = [];
+                };
+
+                const cancelEditInvInOrder = () => {
+                    resetInvInForm();
+                    invNotice.value = '已取消修改進貨單，回到新增模式。';
+                };
+
+                const startEditInvInOrder = (ord) => {
+                    invInForm.editingOrderId = ord.orderId;
+                    invInForm.supplier = ord.supplier || '';
+                    invInForm.inDate = ord.inDate || getTodayIso();
+                    invInForm.operator = ord.operator || '';
+                    invInForm.note = ord.note || '';
+                    invInForm.keyword = '';
+                    invInForm.pickerItemId = '';
+                    invInForm.pickerQty = 1;
+                    invInForm.items = (ord.items || []).map(it => ({ ...it }));
+                    invNotice.value = `✏️ 正在修改進貨單 ${ord.orderId}，調整品項或數量後按「儲存進貨單修改」將自動依差額校正庫存！`;
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                };
+
+                const getInvInPreviewBaseQty = (itemId) => {
+                    const p = invItems.value.find(x => String(x.id) === String(itemId));
+                    const cur = Number(p ? p.quantity : 0) || 0;
+                    if (!invInForm.editingOrderId) return cur;
+                    const oldOrd = invInOrders.value.find(o => o.orderId === invInForm.editingOrderId);
+                    if (!oldOrd) return cur;
+                    const oldLine = (oldOrd.items || []).find(it => String(it.itemId) === String(itemId));
+                    return Math.max(0, cur - (oldLine ? Number(oldLine.qty) || 0 : 0));
+                };
+
+                const submitInvStockInOrder = async () => {
+                    if (!invInForm.supplier.trim()) {
+                        invError.value = '請填寫「進貨名稱 / 廠商來源」後再送出！';
+                        return;
+                    }
+                    if (!invInForm.items.length) {
+                        invError.value = '請至少加入一項進貨零件！';
+                        return;
+                    }
+                    const invalidItem = invInForm.items.find(it => !Number(it.qty) || Number(it.qty) <= 0);
+                    if (invalidItem) {
+                        invError.value = `品項「${invalidItem.code}」的數量必須大於 0！`;
+                        return;
+                    }
+
                     isInvLoading.value = true;
                     invError.value = '';
                     try {
-                        item.quantity = Number(item.quantity || 0) + qty;
-                        item.updated_at = invNowStr();
-                        const log = {
-                            time: item.updated_at, type: '進貨', warehouse: item.warehouse || '南區倉',
-                            code: item.code, name: item.name, delta: qty, afterQty: item.quantity,
-                            ticketId: '', operator: invInForm.operator || '管理者', note: invInForm.note || ''
+                        const nowStr = invNowStr();
+                        const isEdit = Boolean(invInForm.editingOrderId);
+                        const orderId = isEdit
+                            ? invInForm.editingOrderId
+                            : `IN-${(invInForm.inDate || getTodayIso()).replace(/-/g, '')}-${String(Math.floor(100 + Math.random() * 900))}`;
+
+                        const oldOrd = isEdit ? invInOrders.value.find(o => o.orderId === orderId) : null;
+                        const oldQtyMap = {};
+                        if (oldOrd && Array.isArray(oldOrd.items)) {
+                            oldOrd.items.forEach(it => {
+                                oldQtyMap[String(it.itemId)] = (oldQtyMap[String(it.itemId)] || 0) + (Number(it.qty) || 0);
+                            });
+                        }
+
+                        const newQtyMap = {};
+                        const cleanItems = invInForm.items.map(it => {
+                            const q = Math.max(1, Number(it.qty) || 1);
+                            newQtyMap[String(it.itemId)] = (newQtyMap[String(it.itemId)] || 0) + q;
+                            return {
+                                itemId: String(it.itemId),
+                                code: it.code || '',
+                                name: it.name || '',
+                                measure: it.measure || '件',
+                                warehouse: it.warehouse || '南區倉',
+                                qty: q
+                            };
+                        });
+
+                        const affectedIds = Array.from(new Set([...Object.keys(oldQtyMap), ...Object.keys(newQtyMap)]));
+                        const updatedItems = [];
+                        const logsToAppend = [];
+
+                        affectedIds.forEach(id => {
+                            const oldQ = oldQtyMap[id] || 0;
+                            const newQ = newQtyMap[id] || 0;
+                            const delta = newQ - oldQ; // >0: 多入庫, <0: 修改減量扣回
+                            const p = invItems.value.find(x => String(x.id) === String(id));
+                            if (!p) return;
+                            if (delta !== 0) {
+                                p.quantity = Math.max(0, Number(p.quantity || 0) + delta);
+                                p.updated_at = nowStr;
+                                updatedItems.push({ id: p.id, quantity: p.quantity });
+                                const logEntry = {
+                                    time: `${invInForm.inDate || getTodayIso()} ${nowStr.split(' ')[1] || '00:00:00'}`,
+                                    type: isEdit ? '進貨修改' : '進貨',
+                                    warehouse: p.warehouse || '南區倉',
+                                    code: p.code || '',
+                                    name: p.name || '',
+                                    delta,
+                                    afterQty: p.quantity,
+                                    ticketId: '',
+                                    operator: invInForm.operator || '管理者',
+                                    note: `${orderId}${isEdit ? ` (原${oldQ}→改${newQ})` : ''}${invInForm.note ? ' · ' + invInForm.note : ''}`,
+                                    customer: invInForm.supplier.trim()
+                                };
+                                logsToAppend.push(logEntry);
+                                invLogs.value.unshift(logEntry);
+                            }
+                        });
+
+                        const orderObj = {
+                            orderId,
+                            inDate: invInForm.inDate || getTodayIso(),
+                            supplier: invInForm.supplier.trim(),
+                            operator: invInForm.operator || '管理者',
+                            note: invInForm.note.trim(),
+                            items: cleanItems,
+                            updatedAt: nowStr
                         };
-                        invLogs.value.unshift(log);
+
+                        if (isEdit) {
+                            const idx = invInOrders.value.findIndex(o => o.orderId === orderId);
+                            if (idx >= 0) invInOrders.value.splice(idx, 1, orderObj);
+                            else invInOrders.value.unshift(orderObj);
+                        } else {
+                            invInOrders.value.unshift(orderObj);
+                        }
+
                         persistInvLocal();
-                        await postInventoryAction({ action: 'inventoryUpsert', item, log });
+                        await postInventoryAction({
+                            action: 'saveInventoryInOrder',
+                            order: orderObj,
+                            updatedItems,
+                            logsToAppend
+                        });
+
                         invCloudSynced.value = true;
-                        invNotice.value = `✅ 進貨完成：${item.code} ${item.name} +${qty}（現有 ${item.quantity} ${item.measure}）`;
-                        invInForm.qty = 1;
-                        invInForm.note = '';
+                        invNotice.value = isEdit
+                            ? `✅ 已更新進貨單 ${orderId}（${orderObj.supplier}），並自動校正庫存差額！`
+                            : `✅ 進貨單 ${orderId} 建立完成（${orderObj.supplier}，共 ${cleanItems.length} 項零件）並已入庫！`;
+                        resetInvInForm();
                     } catch (err) {
-                        invError.value = '本機已更新，雲端同步提示：' + (err.message || err);
+                        invError.value = '本機已完成庫存更新，雲端同步提示：' + (err.message || err);
                     } finally {
                         isInvLoading.value = false;
+                    }
+                };
+
+                const confirmDeleteInvInOrder = (ord) => {
+                    confirmDialog.title = '刪除進貨單並扣回庫存';
+                    confirmDialog.message = `確定刪除進貨單 ${ord.orderId}（${ord.supplier}，共 ${(ord.items || []).length} 項零件）嗎？系統將自動把這些零件的進貨數量扣回原庫存！`;
+                    confirmDialog.isWarning = true;
+                    confirmDialog.onConfirm = async () => {
+                        confirmDialog.isOpen = false;
+                        isInvLoading.value = true;
+                        invError.value = '';
+                        try {
+                            const nowStr = invNowStr();
+                            const updatedItems = [];
+                            const logsToAppend = [];
+                            (ord.items || []).forEach(it => {
+                                const p = invItems.value.find(x => String(x.id) === String(it.itemId));
+                                if (!p) return;
+                                const q = Number(it.qty) || 0;
+                                p.quantity = Math.max(0, Number(p.quantity || 0) - q);
+                                p.updated_at = nowStr;
+                                updatedItems.push({ id: p.id, quantity: p.quantity });
+                                const logEntry = {
+                                    time: nowStr,
+                                    type: '進貨扣回',
+                                    warehouse: p.warehouse || '南區倉',
+                                    code: p.code || '',
+                                    name: p.name || '',
+                                    delta: -q,
+                                    afterQty: p.quantity,
+                                    ticketId: '',
+                                    operator: ord.operator || '管理者',
+                                    note: `刪除進貨單 ${ord.orderId} 扣回庫存`,
+                                    customer: ord.supplier || ''
+                                };
+                                logsToAppend.push(logEntry);
+                                invLogs.value.unshift(logEntry);
+                            });
+
+                            invInOrders.value = invInOrders.value.filter(o => o.orderId !== ord.orderId);
+                            if (invInForm.editingOrderId === ord.orderId) resetInvInForm();
+                            persistInvLocal();
+
+                            await postInventoryAction({
+                                action: 'deleteInventoryInOrder',
+                                orderId: ord.orderId,
+                                updatedItems,
+                                logsToAppend
+                            });
+                            invCloudSynced.value = true;
+                            invNotice.value = `🗑️ 已刪除進貨單 ${ord.orderId} 並將全部零件數量扣回庫存！`;
+                        } catch (err) {
+                            invError.value = '本機已刪除扣回，雲端同步提示：' + (err.message || err);
+                        } finally {
+                            isInvLoading.value = false;
+                        }
+                    };
+                    confirmDialog.isOpen = true;
+                };
+
+                const invFilteredInOrders = computed(() => {
+                    const kw = String(invInOrderSearch.value || '').trim().toLowerCase();
+                    if (!kw) return invInOrders.value;
+                    return invInOrders.value.filter(o => {
+                        const itemsTxt = (o.items || []).map(it => `${it.code} ${it.name}`).join(' ');
+                        const hay = `${o.orderId} ${o.inDate} ${o.supplier} ${o.operator} ${o.note} ${itemsTxt}`.toLowerCase();
+                        return hay.includes(kw);
+                    });
+                });
+
+                // Excel 複製貼上智慧解析＋二次確認匯入（進貨 / 出貨共用）
+                const openInvExcelPasteModal = (mode) => {
+                    invExcelPasteMode.value = mode === 'in' ? 'in' : 'out';
+                    invExcelPasteRaw.value = '';
+                    invExcelPasteRows.value = [];
+                    showInvExcelPasteModal.value = true;
+                };
+
+                const parseInvExcelPaste = () => {
+                    const raw = String(invExcelPasteRaw.value || '');
+                    const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+                    if (!lines.length) {
+                        invExcelPasteRows.value = [];
+                        return;
+                    }
+
+                    const normCompact = (s) => String(s || '').trim().toUpperCase().replace(/[\s\-_.\/]/g, '');
+                    const allItems = invItems.value;
+                    const byExactCode = new Map();
+                    const byCompactCode = new Map();
+                    const byBarcode = new Map();
+                    const byExactName = new Map();
+
+                    allItems.forEach(p => {
+                        const c = String(p.code || '').trim().toUpperCase();
+                        if (c && !byExactCode.has(c)) byExactCode.set(c, p);
+                        const cc = normCompact(c);
+                        if (cc && !byCompactCode.has(cc)) byCompactCode.set(cc, p);
+                        const b = String(p.barcode || '').trim().toUpperCase();
+                        if (b && !byBarcode.has(b)) byBarcode.set(b, p);
+                        const n = String(p.name || '').trim().toUpperCase();
+                        if (n && !byExactName.has(n)) byExactName.set(n, p);
+                    });
+
+                    const parseQtyToken = (cell) => {
+                        const cleaned = String(cell || '').trim().replace(/,/g, '').replace(/(件|個|條|組|顆|支|片|套|盒|瓶|罐|pcs|ea|set)$/i, '').trim();
+                        if (!/^\d+(\.\d+)?$/.test(cleaned)) return null;
+                        const num = Number(cleaned);
+                        return (Number.isFinite(num) && num > 0 && num <= 99999) ? num : null;
+                    };
+
+                    const headerKeywords = /^(序號|項次|編號|料號|品號|貨號|零件編號|品名|商品名稱|名稱|規格|數量|出貨數量|進貨數量|單位|單價|備註|sku|code|qty|quantity)$/i;
+                    const parsed = [];
+
+                    lines.forEach(line => {
+                        let cols = line.split('\t').map(c => c.trim());
+                        if (cols.length === 1) {
+                            if (line.includes(',')) {
+                                cols = line.split(',').map(c => c.trim());
+                            } else if (/\s{2,}/.test(line)) {
+                                cols = line.split(/\s{2,}/).map(c => c.trim());
+                            } else {
+                                const parts = line.split(/\s+/).filter(Boolean);
+                                if (parts.length >= 2 && parseQtyToken(parts[parts.length - 1]) !== null) {
+                                    cols = [parts.slice(0, -1).join(' '), parts[parts.length - 1]];
+                                }
+                            }
+                        }
+                        cols = cols.filter(c => c !== '');
+                        if (!cols.length) return;
+
+                        let matched = null;
+                        let matchType = 'unmatched';
+                        let matchedColIdx = -1;
+
+                        // 1. 精準比對：料號 > 條碼 > 去符號料號 > 精準品名
+                        for (let i = 0; i < cols.length; i++) {
+                            const up = cols[i].toUpperCase();
+                            if (byExactCode.has(up)) {
+                                matched = byExactCode.get(up);
+                                matchType = 'exact';
+                                matchedColIdx = i;
+                                break;
+                            }
+                            if (byBarcode.has(up)) {
+                                matched = byBarcode.get(up);
+                                matchType = 'exact';
+                                matchedColIdx = i;
+                                break;
+                            }
+                        }
+                        if (!matched) {
+                            for (let i = 0; i < cols.length; i++) {
+                                const cc = normCompact(cols[i]);
+                                if (cc.length >= 4 && byCompactCode.has(cc)) {
+                                    matched = byCompactCode.get(cc);
+                                    matchType = 'exact';
+                                    matchedColIdx = i;
+                                    break;
+                                }
+                                const up = cols[i].toUpperCase();
+                                if (up.length >= 2 && byExactName.has(up)) {
+                                    matched = byExactName.get(up);
+                                    matchType = 'exact';
+                                    matchedColIdx = i;
+                                    break;
+                                }
+                            }
+                        }
+                        // 2. 模糊比對：部分包含料號或品名
+                        if (!matched) {
+                            for (let i = 0; i < cols.length; i++) {
+                                const tok = cols[i].toUpperCase();
+                                const cc = normCompact(tok);
+                                if (cc.length < 4 || /^\d+$/.test(cc)) continue;
+                                const found = allItems.find(p => {
+                                    const pc = String(p.code || '').toUpperCase();
+                                    const pcc = normCompact(pc);
+                                    const pn = String(p.name || '').toUpperCase();
+                                    return (pcc && (pcc.includes(cc) || cc.includes(pcc))) || (pn && pn.includes(tok));
+                                });
+                                if (found) {
+                                    matched = found;
+                                    matchType = 'fuzzy';
+                                    matchedColIdx = i;
+                                    break;
+                                }
+                            }
+                        }
+
+                        // 3. 偵測數量欄（優先取料號欄右側第一個正數；若無則取任何非料號正數；若無則預設 1）
+                        let qty = null;
+                        if (matchedColIdx >= 0) {
+                            for (let i = matchedColIdx + 1; i < cols.length; i++) {
+                                const q = parseQtyToken(cols[i]);
+                                if (q !== null) { qty = q; break; }
+                            }
+                        }
+                        if (qty === null) {
+                            for (let i = cols.length - 1; i >= 0; i--) {
+                                if (i === matchedColIdx) continue;
+                                const q = parseQtyToken(cols[i]);
+                                if (q !== null) { qty = q; break; }
+                            }
+                        }
+
+                        // 自動跳過純表頭列（無配對到商品、無數字數量，且包含表頭關鍵字）
+                        if (!matched && qty === null && cols.some(c => headerKeywords.test(c))) {
+                            return;
+                        }
+
+                        parsed.push({
+                            rawLine: line,
+                            matchType,
+                            matchedItemId: matched ? String(matched.id) : '',
+                            qty: qty !== null ? qty : 1,
+                            selected: Boolean(matched)
+                        });
+                    });
+
+                    invExcelPasteRows.value = parsed;
+                };
+
+                const onInvExcelRowManualSelect = (row) => {
+                    if (row.matchedItemId) {
+                        row.matchType = 'manual';
+                        row.selected = true;
+                    } else {
+                        row.matchType = 'unmatched';
+                        row.selected = false;
+                    }
+                };
+
+                const invExcelPasteSummary = computed(() => {
+                    let selectedCount = 0;
+                    let totalQty = 0;
+                    let unmatchedCount = 0;
+                    invExcelPasteRows.value.forEach(r => {
+                        if (!r.matchedItemId) unmatchedCount++;
+                        if (r.selected && r.matchedItemId && Number(r.qty) > 0) {
+                            selectedCount++;
+                            totalQty += Number(r.qty) || 0;
+                        }
+                    });
+                    return { selectedCount, totalQty, unmatchedCount };
+                });
+
+                const confirmInvExcelPasteImport = () => {
+                    const targetForm = invExcelPasteMode.value === 'in' ? invInForm : invOutForm;
+                    let importedRows = 0;
+                    let importedQty = 0;
+
+                    invExcelPasteRows.value.forEach(row => {
+                        if (!row.selected || !row.matchedItemId) return;
+                        const p = getInvItemById(row.matchedItemId);
+                        const qty = Math.max(1, Number(row.qty) || 1);
+                        if (!p) return;
+                        const existing = targetForm.items.find(it => String(it.itemId) === String(p.id));
+                        if (existing) {
+                            existing.qty = (Number(existing.qty) || 0) + qty;
+                        } else {
+                            targetForm.items.push({
+                                itemId: String(p.id),
+                                code: p.code || '',
+                                name: p.name || '',
+                                measure: p.measure || '件',
+                                warehouse: p.warehouse || '南區倉',
+                                qty
+                            });
+                        }
+                        importedRows++;
+                        importedQty += qty;
+                    });
+
+                    showInvExcelPasteModal.value = false;
+                    invNotice.value = `📋 已從 Excel 貼上並確認帶入 ${importedRows} 項品項（共 ${importedQty} 件）至${invExcelPasteMode.value === 'in' ? '進貨單' : '出貨單'}！請最後核對對象、日期與明細後按確認送出。`;
+                };
+
+                const copyInvOrderToExcel = async (ord) => {
+                    const rows = (ord.items || []).map(it => `${it.code || ''}\t${it.name || ''}\t${it.qty || 0}\t${it.measure || '件'}`);
+                    const text = `料號\t品名\t數量\t單位\n${rows.join('\n')}`;
+                    try {
+                        await navigator.clipboard.writeText(text);
+                        invNotice.value = `📋 已複製單號 ${ord.orderId}（共 ${rows.length} 項）為 Excel 表格格式，可直接 Ctrl+V 貼入 Excel！`;
+                    } catch (e) {
+                        invNotice.value = `單號 ${ord.orderId} 複製需要瀏覽器剪貼簿權限，請手動選取內容。`;
                     }
                 };
 
@@ -9269,10 +9995,14 @@ window.onerror = function(msg, url, line, col, error) {
                     applyTicketToQuoteMaker, openQuoteMakerPage, triggerQuoteMakerTemplateUpload,
                     resetQuoteMakerToBuiltinTemplate, handleQuoteMakerTemplateUpload,
                     exportQuoteMakerExcel, exportQuoteMakerPDF, saveQuoteMakerPdfToTicket,
-                    invItems, invLogs, invOrders, invCloudSynced, isInvLoading, invNotice, invError,
-                    invWarehouseOptions, invWarehouseFilter, invSubTab, invViewMode, invSearchQuery, invCategoryFilter, invLowStockOnly,
-                    invStats, invCategorySummaries, invFilteredItems,
-                    invInForm, invInOptions, invInSelectedItem, submitInvStockIn,
+                    invItems, invLogs, invOrders, invInOrders, invCloudSynced, isInvLoading, invNotice, invError,
+                    invWarehouseOptions, invWarehouseFilter, invWarehouseScopedItems, invSubTab, invViewMode, invSearchQuery, invCategoryFilter, invLowStockOnly,
+                    invStats, invCategorySummaries, invFilteredItems, getInvItemById,
+                    invInForm, invInOptions, invInOrderSearch, invFilteredInOrders,
+                    addInvInLineItem, removeInvInLineItem, resetInvInForm, cancelEditInvInOrder, startEditInvInOrder,
+                    getInvInPreviewBaseQty, submitInvStockInOrder, confirmDeleteInvInOrder,
+                    showInvExcelPasteModal, invExcelPasteMode, invExcelPasteRaw, invExcelPasteRows, invExcelPasteSummary,
+                    openInvExcelPasteModal, parseInvExcelPaste, onInvExcelRowManualSelect, confirmInvExcelPasteImport, copyInvOrderToExcel,
                     invOutForm, invOutOptions, invLinkableTickets, invOrderSearch, invLogSearch, invFilteredOrders, invFilteredLogs,
                     onInvOutTicketSelect, addInvOutLineItem, removeInvOutLineItem, resetInvOutForm,
                     cancelEditInvOutOrder, startEditInvOutOrder, getInvOutPreviewBaseQty,

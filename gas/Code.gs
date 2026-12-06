@@ -11,6 +11,7 @@ const SYSTEM_SHEET_NAME = "系統設定與團隊";
 const INVENTORY_SHEET_NAME = "庫存零件主檔";
 const INVENTORY_LOG_SHEET_NAME = "庫存異動紀錄";
 const INVENTORY_ORDERS_SHEET_NAME = "庫存出貨單";
+const INVENTORY_IN_ORDERS_SHEET_NAME = "庫存進貨單";
 
 // LINE Bot 自動報修設定
 const LINE_PASSCODE = "888"; // 通關密語 (包含此暗號且包含 報修/叫修/派工 才會自動進件)
@@ -128,7 +129,18 @@ function getInventorySheets(existingSs) {
     orderSheet.setFrozenRows(1);
   }
 
-  return { ss, invSheet, logSheet, orderSheet };
+  let inOrderSheet = ss.getSheetByName(INVENTORY_IN_ORDERS_SHEET_NAME);
+  if (!inOrderSheet) {
+    inOrderSheet = ss.insertSheet(INVENTORY_IN_ORDERS_SHEET_NAME);
+    const inOrderHeaders = [
+      "進貨單號", "進貨日期", "進貨名稱/廠商", "經手人", "備註", "品項明細 JSON", "最後更新時間"
+    ];
+    inOrderSheet.appendRow(inOrderHeaders);
+    inOrderSheet.getRange(1, 1, 1, inOrderHeaders.length).setFontWeight("bold").setBackground("#065f46").setFontColor("#ffffff");
+    inOrderSheet.setFrozenRows(1);
+  }
+
+  return { ss, invSheet, logSheet, orderSheet, inOrderSheet };
 }
 
 /**
@@ -143,7 +155,7 @@ function doGet(e) {
 
   if (action === "getInventory") {
     try {
-      const { invSheet, logSheet, orderSheet } = getInventorySheets();
+      const { invSheet, logSheet, orderSheet, inOrderSheet } = getInventorySheets();
       const invRows = invSheet.getDataRange().getValues();
       const inventory = [];
       for (let i = 1; i < invRows.length; i++) {
@@ -207,7 +219,25 @@ function doGet(e) {
         });
       }
 
-      return respondJSON({ status: "success", inventory: inventory, inventoryLogs: inventoryLogs, inventoryOrders: inventoryOrders });
+      const inOrderRows = inOrderSheet.getDataRange().getValues();
+      const inventoryInOrders = [];
+      for (let i = inOrderRows.length - 1; i >= 1; i--) {
+        const r = inOrderRows[i];
+        if (!r[0]) continue;
+        let items = [];
+        try { items = JSON.parse(r[5] || "[]"); } catch (ex) { items = []; }
+        inventoryInOrders.push({
+          orderId: String(r[0] || ""),
+          inDate: r[1] ? formatDateOnly(r[1]) : "",
+          supplier: String(r[2] || ""),
+          operator: String(r[3] || ""),
+          note: String(r[4] || ""),
+          items: Array.isArray(items) ? items : [],
+          updatedAt: r[6] ? formatDate(r[6]) : ""
+        });
+      }
+
+      return respondJSON({ status: "success", inventory: inventory, inventoryLogs: inventoryLogs, inventoryOrders: inventoryOrders, inventoryInOrders: inventoryInOrders });
     } catch (err) {
       return respondJSON({ status: "error", message: err.toString() });
     }
@@ -686,6 +716,129 @@ function doPost(e) {
         logSheet.getRange(logSheet.getLastRow() + 1, 1, logRows.length, 11).setValues(logRows);
       }
       return respondJSON({ status: "success", orderId: body.orderId, message: "出貨單已刪除並退回庫存" });
+    }
+
+    // 0.97 庫存管理：多品項進貨單新增或修改（同步更新受影響零件庫存 + 寫入進貨單 + 寫入異動紀錄）
+    if (body.action === "saveInventoryInOrder" && body.order && body.order.orderId) {
+      const { invSheet, logSheet, inOrderSheet } = getInventorySheets(ss);
+      const nowStr = formatDate(new Date());
+
+      if (Array.isArray(body.updatedItems) && body.updatedItems.length > 0) {
+        const lastRow = invSheet.getLastRow();
+        const idToRow = {};
+        if (lastRow > 1) {
+          const ids = invSheet.getRange(2, 1, lastRow - 1, 1).getValues();
+          for (let i = 0; i < ids.length; i++) {
+            const k = String(ids[i][0] || "").trim();
+            if (k) idToRow[k] = i + 2;
+          }
+        }
+        body.updatedItems.forEach(p => {
+          const tid = String(p.id || "").trim();
+          const rIdx = idToRow[tid];
+          if (rIdx) {
+            invSheet.getRange(rIdx, 7).setValue(Number(p.quantity) || 0);
+            invSheet.getRange(rIdx, 14).setValue(nowStr);
+          }
+        });
+      }
+
+      const o = body.order;
+      const targetOrderId = String(o.orderId).trim();
+      const oLastRow = inOrderSheet.getLastRow();
+      let matchedOrderRow = -1;
+      if (oLastRow > 1) {
+        const oIds = inOrderSheet.getRange(2, 1, oLastRow - 1, 1).getValues();
+        for (let i = 0; i < oIds.length; i++) {
+          if (String(oIds[i][0] || "").trim() === targetOrderId) {
+            matchedOrderRow = i + 2;
+            break;
+          }
+        }
+      }
+      const orderRow = [
+        targetOrderId,
+        String(o.inDate || ""),
+        String(o.supplier || ""),
+        String(o.operator || ""),
+        String(o.note || ""),
+        JSON.stringify(o.items || []),
+        nowStr
+      ];
+      if (matchedOrderRow > 0) {
+        inOrderSheet.getRange(matchedOrderRow, 1, 1, 7).setValues([orderRow]);
+      } else {
+        inOrderSheet.appendRow(orderRow);
+      }
+
+      if (Array.isArray(body.logsToAppend) && body.logsToAppend.length > 0) {
+        const logRows = body.logsToAppend.map(l => [
+          l.time || nowStr,
+          String(l.type || "進貨"),
+          String(l.warehouse || "南區倉"),
+          String(l.code || ""),
+          String(l.name || ""),
+          Number(l.delta) || 0,
+          Number(l.afterQty) || 0,
+          String(l.ticketId || ""),
+          String(l.operator || ""),
+          String(l.note || ""),
+          String(l.customer || l.supplier || "")
+        ]);
+        logSheet.getRange(logSheet.getLastRow() + 1, 1, logRows.length, 11).setValues(logRows);
+      }
+      return respondJSON({ status: "success", orderId: targetOrderId, message: "進貨單儲存並同步庫存成功" });
+    }
+
+    // 0.98 庫存管理：刪除進貨單並扣回庫存 (deleteInventoryInOrder)
+    if (body.action === "deleteInventoryInOrder" && body.orderId) {
+      const { invSheet, logSheet, inOrderSheet } = getInventorySheets(ss);
+      const nowStr = formatDate(new Date());
+      if (Array.isArray(body.updatedItems) && body.updatedItems.length > 0) {
+        const lastRow = invSheet.getLastRow();
+        const idToRow = {};
+        if (lastRow > 1) {
+          const ids = invSheet.getRange(2, 1, lastRow - 1, 1).getValues();
+          for (let i = 0; i < ids.length; i++) {
+            const k = String(ids[i][0] || "").trim();
+            if (k) idToRow[k] = i + 2;
+          }
+        }
+        body.updatedItems.forEach(p => {
+          const rIdx = idToRow[String(p.id || "").trim()];
+          if (rIdx) {
+            invSheet.getRange(rIdx, 7).setValue(Number(p.quantity) || 0);
+            invSheet.getRange(rIdx, 14).setValue(nowStr);
+          }
+        });
+      }
+      const oLastRow = inOrderSheet.getLastRow();
+      if (oLastRow > 1) {
+        const oIds = inOrderSheet.getRange(2, 1, oLastRow - 1, 1).getValues();
+        for (let i = oIds.length - 1; i >= 0; i--) {
+          if (String(oIds[i][0] || "").trim() === String(body.orderId).trim()) {
+            inOrderSheet.deleteRow(i + 2);
+            break;
+          }
+        }
+      }
+      if (Array.isArray(body.logsToAppend) && body.logsToAppend.length > 0) {
+        const logRows = body.logsToAppend.map(l => [
+          l.time || nowStr,
+          String(l.type || "進貨扣回"),
+          String(l.warehouse || "南區倉"),
+          String(l.code || ""),
+          String(l.name || ""),
+          Number(l.delta) || 0,
+          Number(l.afterQty) || 0,
+          String(l.ticketId || ""),
+          String(l.operator || ""),
+          String(l.note || ""),
+          String(l.customer || l.supplier || "")
+        ]);
+        logSheet.getRange(logSheet.getLastRow() + 1, 1, logRows.length, 11).setValues(logRows);
+      }
+      return respondJSON({ status: "success", orderId: body.orderId, message: "進貨單已刪除並扣回庫存" });
     }
 
     // 1. 更新工程師團隊與帳號設定
