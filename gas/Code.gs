@@ -299,6 +299,39 @@ function doGet(e) {
     }
   }
 
+  if (action === "getLineDebugStatus") {
+    try {
+      const { ss, sysSheet } = getDbSheets();
+      const auth = verifyAuthToken(token, sysSheet);
+      if (!auth.ok || auth.role !== "admin") {
+        return respondJSON({ status: "unauthorized", message: "僅限管理者查詢 LINE 推播狀態" });
+      }
+      const lockedId = getLockedEngineerGroupId(sysSheet);
+      const lockedName = lockedId ? (getLineGroupName(lockedId) || "(無法取得名稱)") : "";
+      const rawLocked = String(getSystemSetting(sysSheet, "LOCKED_ENGINEER_GROUP_ID") || "");
+      const rawLegacy = String(getSystemSetting(sysSheet, "LINE_GROUP_ID") || "");
+      const recentPushLogs = [];
+      const pSheet = ss.getSheetByName("推送日誌");
+      if (pSheet && pSheet.getLastRow() > 1) {
+        const pRows = pSheet.getDataRange().getValues();
+        const start = Math.max(1, pRows.length - 15);
+        for (let i = pRows.length - 1; i >= start; i--) {
+          recentPushLogs.push({ time: String(pRows[i][0] || ""), msg: String(pRows[i][1] || "") });
+        }
+      }
+      return respondJSON({
+        status: "success",
+        lockedEngineerGroupId: lockedId,
+        lockedEngineerGroupName: lockedName,
+        rawLockedSetting: rawLocked,
+        rawLegacySetting: rawLegacy,
+        recentPushLogs: recentPushLogs
+      });
+    } catch (err) {
+      return respondJSON({ status: "error", message: err.toString() });
+    }
+  }
+
   if (action === "getPriceList") {
     try {
       const { ss, sysSheet } = getDbSheets();
@@ -464,7 +497,8 @@ function doGet(e) {
       }
     }
 
-    // 讀取單據
+    // 讀取單據（支援 onlyActive=1 極速模式，手機只抓未封存進行中案件，體積縮減 90%+）
+    const onlyActive = Boolean(e && e.parameter && (e.parameter.onlyActive === "1" || e.parameter.onlyActive === "true"));
     const tData = ticketSheet.getDataRange().getValues();
     const tickets = [];
 
@@ -472,6 +506,8 @@ function doGet(e) {
       for (let i = 1; i < tData.length; i++) {
         const row = tData[i];
         if (!row[0]) continue; // 跳過空單號
+        const isArch = Boolean(row[9] === true || row[9] === "TRUE" || row[9] === "true");
+        if (onlyActive && isArch) continue;
 
         let attachments = [];
         if (row[11]) {
@@ -1438,6 +1474,8 @@ function handleLineEvents(events, ticketSheet, sysSheet, ss) {
           } catch (pushErr) {
             if (ss) appendPushLog(ss, `❌ 推播至工程群組失敗 (${randomId}): ${pushErr.toString()}`);
           }
+        } else if (!engineerGroupId) {
+          if (ss) appendPushLog(ss, `⚠️ 尚未綁定工程群組 ID，略過推播 (${randomId}｜來源：${sourceGroupName})。請在工程群組傳送「${BIND_ENGINEER_GROUP_CMD}」完成綁定！`);
         }
       }
     }

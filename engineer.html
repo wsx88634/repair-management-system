@@ -203,6 +203,11 @@ window.onerror = function(msg, url, line, col, error) {
                         </button>
                     </div>
                 </div>
+                <!-- 手機雲端同步逾時／失敗醒目警示條（避免使用者誤以為舊快取是最新資料） -->
+                <div v-if="!isApiConnected && !isLoading" @click="manualRefresh" class="bg-amber-50 border-t border-amber-200 px-4 py-2 text-xs font-extrabold text-amber-800 flex items-center justify-between gap-2 cursor-pointer hover:bg-amber-100/80 transition-colors">
+                    <span>⚠️ 目前顯示為手機舊快取（網路較慢或尚未同步最新案件），點此立即重新同步雲端</span>
+                    <span class="shrink-0 bg-amber-600 text-white px-2.5 py-1 rounded-lg text-[11px]">立即重抓</span>
+                </div>
             </header>
 
             <!-- 5 大分頁導覽列 (桌面與平板頂部顯示，手機底部固定顯示) -->
@@ -1251,7 +1256,7 @@ window.onerror = function(msg, url, line, col, error) {
                             id: sid,
                             reportTime: formatLocalDate(inc.reportTime || ''),
                             completedDate: ['完修', '取消叫修'].includes(safeStatus) ? formatLocalDate(inc.completedDate || '') : '',
-                            engineer: inc.engineer || '未指派',
+                            engineer: String(inc.engineer || '未指派').trim(),
                             status: safeStatus,
                             quoteState: inc.quoteState || '',
                             issue: inc.issue || (inc.details ? String(inc.details).split('\n')[0].trim() : ''),
@@ -1281,6 +1286,20 @@ window.onerror = function(msg, url, line, col, error) {
                     } catch (e) {}
                 };
 
+                const applyCloudTickets = (incoming, onlyActiveMode = false) => {
+                    const normalized = normalizeTicketsFromCloud(incoming);
+                    if (onlyActiveMode && tickets.value.length > 0) {
+                        // 兩段式同步第 1 階段：保留本機已封存歷史，並以雲端最新未封存案件全面更新
+                        const archivedOld = tickets.value.filter(t => t && t.isArchived);
+                        const activeIds = new Set(normalized.map(t => String(t.id).trim()));
+                        const merged = [...normalized, ...archivedOld.filter(t => !activeIds.has(String(t.id).trim()))];
+                        tickets.value = merged;
+                    } else {
+                        tickets.value = normalized;
+                    }
+                    try { localStorage.setItem("local_repair_tickets_v2", JSON.stringify(tickets.value)); } catch (e) {}
+                };
+
                 const fetchData = async (isBackground = false) => {
                     if (isSaving.value || isSyncing) return;
                     if (!engAuthToken.value) {
@@ -1289,32 +1308,44 @@ window.onerror = function(msg, url, line, col, error) {
                     }
                     if (!isBackground) isLoading.value = true;
                     try {
-                        const res = await fetchWithRetry(`${API_URL}?action=getData&token=${encodeURIComponent(engAuthToken.value)}&t=${Date.now()}`, {
+                        // 階段 1：優先極速抓取未封存進行中案件（約 80KB，手機 1~2 秒內必定看到最新派單！）
+                        const fastRes = await fetchWithRetry(`${API_URL}?action=getData&onlyActive=1&token=${encodeURIComponent(engAuthToken.value)}&t=${Date.now()}`, {
                             method: 'GET',
                             redirect: 'follow',
                             mode: 'cors',
                             credentials: 'omit'
-                        }, 2, 600, 12000);
-                        const data = await res.json();
-                        if (data && data.status === 'unauthorized') {
+                        }, 1, 500, 20000);
+                        const fastData = await fastRes.json();
+                        if (fastData && fastData.status === 'unauthorized') {
                             performLogout('您的登入憑證已失效或帳號已更新，請重新登入。');
                             return;
                         }
-                        if (data && data.status === 'success') {
-                            if (Array.isArray(data.engineers) && data.engineers.length > 0) {
-                                engineers.value = data.engineers;
-                                localStorage.setItem("local_repair_engineers_v2", JSON.stringify(engineers.value));
+                        if (fastData && fastData.status === 'success') {
+                            if (Array.isArray(fastData.engineers) && fastData.engineers.length > 0) {
+                                engineers.value = fastData.engineers;
+                                try { localStorage.setItem("local_repair_engineers_v2", JSON.stringify(engineers.value)); } catch (e) {}
                             }
-                            if (data.engineerAccounts && typeof data.engineerAccounts === 'object' && Object.keys(data.engineerAccounts).length > 0) {
-                                engineerAccounts.value = data.engineerAccounts;
-                                localStorage.setItem("local_repair_engineer_accounts_v1", JSON.stringify(engineerAccounts.value));
-                                validateActiveSession();
-                            }
-                            if (Array.isArray(data.tickets)) {
-                                tickets.value = normalizeTicketsFromCloud(data.tickets);
-                                localStorage.setItem("local_repair_tickets_v2", JSON.stringify(tickets.value));
+                            if (Array.isArray(fastData.tickets)) {
+                                applyCloudTickets(fastData.tickets, true);
                             }
                             isApiConnected.value = true;
+                        }
+
+                        // 階段 2：背景補抓完整歷史單據（25 秒寬鬆逾時，供歷史查詢與績效統計使用）
+                        if (!isBackground || activeTab.value === 'history' || activeTab.value === 'stats') {
+                            fetchWithRetry(`${API_URL}?action=getData&token=${encodeURIComponent(engAuthToken.value)}&t=${Date.now()}`, {
+                                method: 'GET',
+                                redirect: 'follow',
+                                mode: 'cors',
+                                credentials: 'omit'
+                            }, 1, 800, 25000)
+                                .then(r => r.json())
+                                .then(fullData => {
+                                    if (fullData && fullData.status === 'success' && Array.isArray(fullData.tickets)) {
+                                        applyCloudTickets(fullData.tickets, false);
+                                    }
+                                })
+                                .catch(() => {});
                         }
                     } catch (err) {
                         isApiConnected.value = false;
@@ -1408,11 +1439,13 @@ window.onerror = function(msg, url, line, col, error) {
                     }
                 };
 
+                const isSameEngineer = (tEng, curEng) => String(tEng || '').trim() === String(curEng || '').trim();
+
                 // 個人化過濾資料
                 const myTodoTickets = computed(() => {
                     if (!currentEngineer.value) return [];
                     return tickets.value
-                        .filter(t => t.engineer === currentEngineer.value && !t.isArchived && ['未執行', '未完成 / 另約時間'].includes(normalizeStatus(t.status)))
+                        .filter(t => isSameEngineer(t.engineer, currentEngineer.value) && !t.isArchived && ['未執行', '未完成 / 另約時間'].includes(normalizeStatus(t.status)))
                         .sort((a, b) => {
                             const oa = isOverdue(a) ? 0 : 1;
                             const ob = isOverdue(b) ? 0 : 1;
@@ -1441,7 +1474,7 @@ window.onerror = function(msg, url, line, col, error) {
                 const myQuotingTickets = computed(() => {
                     if (!currentEngineer.value) return [];
                     return tickets.value
-                        .filter(t => t.engineer === currentEngineer.value && !t.isArchived && normalizeStatus(t.status) === '報價')
+                        .filter(t => isSameEngineer(t.engineer, currentEngineer.value) && !t.isArchived && normalizeStatus(t.status) === '報價')
                         .sort((a, b) => new Date(a.reportTime || '1970-01-01') - new Date(b.reportTime || '1970-01-01'));
                 });
 
