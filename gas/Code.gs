@@ -12,6 +12,7 @@ const INVENTORY_SHEET_NAME = "庫存零件主檔";
 const INVENTORY_LOG_SHEET_NAME = "庫存異動紀錄";
 const INVENTORY_ORDERS_SHEET_NAME = "庫存出貨單";
 const INVENTORY_IN_ORDERS_SHEET_NAME = "庫存進貨單";
+const PRICE_LIST_SHEET_NAME = "零件價格冊";
 
 // 全站後端權限驗證設定（僅存於 Google Apps Script 後端，不暴露於前端網頁）
 const ADMIN_LOGIN_PASSWORD = "54839497";
@@ -148,6 +149,55 @@ function getInventorySheets(existingSs) {
 }
 
 /**
+ * 取得或建立「零件價格冊」工作表（依照品牌分類與料號編碼自動排序）
+ */
+function getPriceListSheet(existingSs) {
+  const ss = existingSs || getDbSheets().ss;
+  let priceSheet = ss.getSheetByName(PRICE_LIST_SHEET_NAME);
+  if (!priceSheet) {
+    priceSheet = ss.insertSheet(PRICE_LIST_SHEET_NAME);
+    const headers = [
+      "ID", "品牌分類", "產品料號", "品名", "未稅標價", "取代料號", "備註", "最後更新時間"
+    ];
+    priceSheet.appendRow(headers);
+    priceSheet.getRange(1, 1, 1, headers.length).setFontWeight("bold").setBackground("#0f1b44").setFontColor("#ffffff");
+    priceSheet.setFrozenRows(1);
+  }
+  return { ss, priceSheet };
+}
+
+function compareSkuNatural(a, b) {
+  const ba = String(a.brand || "").trim();
+  const bb = String(b.brand || "").trim();
+  if (ba !== bb) return ba.localeCompare(bb, "zh-TW");
+  const ca = String(a.code || "").trim().toUpperCase();
+  const cb = String(b.code || "").trim().toUpperCase();
+  return ca.localeCompare(cb, "en", { numeric: true, sensitivity: "base" });
+}
+
+function writeSortedPriceListToSheet(priceSheet, list, nowStr) {
+  const sorted = (list || []).slice().sort(compareSkuNatural);
+  const lastRow = priceSheet.getLastRow();
+  if (lastRow > 1) {
+    priceSheet.getRange(2, 1, lastRow - 1, 8).clearContent();
+  }
+  if (sorted.length > 0) {
+    const rows = sorted.map(it => [
+      String(it.id || ("PL-" + String(it.code || "").trim())),
+      String(it.brand || "Rational 蒸烤箱"),
+      String(it.code || "").trim(),
+      String(it.name || "").trim(),
+      Number(it.price) || 0,
+      String(it.replaceCode || "").trim(),
+      String(it.note || "").trim(),
+      String(it.updatedAt || nowStr)
+    ]);
+    priceSheet.getRange(2, 1, rows.length, 8).setValues(rows);
+  }
+  return sorted;
+}
+
+/**
  * 安全雜湊與權限憑證工具 (SHA-256)
  */
 function sha256Hex(str) {
@@ -244,6 +294,37 @@ function doGet(e) {
         return !acc || acc.active !== false;
       });
       return respondJSON({ status: "success", engineers: activeEngineers });
+    } catch (err) {
+      return respondJSON({ status: "error", message: err.toString() });
+    }
+  }
+
+  if (action === "getPriceList") {
+    try {
+      const { ss, sysSheet } = getDbSheets();
+      const auth = verifyAuthToken(token, sysSheet);
+      if (!auth.ok) {
+        return respondJSON({ status: "unauthorized", message: "未授權存取，請先登入系統" });
+      }
+      const { priceSheet } = getPriceListSheet(ss);
+      const rows = priceSheet.getDataRange().getValues();
+      const priceList = [];
+      for (let i = 1; i < rows.length; i++) {
+        const r = rows[i];
+        if (!r[0] && !r[2]) continue;
+        priceList.push({
+          id: String(r[0] || ("PL-" + i)),
+          brand: String(r[1] || "Rational 蒸烤箱"),
+          code: String(r[2] || ""),
+          name: String(r[3] || ""),
+          price: Number(r[4]) || 0,
+          replaceCode: String(r[5] || ""),
+          note: String(r[6] || ""),
+          updatedAt: r[7] ? formatDate(r[7]) : ""
+        });
+      }
+      priceList.sort(compareSkuNatural);
+      return respondJSON({ status: "success", priceList: priceList });
     } catch (err) {
       return respondJSON({ status: "error", message: err.toString() });
     }
@@ -1030,6 +1111,73 @@ function doPost(e) {
         logSheet.getRange(logSheet.getLastRow() + 1, 1, logRows.length, 11).setValues(logRows);
       }
       return respondJSON({ status: "success", orderId: body.orderId, message: "進貨單已刪除並扣回庫存" });
+    }
+
+    // 0.99 零件價格冊：全量匯入並依料號排序 (savePriceListAll)
+    if (body.action === "savePriceListAll" && Array.isArray(body.priceList)) {
+      const { priceSheet } = getPriceListSheet(ss);
+      const nowStr = formatDate(new Date());
+      const sorted = writeSortedPriceListToSheet(priceSheet, body.priceList, nowStr);
+      return respondJSON({ status: "success", count: sorted.length, message: "零件價格冊全量同步並完成料號排序" });
+    }
+
+    // 0.991 零件價格冊：單筆新增或修改，並自動依料號編碼排序放回正確位置 (upsertPriceListItem)
+    if (body.action === "upsertPriceListItem" && body.item && body.item.code) {
+      const { priceSheet } = getPriceListSheet(ss);
+      const nowStr = formatDate(new Date());
+      const rows = priceSheet.getDataRange().getValues();
+      const list = [];
+      for (let i = 1; i < rows.length; i++) {
+        const r = rows[i];
+        if (!r[0] && !r[2]) continue;
+        list.push({
+          id: String(r[0] || ("PL-" + i)),
+          brand: String(r[1] || "Rational 蒸烤箱"),
+          code: String(r[2] || ""),
+          name: String(r[3] || ""),
+          price: Number(r[4]) || 0,
+          replaceCode: String(r[5] || ""),
+          note: String(r[6] || ""),
+          updatedAt: r[7] ? formatDate(r[7]) : ""
+        });
+      }
+      const item = body.item;
+      const targetId = String(item.id || ("PL-" + Date.now())).trim();
+      const cleanItem = {
+        id: targetId,
+        brand: String(item.brand || "Rational 蒸烤箱").trim(),
+        code: String(item.code || "").trim(),
+        name: String(item.name || "").trim(),
+        price: Number(item.price) || 0,
+        replaceCode: String(item.replaceCode || "").trim(),
+        note: String(item.note || "").trim(),
+        updatedAt: nowStr
+      };
+      const idx = list.findIndex(x => String(x.id).trim() === targetId);
+      if (idx >= 0) {
+        list[idx] = cleanItem;
+      } else {
+        list.push(cleanItem);
+      }
+      const sorted = writeSortedPriceListToSheet(priceSheet, list, nowStr);
+      return respondJSON({ status: "success", id: targetId, count: sorted.length, message: "零件售價已儲存並自動依料號排序" });
+    }
+
+    // 0.992 零件價格冊：刪除單筆 (deletePriceListItem)
+    if (body.action === "deletePriceListItem" && body.id) {
+      const { priceSheet } = getPriceListSheet(ss);
+      const targetId = String(body.id).trim();
+      const lastRow = priceSheet.getLastRow();
+      if (lastRow > 1) {
+        const ids = priceSheet.getRange(2, 1, lastRow - 1, 1).getValues();
+        for (let i = ids.length - 1; i >= 0; i--) {
+          if (String(ids[i][0] || "").trim() === targetId) {
+            priceSheet.deleteRow(i + 2);
+            break;
+          }
+        }
+      }
+      return respondJSON({ status: "success", id: targetId, message: "零件售價已刪除" });
     }
 
     // 1. 更新工程師團隊與帳號設定

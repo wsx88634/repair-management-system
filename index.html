@@ -260,6 +260,17 @@ window.onerror = function(msg, url, line, col, error) {
                         </span>
                     </button>
 
+                    <button @click="openPriceListPage(); isSidebarOpen = false" class="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-bold transition-all active:scale-[0.99] group" :class="activeView === 'priceList' ? 'bg-[#0082C3] text-white shadow-md shadow-sky-600/25 ring-2 ring-sky-200' : 'bg-sky-50/75 hover:bg-sky-100/90 text-[#0F1B44] border border-sky-200/80'">
+                        <span class="flex items-center gap-2 whitespace-nowrap">
+                            <l-icon name="tag" class="w-4 h-4 shrink-0" :class="activeView === 'priceList' ? 'text-white' : 'text-[#0082C3]'"></l-icon>
+                            <span>零件價格查詢</span>
+                        </span>
+                        <span v-if="activeView === 'priceList'" class="text-[10px] font-extrabold bg-white/20 px-2 py-0.5 rounded-full shrink-0">目前頁面</span>
+                        <span v-else class="text-[11px] font-extrabold px-2 py-0.5 rounded-full bg-sky-200/70 text-[#0F1B44] shrink-0">
+                            {{ priceListItems.length }} 項
+                        </span>
+                    </button>
+
                     <button @click="openHistoryPage(); isSidebarOpen = false" class="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-bold transition-all active:scale-[0.99] group" :class="activeView === 'history' ? 'bg-[#0082C3] text-white shadow-md shadow-sky-600/25 ring-2 ring-sky-200' : 'bg-sky-50/75 hover:bg-sky-100/90 text-[#0F1B44] border border-sky-200/80'">
                         <span class="flex items-center gap-2 whitespace-nowrap">
                             <l-icon name="search" class="w-4 h-4 shrink-0" :class="activeView === 'history' ? 'text-white' : 'text-[#0082C3]'"></l-icon>
@@ -3404,6 +3415,267 @@ window.onerror = function(msg, url, line, col, error) {
                 </div>
             </template>
 
+            <!-- ========================================================================= -->
+            <!-- 零件價格查詢中心 (未稅標準售價 / 取代料號 / 即時庫存對照 / 料號自動排序) -->
+            <!-- ========================================================================= -->
+            <template v-else-if="activeView === 'priceList'">
+                <div class="space-y-5">
+                    <!-- 頂部標題與操作工具列 -->
+                    <div class="bg-white rounded-3xl shadow-sm border border-slate-200/80 p-5 md:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                        <div class="flex items-center gap-3.5">
+                            <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#0F1B44] to-[#0082C3] text-white flex items-center justify-center shadow-md shrink-0">
+                                <l-icon name="tag" class="w-6 h-6"></l-icon>
+                            </div>
+                            <div>
+                                <h2 class="text-xl font-black text-[#0F1B44] flex items-center gap-2 flex-wrap">
+                                    <span>零件價格查詢中心</span>
+                                    <span class="text-xs font-extrabold bg-sky-50 text-[#0082C3] border border-sky-200 px-2.5 py-0.5 rounded-full">未稅標準標價</span>
+                                </h2>
+                                <p class="text-xs text-slate-500 font-semibold mt-0.5">
+                                    新增或修改料號後將自動依料號編碼順序插入正確位置 · 支援取代料號點擊跳轉、即時對照南區倉庫存與一鍵帶入報價單
+                                </p>
+                            </div>
+                        </div>
+
+                        <div class="flex flex-wrap items-center gap-2">
+                            <input id="price-list-file-input" type="file" accept=".json,.xlsx,.xls,.csv" class="hidden" @change="handlePriceListFileImport" />
+                            <button type="button" @click="openPriceModal(null)" class="bg-[#0F1B44] hover:bg-[#132356] text-white px-4 py-2.5 rounded-xl text-xs font-extrabold shadow-sm flex items-center gap-1.5 transition-all active:scale-95">
+                                <l-icon name="plus-circle" class="w-4 h-4"></l-icon> 新增料號 / 售價
+                            </button>
+                            <button type="button" @click="triggerPriceListFileImport" :disabled="isPriceLoading" class="bg-sky-50 hover:bg-sky-100 text-[#0082C3] border border-sky-200 px-3.5 py-2.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition-all">
+                                <l-icon name="upload" class="w-4 h-4"></l-icon> 匯入價格檔 (.json/.xlsx)
+                            </button>
+                            <button type="button" @click="fetchPriceListFromCloud(false)" :disabled="isPriceLoading" class="bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5">
+                                <l-icon name="refresh-cw" class="w-3.5 h-3.5" :class="isPriceLoading ? 'animate-spin' : ''"></l-icon> 雲端同步
+                            </button>
+                            <button type="button" @click="exportPriceListExcel" :disabled="priceListItems.length === 0" class="bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5">
+                                <l-icon name="file-spreadsheet" class="w-3.5 h-3.5"></l-icon> 匯出 Excel
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- 提示與錯誤訊息 -->
+                    <div v-if="priceNotice" class="bg-emerald-50 border border-emerald-200 text-emerald-800 px-4 py-3 rounded-2xl text-xs font-bold flex items-center justify-between gap-2">
+                        <span>{{ priceNotice }}</span>
+                        <button type="button" @click="priceNotice = ''" class="text-emerald-600 hover:text-emerald-900">✕</button>
+                    </div>
+                    <div v-if="priceError" class="bg-rose-50 border border-rose-200 text-rose-700 px-4 py-3 rounded-2xl text-xs font-bold flex items-center justify-between gap-2">
+                        <span>{{ priceError }}</span>
+                        <button type="button" @click="priceError = ''" class="text-rose-500 hover:text-rose-800">✕</button>
+                    </div>
+
+                    <!-- 品牌分類標籤與搜尋篩選區 -->
+                    <div class="bg-white rounded-3xl shadow-sm border border-slate-200/80 p-4 md:p-5 space-y-4">
+                        <!-- 品牌切換標籤（預留日後擴充 FRANKE / DALLA CORTE / TONE 等多品牌） -->
+                        <div class="flex flex-wrap items-center gap-2">
+                            <button type="button" @click="priceBrandFilter = ''" class="px-3.5 py-1.5 rounded-xl text-xs font-extrabold transition-all" :class="priceBrandFilter === '' ? 'bg-[#0F1B44] text-white shadow-xs' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'">
+                                全部品牌 ({{ priceListItems.length }})
+                            </button>
+                            <button v-for="b in priceBrandSummaries" :key="'pb_' + b.name" type="button" @click="priceBrandFilter = b.name" class="px-3.5 py-1.5 rounded-xl text-xs font-extrabold transition-all" :class="priceBrandFilter === b.name ? 'bg-[#0082C3] text-white shadow-xs' : 'bg-sky-50 hover:bg-sky-100 text-[#0F1B44] border border-sky-200'">
+                                {{ b.name }} ({{ b.count }})
+                            </button>
+                        </div>
+
+                        <!-- 搜尋、篩選開關與排序列 -->
+                        <div class="flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
+                            <div class="relative flex-1 max-w-2xl">
+                                <input
+                                    type="text"
+                                    v-model="priceSearchQuery"
+                                    placeholder="搜尋料號、取代料號、品名或備註（多關鍵字用空白隔開，自動忽略 RA-P- 前綴與點號）..."
+                                    class="input-style !pl-10 py-2.5 text-xs font-bold"
+                                />
+                                <l-icon name="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-3"></l-icon>
+                                <button v-if="priceSearchQuery" type="button" @click="priceSearchQuery = ''" class="absolute right-3 top-2.5 text-xs font-bold text-slate-400 hover:text-slate-700 px-1.5">✕</button>
+                            </div>
+
+                            <div class="flex flex-wrap items-center gap-2">
+                                <label class="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl cursor-pointer select-none">
+                                    <input type="checkbox" v-model="priceOnlyReplaced" class="accent-[#0082C3]" />
+                                    僅看有取代料號
+                                </label>
+                                <label class="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl cursor-pointer select-none">
+                                    <input type="checkbox" v-model="priceOnlyInStock" class="accent-[#0082C3]" />
+                                    僅看庫存有貨
+                                </label>
+                                <select v-model="priceSortMode" class="input-style py-2 text-xs font-bold w-auto">
+                                    <option value="code_asc">依料號編碼排序（預設）</option>
+                                    <option value="price_asc">未稅價格：低 → 高</option>
+                                    <option value="price_desc">未稅價格：高 → 低</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="flex items-center justify-between text-xs font-bold text-slate-500 px-1">
+                            <span>共符合 <b class="text-[#0F1B44]">{{ filteredPriceList.length }}</b> 項零件（目前顯示前 {{ Math.min(filteredPriceList.length, priceDisplayLimit) }} 項）</span>
+                            <span v-if="priceListItems.length === 0" class="text-amber-700">尚未匯入價格表，請點上方「📥 匯入價格檔」一次匯入 573 筆 Rational 零件售價！</span>
+                        </div>
+
+                        <!-- 零件售價清單表格 -->
+                        <div class="overflow-x-auto max-h-[620px] overflow-y-auto custom-scrollbar border border-slate-200/80 rounded-2xl">
+                            <table class="w-full text-left border-collapse text-xs">
+                                <thead class="sticky top-0 bg-slate-100 text-slate-700 z-10">
+                                    <tr class="border-b border-slate-200">
+                                        <th class="py-2.5 px-3 w-12 text-center">#</th>
+                                        <th class="py-2.5 px-3 whitespace-nowrap">產品料號</th>
+                                        <th class="py-2.5 px-3">品名 / 規格</th>
+                                        <th class="py-2.5 px-3 whitespace-nowrap">取代料號</th>
+                                        <th class="py-2.5 px-3 text-right whitespace-nowrap">未稅標價</th>
+                                        <th class="py-2.5 px-3 text-center whitespace-nowrap">南區倉庫存</th>
+                                        <th class="py-2.5 px-3 text-center whitespace-nowrap">操作</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-slate-100">
+                                    <tr
+                                        v-for="(item, idx) in displayPriceList"
+                                        :key="item.id"
+                                        :id="'price-row-' + item.id"
+                                        class="transition-colors"
+                                        :class="priceListHighlightId === item.id ? 'bg-amber-100/80 ring-2 ring-inset ring-amber-400' : 'hover:bg-sky-50/45'"
+                                    >
+                                        <td class="py-2.5 px-3 text-center font-mono text-slate-400 font-bold">{{ idx + 1 }}</td>
+                                        <td class="py-2.5 px-3 whitespace-nowrap">
+                                            <div class="font-mono font-black text-[#0070C0] text-sm">{{ item.code }}</div>
+                                            <div class="text-[10px] font-bold text-slate-400">{{ item.brand }}</div>
+                                        </td>
+                                        <td class="py-2.5 px-3">
+                                            <div class="font-bold text-slate-800">{{ item.name }}</div>
+                                            <div v-if="item.note" class="text-[11px] font-semibold text-amber-700 mt-0.5">📝 {{ item.note }}</div>
+                                        </td>
+                                        <td class="py-2.5 px-3 whitespace-nowrap">
+                                            <button
+                                                v-if="item.replaceCode"
+                                                type="button"
+                                                @click="jumpToPriceCode(item.replaceCode)"
+                                                class="inline-flex items-center gap-1 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 px-2.5 py-1 rounded-lg font-mono font-extrabold text-[11px] transition-colors"
+                                                title="點擊立即跳轉查詢此取代料號價格"
+                                            >
+                                                <span>→ {{ item.replaceCode }}</span>
+                                            </button>
+                                            <span v-else class="text-slate-300">-</span>
+                                        </td>
+                                        <td class="py-2.5 px-3 text-right whitespace-nowrap">
+                                            <span v-if="Number(item.price) > 0" class="font-mono font-black text-sm text-[#0F1B44]">
+                                                NT$ {{ Number(item.price).toLocaleString() }}
+                                            </span>
+                                            <span v-else class="text-[11px] font-extrabold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">
+                                                {{ item.note || '改料號' }}
+                                            </span>
+                                        </td>
+                                        <td class="py-2.5 px-3 text-center whitespace-nowrap">
+                                            <template v-if="findStockForPriceItem(item)">
+                                                <span
+                                                    class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold"
+                                                    :class="findStockForPriceItem(item).quantity > 0 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-rose-50 text-rose-600 border border-rose-200'"
+                                                >
+                                                    {{ findStockForPriceItem(item).quantity > 0 ? '有貨 ' + findStockForPriceItem(item).quantity + ' ' + (findStockForPriceItem(item).measure || '件') : '無庫存 (0)' }}
+                                                </span>
+                                            </template>
+                                            <span v-else class="text-[11px] font-semibold text-slate-300">未建倉</span>
+                                        </td>
+                                        <td class="py-2.5 px-3 text-center whitespace-nowrap">
+                                            <div class="inline-flex items-center gap-1.5">
+                                                <button
+                                                    type="button"
+                                                    @click="sendPriceItemToQuoteMaker(item)"
+                                                    class="bg-sky-50 hover:bg-[#0082C3] text-[#0082C3] hover:text-white border border-sky-200 px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition-colors"
+                                                    title="帶入報價單製作（未稅單價）"
+                                                >
+                                                    + 報價單
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    @click="openPriceModal(item)"
+                                                    class="bg-slate-100 hover:bg-slate-200 text-slate-700 px-2.5 py-1 rounded-lg text-[11px] font-bold"
+                                                    title="修改此零件料號、售價或填寫取代料號"
+                                                >
+                                                    ✏️ 編輯
+                                                </button>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                    <tr v-if="displayPriceList.length === 0">
+                                        <td colspan="7" class="py-12 text-center text-slate-400 font-bold">
+                                            {{ priceListItems.length === 0 ? '目前尚無零件售價資料，請點上方「匯入價格檔」或「新增料號 / 售價」' : '查無符合條件的零件料號或品名' }}
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <div v-if="filteredPriceList.length > priceDisplayLimit" class="text-center pt-1">
+                            <button type="button" @click="priceDisplayLimit += 200" class="bg-slate-100 hover:bg-slate-200 text-slate-700 px-5 py-2 rounded-xl text-xs font-extrabold">
+                                顯示更多（尚有 {{ filteredPriceList.length - priceDisplayLimit }} 項）
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </template>
+
+        </div>
+
+        <!-- 新增 / 編輯零件售價 Modal（含取代料號，儲存後自動依料號編碼排序放入正確位置） -->
+        <div v-if="showPriceModal" class="fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4 backdrop-blur-sm" @click.self="showPriceModal = false">
+            <div class="bg-white w-full max-w-xl rounded-3xl shadow-2xl border border-slate-200/80 overflow-hidden flex flex-col max-h-[90vh]">
+                <div class="h-1.5 w-full bg-gradient-to-r from-[#F7E318] via-[#EE3B2B] to-[#009CE0]"></div>
+                <div class="px-6 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                    <div>
+                        <h3 class="text-lg font-black text-[#0F1B44]">{{ priceModalForm.isEdit ? '編輯零件售價 / 取代料號' : '新增零件料號與未稅售價' }}</h3>
+                        <p class="text-[11px] font-semibold text-slate-500 mt-0.5">儲存後系統將自動依照「產品料號編碼順序」放入對應位置，不會排在最尾端！</p>
+                    </div>
+                    <button type="button" @click="showPriceModal = false" class="text-slate-400 hover:text-slate-700 bg-white p-1.5 rounded-full border border-slate-200"><l-icon name="x" class="w-4 h-4"></l-icon></button>
+                </div>
+
+                <div class="p-6 overflow-y-auto custom-scrollbar space-y-4">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                        <div>
+                            <label class="label-style">品牌 / 設備分類</label>
+                            <input type="text" v-model="priceModalForm.brand" list="price-brand-datalist" placeholder="例：Rational 蒸烤箱" class="input-style font-bold" />
+                            <datalist id="price-brand-datalist">
+                                <option value="Rational 蒸烤箱"></option>
+                                <option value="FRANKE 咖啡機"></option>
+                                <option value="DALLA CORTE 咖啡機"></option>
+                                <option value="TONE 沖煮機"></option>
+                                <option value="Slayer 咖啡機"></option>
+                                <option value="其它設備"></option>
+                            </datalist>
+                        </div>
+                        <div>
+                            <label class="label-style text-[#0082C3]">產品料號 *</label>
+                            <input type="text" v-model="priceModalForm.code" placeholder="例：20.02.550P" class="input-style font-mono font-black" />
+                        </div>
+                        <div class="sm:col-span-2">
+                            <label class="label-style">品名 / 規格 *</label>
+                            <input type="text" v-model="priceModalForm.name" placeholder="例：門墊圈Door gasket SCC 61" class="input-style font-bold" />
+                        </div>
+                        <div>
+                            <label class="label-style">未稅標價（NT$）</label>
+                            <input type="number" v-model.number="priceModalForm.price" min="0" placeholder="輸入未稅單價，若已改料號可填 0" class="input-style font-mono font-black text-base" />
+                        </div>
+                        <div>
+                            <label class="label-style text-amber-700">🔁 取代料號（選填）</label>
+                            <input type="text" v-model="priceModalForm.replaceCode" placeholder="例：87.01.934S（舊料號改新料號時填寫）" class="input-style font-mono font-bold bg-amber-50/40" />
+                        </div>
+                        <div class="sm:col-span-2">
+                            <label class="label-style">備註（選填）</label>
+                            <input type="text" v-model="priceModalForm.note" placeholder="例：改料號、停產改用新款、適用機型備註..." class="input-style" />
+                        </div>
+                    </div>
+                </div>
+
+                <div class="px-6 py-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2">
+                    <button v-if="priceModalForm.isEdit" type="button" @click="deletePriceItemFromModal" :disabled="isPriceLoading" class="text-xs font-bold text-rose-600 hover:bg-rose-50 px-3 py-2 rounded-xl border border-rose-200">
+                        🗑️ 刪除此筆
+                    </button>
+                    <div v-else></div>
+                    <div class="flex items-center gap-2">
+                        <button type="button" @click="showPriceModal = false" class="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 bg-white border border-slate-200 hover:bg-slate-100">取消</button>
+                        <button type="button" @click="savePriceModalItem" :disabled="isPriceLoading" class="bg-gradient-to-r from-[#0F1B44] to-[#0082C3] text-white px-5 py-2.5 rounded-xl text-xs font-extrabold shadow-md active:scale-95">
+                            💾 儲存並自動依料號排序
+                        </button>
+                    </div>
+                </div>
+            </div>
         </div>
 
         <!-- 新增 / 編輯庫存商品 Modal -->
@@ -4649,7 +4921,7 @@ window.onerror = function(msg, url, line, col, error) {
                 const clearSensitiveLocalCache = () => {
                     ['local_repair_tickets_v2', 'local_repair_engineers_v2', 'local_repair_engineer_accounts_v1',
                      'local_repair_inventory_v1', 'local_repair_inventory_logs_v1', 'local_repair_inventory_orders_v1',
-                     'local_repair_inventory_in_orders_v1'].forEach(k => {
+                     'local_repair_inventory_in_orders_v1', 'local_repair_price_list_v1'].forEach(k => {
                         try { localStorage.removeItem(k); } catch (e) {}
                     });
                 };
@@ -4703,6 +4975,7 @@ window.onerror = function(msg, url, line, col, error) {
                             adminLoginError.value = '';
                             fetchData(false);
                             fetchInventoryFromCloud(true);
+                            fetchPriceListFromCloud(true);
                         } else {
                             adminLoginError.value = data.message || '管理者密碼錯誤，請重新輸入。';
                         }
@@ -5719,6 +5992,7 @@ window.onerror = function(msg, url, line, col, error) {
                     if (isAdminAuthenticated.value) {
                         fetchData(false);
                         fetchInventoryFromCloud(true);
+                        fetchPriceListFromCloud(true);
                     }
                     startKeepAlive();
                     setInterval(() => {
@@ -10193,6 +10467,353 @@ window.onerror = function(msg, url, line, col, error) {
                     quoteMakerStatusText.value = `📦 已從庫存帶入「${label}」（${item.warehouse || '南區倉'}現有 ${item.quantity} ${item.measure || '件'}）！`;
                 };
 
+                // =========================================================================
+                // 零件價格查詢中心（未稅標價 / 取代料號 / 即時對照庫存 / 自動料號排序 / 雲端同步）
+                // =========================================================================
+                const PRICE_LIST_LOCAL_KEY = 'local_repair_price_list_v1';
+
+                const comparePriceSku = (a, b) => {
+                    const ba = String(a.brand || 'Rational 蒸烤箱').trim();
+                    const bb = String(b.brand || 'Rational 蒸烤箱').trim();
+                    if (ba !== bb) return ba.localeCompare(bb, 'zh-TW');
+                    const ca = String(a.code || '').trim().toUpperCase();
+                    const cb = String(b.code || '').trim().toUpperCase();
+                    return ca.localeCompare(cb, 'en', { numeric: true, sensitivity: 'base' });
+                };
+
+                const loadInitialPriceList = () => {
+                    try {
+                        const raw = localStorage.getItem(PRICE_LIST_LOCAL_KEY);
+                        if (raw) {
+                            const arr = JSON.parse(raw);
+                            if (Array.isArray(arr)) return arr.slice().sort(comparePriceSku);
+                        }
+                    } catch (e) {}
+                    return [];
+                };
+
+                const priceListItems = ref(loadInitialPriceList());
+                const isPriceLoading = ref(false);
+                const priceNotice = ref('');
+                const priceError = ref('');
+                const priceBrandFilter = ref('');
+                const priceSearchQuery = ref('');
+                const priceOnlyReplaced = ref(false);
+                const priceOnlyInStock = ref(false);
+                const priceSortMode = ref('code_asc'); // 'code_asc' | 'price_asc' | 'price_desc'
+                const priceDisplayLimit = ref(200);
+                const priceListHighlightId = ref('');
+
+                const showPriceModal = ref(false);
+                const priceModalForm = reactive({
+                    isEdit: false,
+                    id: '',
+                    brand: 'Rational 蒸烤箱',
+                    code: '',
+                    name: '',
+                    price: 0,
+                    replaceCode: '',
+                    note: ''
+                });
+
+                const persistPriceListLocal = () => {
+                    priceListItems.value.sort(comparePriceSku);
+                    try { localStorage.setItem(PRICE_LIST_LOCAL_KEY, JSON.stringify(priceListItems.value)); } catch (e) {}
+                };
+
+                const normSkuKey = (code) => String(code || '').trim().toUpperCase().replace(/^RA-P-/, '').replace(/[\s\-_.]/g, '');
+
+                const invStockLookupMap = computed(() => {
+                    const map = new Map();
+                    invItems.value.forEach(p => {
+                        const k = normSkuKey(p.code);
+                        if (k && !map.has(k)) map.set(k, p);
+                    });
+                    return map;
+                });
+
+                const findStockForPriceItem = (item) => {
+                    if (!item || !item.code) return null;
+                    return invStockLookupMap.value.get(normSkuKey(item.code)) || null;
+                };
+
+                const priceBrandSummaries = computed(() => {
+                    const map = {};
+                    priceListItems.value.forEach(p => {
+                        const b = p.brand || 'Rational 蒸烤箱';
+                        map[b] = (map[b] || 0) + 1;
+                    });
+                    return Object.entries(map).map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
+                });
+
+                const filteredPriceList = computed(() => {
+                    const tokens = String(priceSearchQuery.value || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+                    let list = priceListItems.value.filter(p => {
+                        if (priceBrandFilter.value && (p.brand || 'Rational 蒸烤箱') !== priceBrandFilter.value) return false;
+                        if (priceOnlyReplaced.value && !String(p.replaceCode || '').trim()) return false;
+                        if (priceOnlyInStock.value) {
+                            const st = findStockForPriceItem(p);
+                            if (!st || Number(st.quantity) <= 0) return false;
+                        }
+                        if (tokens.length > 0) {
+                            const hay = `${p.code} ${normSkuKey(p.code)} ${p.replaceCode} ${normSkuKey(p.replaceCode)} ${p.name} ${p.note} ${p.brand}`.toLowerCase();
+                            if (!tokens.every(tk => hay.includes(tk) || hay.includes(tk.replace(/^ra-p-/, '').replace(/[\s\-_.]/g, '')))) return false;
+                        }
+                        return true;
+                    });
+                    if (priceSortMode.value === 'price_asc') {
+                        list = list.slice().sort((a, b) => (Number(a.price) || 0) - (Number(b.price) || 0) || comparePriceSku(a, b));
+                    } else if (priceSortMode.value === 'price_desc') {
+                        list = list.slice().sort((a, b) => (Number(b.price) || 0) - (Number(a.price) || 0) || comparePriceSku(a, b));
+                    } else {
+                        list = list.slice().sort(comparePriceSku);
+                    }
+                    return list;
+                });
+
+                const displayPriceList = computed(() => filteredPriceList.value.slice(0, priceDisplayLimit.value));
+
+                const fetchPriceListFromCloud = async (silent = true) => {
+                    if (!apiUrl.value || !adminAuthToken.value) return;
+                    if (!silent) isPriceLoading.value = true;
+                    priceError.value = '';
+                    try {
+                        const res = await fetchWithRetry(`${apiUrl.value}?action=getPriceList&token=${encodeURIComponent(adminAuthToken.value)}&t=${Date.now()}`, {
+                            method: 'GET', redirect: 'follow', mode: 'cors', credentials: 'omit'
+                        }, 1, 500, 12000);
+                        const txt = await res.text();
+                        if (txt.trim().startsWith('<')) throw new Error('雲端尚未部署新版零件價格冊 API，請更新 Code.gs');
+                        const data = JSON.parse(txt);
+                        if (data.status === 'unauthorized') {
+                            handleAdminUnauthorized(data.message);
+                            return;
+                        }
+                        if (data.status === 'success' && Array.isArray(data.priceList)) {
+                            if (data.priceList.length > 0) {
+                                priceListItems.value = data.priceList.slice().sort(comparePriceSku);
+                                persistPriceListLocal();
+                                if (!silent) priceNotice.value = `✅ 已從雲端同步最新零件價格冊（共 ${priceListItems.value.length} 項，已依料號自動排序）！`;
+                            } else if (!silent) {
+                                priceNotice.value = '雲端「零件價格冊」目前為空，您可點上方「匯入價格檔」一次匯入 573 筆 Rational 2026 售價表！';
+                            }
+                        }
+                    } catch (err) {
+                        if (!silent) priceError.value = err.message || '雲端讀取零件價格冊失敗';
+                    } finally {
+                        if (!silent) isPriceLoading.value = false;
+                    }
+                };
+
+                const openPriceListPage = () => {
+                    activeView.value = 'priceList';
+                    priceDisplayLimit.value = 200;
+                    fetchPriceListFromCloud(true);
+                };
+
+                const openPriceModal = (item) => {
+                    if (item) {
+                        priceModalForm.isEdit = true;
+                        priceModalForm.id = item.id;
+                        priceModalForm.brand = item.brand || 'Rational 蒸烤箱';
+                        priceModalForm.code = item.code || '';
+                        priceModalForm.name = item.name || '';
+                        priceModalForm.price = Number(item.price) || 0;
+                        priceModalForm.replaceCode = item.replaceCode || '';
+                        priceModalForm.note = item.note || '';
+                    } else {
+                        priceModalForm.isEdit = false;
+                        priceModalForm.id = '';
+                        priceModalForm.brand = priceBrandFilter.value || 'Rational 蒸烤箱';
+                        priceModalForm.code = '';
+                        priceModalForm.name = '';
+                        priceModalForm.price = 0;
+                        priceModalForm.replaceCode = '';
+                        priceModalForm.note = '';
+                    }
+                    showPriceModal.value = true;
+                };
+
+                const savePriceModalItem = async () => {
+                    const code = String(priceModalForm.code || '').trim();
+                    const name = String(priceModalForm.name || '').trim();
+                    if (!code || !name) {
+                        priceError.value = '「產品料號」與「品名」皆為必填欄位！';
+                        return;
+                    }
+                    isPriceLoading.value = true;
+                    priceError.value = '';
+                    try {
+                        const targetId = priceModalForm.isEdit && priceModalForm.id
+                            ? priceModalForm.id
+                            : `PL-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+                        const obj = {
+                            id: targetId,
+                            brand: String(priceModalForm.brand || 'Rational 蒸烤箱').trim(),
+                            code,
+                            name,
+                            price: Math.max(0, Number(priceModalForm.price) || 0),
+                            replaceCode: String(priceModalForm.replaceCode || '').trim(),
+                            note: String(priceModalForm.note || '').trim(),
+                            updatedAt: invNowStr()
+                        };
+                        const idx = priceListItems.value.findIndex(x => String(x.id) === String(targetId));
+                        if (idx >= 0) priceListItems.value.splice(idx, 1, obj);
+                        else priceListItems.value.push(obj);
+
+                        // 依料號編碼自動排序放入正確位置
+                        priceListItems.value.sort(comparePriceSku);
+                        persistPriceListLocal();
+                        showPriceModal.value = false;
+
+                        // 高亮並捲動到新插入/更新的位置
+                        const sortedPos = filteredPriceList.value.findIndex(x => x.id === targetId);
+                        if (sortedPos >= priceDisplayLimit.value) {
+                            priceDisplayLimit.value = sortedPos + 50;
+                        }
+                        priceListHighlightId.value = targetId;
+                        nextTick(() => {
+                            const el = document.getElementById('price-row-' + targetId);
+                            if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        });
+                        setTimeout(() => { if (priceListHighlightId.value === targetId) priceListHighlightId.value = ''; }, 5000);
+
+                        await postInventoryAction({ action: 'upsertPriceListItem', item: obj });
+                        priceNotice.value = `✅ 已儲存「${code} ${name}」（未稅 NT$ ${obj.price.toLocaleString()}），並依料號編碼自動排入第 ${sortedPos >= 0 ? sortedPos + 1 : 1} 位！`;
+                    } catch (err) {
+                        priceError.value = '本機已排序更新，雲端同步提示：' + (err.message || err);
+                    } finally {
+                        isPriceLoading.value = false;
+                    }
+                };
+
+                const deletePriceItemFromModal = () => {
+                    const targetId = priceModalForm.id;
+                    const label = `${priceModalForm.code} ${priceModalForm.name}`;
+                    confirmDialog.title = '刪除零件售價紀錄';
+                    confirmDialog.message = `確定要刪除「${label}」嗎？`;
+                    confirmDialog.isWarning = true;
+                    confirmDialog.onConfirm = async () => {
+                        confirmDialog.isOpen = false;
+                        showPriceModal.value = false;
+                        isPriceLoading.value = true;
+                        try {
+                            priceListItems.value = priceListItems.value.filter(x => String(x.id) !== String(targetId));
+                            persistPriceListLocal();
+                            await postInventoryAction({ action: 'deletePriceListItem', id: targetId });
+                            priceNotice.value = `🗑️ 已刪除「${label}」！`;
+                        } catch (err) {
+                            priceError.value = '本機已刪除，雲端同步提示：' + (err.message || err);
+                        } finally {
+                            isPriceLoading.value = false;
+                        }
+                    };
+                    confirmDialog.isOpen = true;
+                };
+
+                const jumpToPriceCode = (repCode) => {
+                    priceSearchQuery.value = String(repCode || '').trim();
+                    priceOnlyReplaced.value = false;
+                };
+
+                const sendPriceItemToQuoteMaker = (item) => {
+                    openQuoteMakerPage(null);
+                    nextTick(() => {
+                        const label = `${item.code ? item.code + ' ' : ''}${item.name}`.trim();
+                        const emptyRow = quoteMakerForm.items.find(it => !it.name && !it.model && it.qty === '' && it.price === '');
+                        const targetRow = emptyRow || (quoteMakerForm.items.length < 10 ? (quoteMakerForm.items.push(createEmptyQuoteItem()), quoteMakerForm.items[quoteMakerForm.items.length - 1]) : null);
+                        if (!targetRow) {
+                            quoteMakerErrorText.value = '報價單明細已達上限 10 筆，請先刪除空白或舊列！';
+                            return;
+                        }
+                        targetRow.name = label;
+                        targetRow.qty = 1;
+                        targetRow.unit = '件';
+                        targetRow.price = Number(item.price) > 0 ? Number(item.price) : '';
+                        targetRow.manualTotal = '';
+                        quoteMakerStatusText.value = `🏷️ 已從零件價格冊帶入「${label}」（未稅標價 NT$ ${Number(item.price || 0).toLocaleString()}）！`;
+                    });
+                };
+
+                const triggerPriceListFileImport = () => {
+                    const el = document.getElementById('price-list-file-input');
+                    if (el) { el.value = ''; el.click(); }
+                };
+
+                const handlePriceListFileImport = async (event) => {
+                    const file = event.target.files && event.target.files[0];
+                    if (!file) return;
+                    isPriceLoading.value = true;
+                    priceError.value = '';
+                    try {
+                        let imported = [];
+                        if (file.name.toLowerCase().endsWith('.json')) {
+                            const txt = await file.text();
+                            const arr = JSON.parse(txt);
+                            if (!Array.isArray(arr)) throw new Error('JSON 檔案格式不正確（需為陣列）');
+                            imported = arr.map((x, idx) => ({
+                                id: String(x.id || `PL-IMP-${Date.now()}-${idx}`),
+                                brand: String(x.brand || 'Rational 蒸烤箱').trim(),
+                                code: String(x.code || '').trim(),
+                                name: String(x.name || '').trim(),
+                                price: Math.max(0, Number(x.price) || 0),
+                                replaceCode: String(x.replaceCode || '').trim(),
+                                note: String(x.note || '').trim(),
+                                updatedAt: String(x.updatedAt || invNowStr())
+                            })).filter(x => x.code);
+                        } else {
+                            const buf = await file.arrayBuffer();
+                            const wb = XLSX.read(buf, { type: 'array' });
+                            const ws = wb.Sheets[wb.SheetNames[0]];
+                            const rows = XLSX.utils.sheet_to_json(ws, { defval: '' });
+                            imported = rows.map((r, idx) => {
+                                const code = String(r['產品料號'] || r['產品代號'] || r['料號'] || r['code'] || '').trim();
+                                const name = String(r['品名'] || r['品名/規格'] || r['name'] || '').trim();
+                                const priceRaw = String(r['未稅標價'] || r['標價'] || r['售價'] || r['price'] || '0').replace(/,/g, '');
+                                const brand = String(r['品牌分類'] || r['品牌'] || r['brand'] || 'Rational 蒸烤箱').trim();
+                                const rep = String(r['取代料號'] || r['replaceCode'] || '').trim();
+                                const note = String(r['備註'] || r['note'] || '').trim();
+                                return {
+                                    id: `PL-XLS-${code || idx}-${idx}`,
+                                    brand, code, name: name || code,
+                                    price: Math.max(0, Number(priceRaw) || 0),
+                                    replaceCode: rep, note, updatedAt: invNowStr()
+                                };
+                            }).filter(x => x.code);
+                        }
+                        if (!imported.length) throw new Error('檔案中找不到任何有效料號資料！');
+
+                        // 合併既有資料（同品牌同料號更新，新料號自動依編碼插入排序）
+                        const map = new Map();
+                        priceListItems.value.forEach(x => map.set(`${x.brand}||${x.code.toUpperCase()}`, x));
+                        imported.forEach(x => map.set(`${x.brand}||${x.code.toUpperCase()}`, x));
+                        priceListItems.value = Array.from(map.values()).sort(comparePriceSku);
+                        persistPriceListLocal();
+
+                        await postInventoryAction({ action: 'savePriceListAll', priceList: priceListItems.value });
+                        priceNotice.value = `🎉 已成功匯入 ${imported.length} 筆零件售價（目前共 ${priceListItems.value.length} 項，已全部依料號自動排序並同步至雲端試算表）！`;
+                    } catch (err) {
+                        priceError.value = '匯入失敗：' + (err.message || err);
+                    } finally {
+                        isPriceLoading.value = false;
+                    }
+                };
+
+                const exportPriceListExcel = () => {
+                    const rows = filteredPriceList.value.map((p, idx) => ({
+                        '項序': idx + 1,
+                        '品牌分類': p.brand || 'Rational 蒸烤箱',
+                        '產品料號': p.code,
+                        '品名': p.name,
+                        '未稅標價': Number(p.price) || 0,
+                        '取代料號': p.replaceCode || '',
+                        '備註': p.note || ''
+                    }));
+                    const ws = XLSX.utils.json_to_sheet(rows);
+                    const wb = XLSX.utils.book_new();
+                    XLSX.utils.book_append_sheet(wb, ws, '零件價格冊');
+                    XLSX.writeFile(wb, `零件價格冊_未稅_${getTodayIso()}.xlsx`);
+                };
+
                 return {
                     isAdminAuthenticated, adminLoginPwd, showAdminLoginPwd, adminLoginError, isAdminLoggingIn, submitAdminLogin, adminLogout,
                     pwaInstallPrompt, triggerPwaInstall,
@@ -10249,6 +10870,12 @@ window.onerror = function(msg, url, line, col, error) {
                     openInventoryPage, fetchInventoryFromCloud, confirmSyncAllInventoryToCloud, exportLowStockExcel,
                     showQuoteInvPickerModal, quoteInvPickerQuery, quoteInvPickerCat, quoteInvPickerResults,
                     openQuoteInvPickerModal, pickInvItemForQuote,
+                    priceListItems, isPriceLoading, priceNotice, priceError, priceBrandFilter, priceSearchQuery,
+                    priceOnlyReplaced, priceOnlyInStock, priceSortMode, priceDisplayLimit, priceListHighlightId,
+                    priceBrandSummaries, filteredPriceList, displayPriceList, findStockForPriceItem,
+                    showPriceModal, priceModalForm, openPriceListPage, fetchPriceListFromCloud,
+                    openPriceModal, savePriceModalItem, deletePriceItemFromModal, jumpToPriceCode,
+                    sendPriceItemToQuoteMaker, triggerPriceListFileImport, handlePriceListFileImport, exportPriceListExcel,
                     fetchData, quotingTickets, quoteStats, changeQuoteState,
                     quotePageFilter, quoteSearchQuery, quoteEngineerFilter, filteredQuotingTickets,
                     uploadingQuoteTicketId, triggerQuoteFileUpload, handleDirectQuoteUpload, removeQuoteAttachment,
