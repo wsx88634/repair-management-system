@@ -30,6 +30,9 @@
 - 左側資訊欄新增助理專用密碼保護（`5483`）之「績效分析」中心（`activeView === 'excelPerf'`），支援直接匯入 ERP 叫修歸還 Excel（`報表22.xlsx` 雙工作表格式），自動計算每筆維修工時、台灣行政區當日行車路程距離（點對點 / 含據點往返＋選配 OSM 門牌精準校正）與工作表 2 里程基數，呈現 6 大 KPI、6 組 Chart.js 老闆評估圖表、每日行程時間軸與一鍵下載多頁 A4 PDF 報告：2026-11-27
 - 升級 LINE Bot（`gas/Code.gs`）為「多客戶群組獨立回覆 ＋ 鎖定工程群組同步推播」架構（支援 `綁定工程群組888` 一鍵鎖定、自動抓取來源群組名稱、防洗版與客戶群組完全隔離）；排查並根治 4 碼隨機單號與 1,300+ 筆歷史單據撞號導致看板去重隱藏之 Bug（升級為 5 碼並即時掃描現有單號 100% 防重），並擬定客戶群組啟用公告與空白報修範本：2026-12-02
 - 左側資訊欄整合公開版「報價單製作」中心（`activeView === 'quoteMaker'`），內建立智傑正式 Excel 範本（`templates/quote_template.xlsx`）、修正原獨立版公式列位、支援從「報價進度追蹤」一鍵帶入叫修單資料、廠牌/設備名稱下拉選單（支援手填）與範例字體、可修改經理/承辦人、即時含稅試算、1:1 還原 Excel 版面之正式 A4 PDF（標楷體、民國年、國字大寫金額、付款辦法第 4 條銀行帳號紅字），並支援「下載 Excel / 下載 PDF / 一鍵存回叫修單附件並標記已報價」三合一：2026-12-04
+- 整合「庫存管理」中心（多品項整批進貨單與多品項出貨單、店家/廠商名稱/日期/備註、事後修改自動差額回補與刪除退回庫存、單一零件進出貨歷史追蹤、進出貨共用 Excel 複製貼上智慧解析與二次數量確認、工程師唯讀查庫存），並從原庫存系統 `.bp2` 備份檔無縫匯入 268 項最新零件庫存、97 張進貨單、296 張出貨單與 1,016 筆完整歷史異動紀錄至雲端試算表：2026-12-06
+- 全面資安加固與 PWA 類原生 App 升級：實作主看板全站管理者登入鎖與 GAS 後端 SHA-256 權限驗證（`adminLogin`/`engineerLogin`、角色權限分級）、移除前端 `defaultTickets` 與公開靜態資料檔、新增 `.vercelignore` 阻擋後端與內部檔曝光；建立主看板與工程師工作台雙 PWA（`manifest.json`、`manifest-engineer.json`、`sw.js`、`icons/`）；統一側邊欄色系分區並實裝加長展開拉柄與全裝置點擊外部自動收合：2026-12-06
+- 新增「零件價格查詢」中心（`activeView === 'priceList'`）與 GAS `零件價格冊` 安全 API，解析 2026 年 Rational 蒸烤箱零件售價表 PDF 全部 573 項（0 漏行），支援未稅標價查詢、手動新增／修改與取代料號點擊跳轉、自動依料號編碼排序插入正確位置、即時對照南區倉庫存與一鍵帶入報價單製作：2026-12-07
 
 ## Obsidian 筆記路徑 (L3 同步)
 - g:/我的雲端硬碟/secondbrain/叫修輔助管理系統/專案工作流程.md
@@ -42,20 +45,24 @@
 ## 資料夾結構
 ```text
 叫修輔助管理系統/
-├── index.html       # 叫修管理系統主 UI 頁面 (總管/調度員版)
-├── engineer.html    # 叫修輔助管理系統 - 工程師個人工作台 (專屬登入/四分頁/三合一回報)
+├── index.html       # 叫修管理系統主 UI 頁面 (總管/調度員版，含全站登入鎖與所有系統模組)
+├── engineer.html    # 叫修輔助管理系統 - 工程師個人工作台 (專屬登入/四分頁/唯讀查庫存/三合一回報)
 ├── logo.png         # 公司 Inno 品牌 LOGO (無外框居中版，兼作 Favicon)
+├── manifest.json    # 主看板 PWA 設定檔 (Inno 叫修管理)
+├── manifest-engineer.json # 工程師工作台 PWA 設定檔 (Inno 工程師)
+├── sw.js            # 輕量級 PWA Service Worker (不快取敏感 API 資料)
+├── icons/           # PWA 專屬 App 圖示 (192x192, 512x512, apple-touch-icon 180x180)
+├── .vercelignore    # Vercel 部署安全排除清單 (阻擋 gas/、內部腳本與手冊檔曝光)
 ├── boss_report.html # 老闆簡報 HTML 來源
 ├── user_manual.html # 團隊操作手冊 HTML 來源
 ├── engineer_manual.html # 工程師個人工作台圖文手冊 HTML 來源
 ├── 叫修輔助管理系統_工程師個人工作台使用手冊.pdf # 工程師個人工作台 5 頁圖文 A4 PDF 手冊
 ├── release_notes.html # 版本更新說明 HTML 來源
 ├── 叫修輔助管理系統_功能更新說明與版本日誌.pdf # 獨立 PDF 更新日誌
-├── imported_data.json # 歷史轉檔 JSON (434 筆叫修單據 + 9 位工程師)
 ├── templates/
 │   └── quote_template.xlsx # 立智傑國際正式報價單內建標準 Excel 範本
 ├── gas/
-│   ├── Code.gs      # Google Apps Script 免混淆後端程式碼
+│   ├── Code.gs      # Google Apps Script 免混淆與 SHA-256 權限驗證後端程式碼
 │   └── README.md    # GAS 超詳細部署指南
 ├── agents.md        # 專案藍圖
 ├── handoff.md       # 交接檔
