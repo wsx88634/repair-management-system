@@ -22,9 +22,11 @@ const AUTH_SALT = "INNO_REPAIR_2026_SECURE_SALT_V1";
 const LINE_PASSCODE = "888"; // 通關密語 (包含此暗號且包含 報修/叫修/派工 才會自動進件)
 const LINE_CHANNEL_ACCESS_TOKEN = "3MCMc4/f/yB96MxkBtKm5E49QTR3ybLSt0VP+WkUaLWkHziBuUbybaYg9vIK7Ab2/5o5ENV4D8EFUmThyG6TylE5g31yH0tVxUlU40KZOPP32OxjljOVKktKxk6PT4Br3AEMcVkXu6RX209/5zwRSQdB04t89/1O/w1cDnyilFU=";
 
-// 鎖定公司內部「工程群組」ID（填入後絕對不會被客戶群組覆蓋；若留空，只要在工程群組傳送「綁定工程群組888」即可一鍵鎖定並存入資料庫）
+// 鎖定通知目標（支援「綁定通知人888」私訊推播給個人省 28 倍額度，或「綁定工程群組888」推播給群組）
 const ENGINEER_GROUP_ID = "";
 const BIND_ENGINEER_GROUP_CMD = "綁定工程群組888";
+const BIND_PERSONAL_NOTIFY_CMD = "綁定通知人888";
+const PUBLIC_STATUS_BASE_URL = "https://repair-management-system-nu.vercel.app/status.html";
 
 // 預設真實工程師團隊名單 (9 位團隊成員)
 const DEFAULT_ENGINEERS = ["廖聖典 Max", "劉峻宇 Otto", "陳柏凱 Kevin", "林正賢 Jeff", "陳祐嘉 Dean", "邱信豪 Mars", "楊棟嘉 Ken", "劉明忠 Yuie", "葉幸忠 Sc.yeh"];
@@ -273,6 +275,81 @@ function verifyAuthToken(token, sysSheet) {
   return { ok: false };
 }
 
+function makeGroupStatusSig(groupId) {
+  return sha256Hex("grp_status|" + String(groupId || "").trim() + "|" + AUTH_SALT).slice(0, 16);
+}
+
+function buildGroupStatusUrl(groupId) {
+  const g = String(groupId || "").trim();
+  if (!g) return PUBLIC_STATUS_BASE_URL;
+  return PUBLIC_STATUS_BASE_URL + "?g=" + encodeURIComponent(g) + "&s=" + makeGroupStatusSig(g);
+}
+
+function getLineGroupNamesMap(sysSheet) {
+  try {
+    const raw = getSystemSetting(sysSheet, "LINE_GROUP_NAMES_MAP");
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") return parsed;
+    }
+  } catch (e) {}
+  return {};
+}
+
+function saveLineGroupNameMapping(sysSheet, groupId, groupName) {
+  if (!sysSheet || !groupId || !groupName) return;
+  const map = getLineGroupNamesMap(sysSheet);
+  if (map[groupId] !== groupName) {
+    map[groupId] = groupName;
+    saveSystemSetting(sysSheet, "LINE_GROUP_NAMES_MAP", JSON.stringify(map));
+  }
+}
+
+function mapTicketRowToPublicStatus(row) {
+  const id = String(row[0] || "").trim();
+  const reportTime = row[1] ? formatDateOnly(row[1]) : "";
+  const customer = String(row[2] || "").trim();
+  const model = String(row[3] || "").trim();
+  const engineer = String(row[4] || "未指派").trim();
+  const rawStatus = String(row[6] || "未執行").trim();
+  const completedDate = row[7] ? formatDateOnly(row[7]) : "";
+  const isArchived = Boolean(row[9] === true || row[9] === "TRUE" || row[9] === "true");
+  const detailsStr = String(row[10] || "");
+  const firstLineIssue = detailsStr.trim() ? detailsStr.trim().split("\n")[0].trim() : "";
+  const issue = (row[13] !== undefined && String(row[13]).trim() !== "") ? String(row[13]).trim() : firstLineIssue;
+
+  let stageCode = 1;
+  let stageLabel = "已受理，排程派工中";
+  if (rawStatus === "完修") {
+    stageCode = 4;
+    stageLabel = "已完修結案";
+  } else if (rawStatus === "取消叫修") {
+    stageCode = 0;
+    stageLabel = "已取消叫修";
+  } else if (rawStatus === "報價") {
+    stageCode = 3;
+    stageLabel = "零件報價確認中";
+  } else if (rawStatus === "未完成 / 另約時間" || rawStatus === "未完成 另約時間") {
+    stageCode = 3;
+    stageLabel = "處理中 / 另約時間複檢";
+  } else if (engineer && engineer !== "未指派") {
+    stageCode = 2;
+    stageLabel = "已指派工程師，安排前往中";
+  }
+
+  return {
+    id: id,
+    reportTime: reportTime,
+    customer: customer,
+    model: model,
+    issue: issue,
+    stageCode: stageCode,
+    stageLabel: stageLabel,
+    completedDate: (rawStatus === "完修" || rawStatus === "取消叫修") ? completedDate : "",
+    isArchived: isArchived
+  };
+}
+
 /**
  * GET 請求處理器
  */
@@ -282,6 +359,64 @@ function doGet(e) {
 
   if (action === "ping") {
     return respondJSON({ status: "success", message: "叫修系統 API 運作正常 (Execute as Me 免混淆)" });
+  }
+
+  // 客戶端公開安全進度查詢（僅回傳脫敏對外進度，絕不暴露工程師姓名、內部備註、聯絡電話或其他客戶資料）
+  if (action === "getPublicStatus") {
+    try {
+      const { ticketSheet, sysSheet } = getDbSheets();
+      const g = e && e.parameter && e.parameter.g ? String(e.parameter.g).trim() : "";
+      const s = e && e.parameter && e.parameter.s ? String(e.parameter.s).trim() : "";
+      const ticketIdQuery = e && e.parameter && e.parameter.ticketId ? String(e.parameter.ticketId).trim().toUpperCase() : "";
+
+      if (ticketIdQuery) {
+        const tData = ticketSheet.getDataRange().getValues();
+        for (let i = tData.length - 1; i >= 1; i--) {
+          const row = tData[i];
+          if (String(row[0] || "").trim().toUpperCase() === ticketIdQuery) {
+            return respondJSON({
+              status: "success",
+              mode: "ticket",
+              tickets: [mapTicketRowToPublicStatus(row)]
+            });
+          }
+        }
+        return respondJSON({ status: "success", mode: "ticket", tickets: [] });
+      }
+
+      if (g) {
+        if (!s || s !== makeGroupStatusSig(g)) {
+          return respondJSON({ status: "unauthorized", message: "查詢連結驗證失敗，請使用群組內最新的專屬查詢連結。" });
+        }
+        const groupMap = getLineGroupNamesMap(sysSheet);
+        let groupName = groupMap[g] || getLineGroupName(g) || "";
+        if (groupName && groupMap[g] !== groupName) saveLineGroupNameMapping(sysSheet, g, groupName);
+
+        const tData = ticketSheet.getDataRange().getValues();
+        const matched = [];
+        const nameTag = groupName ? ("【LINE 自動進件｜" + groupName + "】") : "";
+        const gidTag = "[GID:" + g + "]";
+        for (let i = tData.length - 1; i >= 1; i--) {
+          const row = tData[i];
+          if (!row[0]) continue;
+          const detailsStr = String(row[10] || "");
+          if ((nameTag && detailsStr.indexOf(nameTag) !== -1) || detailsStr.indexOf(gidTag) !== -1) {
+            matched.push(mapTicketRowToPublicStatus(row));
+            if (matched.length >= 80) break;
+          }
+        }
+        return respondJSON({
+          status: "success",
+          mode: "group",
+          groupName: groupName || "客戶專屬群組",
+          tickets: matched
+        });
+      }
+
+      return respondJSON({ status: "error", message: "請輸入叫修單號或透過群組專屬連結查詢" });
+    } catch (err) {
+      return respondJSON({ status: "error", message: err.toString() });
+    }
   }
 
   // 僅供工程師登入畫面顯示姓名清單，不回傳任何單據、密碼或庫存資料
@@ -1296,6 +1431,10 @@ function doPost(e) {
  * 取得鎖定的公司內部「工程群組」ID (優先順序：常數設定 > 資料庫鎖定值 > 舊版預設值)
  */
 function getLockedEngineerGroupId(sysSheet) {
+  if (sysSheet) {
+    const personal = getSystemSetting(sysSheet, "LOCKED_NOTIFY_TARGET_ID");
+    if (personal && String(personal).trim() !== "") return String(personal).trim();
+  }
   if (ENGINEER_GROUP_ID && ENGINEER_GROUP_ID.trim() !== "") {
     return ENGINEER_GROUP_ID.trim();
   }
@@ -1338,19 +1477,40 @@ function handleLineEvents(events, ticketSheet, sysSheet, ss) {
       const userText = event.message.text.trim();
       const sourceType = event.source ? event.source.type : "";
       const sourceGroupId = (sourceType === "group" && event.source.groupId) ? String(event.source.groupId).trim() : "";
+      const sourceUserId = (event.source && event.source.userId) ? String(event.source.userId).trim() : "";
 
-      // ① 一鍵綁定「工程群組」指令（只需在你們內部工程群組輸入一次：綁定工程群組888）
+      // ①-A 一鍵綁定「個人通知人」（在機器人一對一私訊輸入：綁定通知人888，1 筆報修只扣 1 則額度，省 28 倍！）
+      if (userText === BIND_PERSONAL_NOTIFY_CMD) {
+        if (sourceType === "user" && sourceUserId) {
+          if (sysSheet) {
+            saveSystemSetting(sysSheet, "LOCKED_NOTIFY_TARGET_ID", sourceUserId);
+          }
+          if (event.replyToken) {
+            replyLineMessage(
+              event.replyToken,
+              `✅ 【個人推播通知綁定成功】\n您的通知 ID：${sourceUserId}\n\n之後所有客戶群組的新報修，只會單獨私訊推播給您個人（每筆僅扣 1 則額度，每月免費 200 則＝可收 200 筆！），您收到後可直接一鍵轉傳至工程群組！`
+            );
+          }
+          if (ss) appendPushLog(ss, `✅ 已改綁定個人推播通知人 (${sourceUserId})，每筆僅扣 1 則`);
+        } else if (event.replyToken) {
+          replyLineMessage(event.replyToken, "⚠️ 請加本機器人為好友後，在「一對一私訊」傳送「綁定通知人888」，即可將推播鎖定在您個人！");
+        }
+        continue;
+      }
+
+      // ①-B 一鍵綁定「工程群組」指令（若想切回推播至群組，在工程群組輸入：綁定工程群組888）
       if (userText === BIND_ENGINEER_GROUP_CMD) {
         if (sourceGroupId) {
           if (sysSheet) {
             saveSystemSetting(sysSheet, "LOCKED_ENGINEER_GROUP_ID", sourceGroupId);
+            saveSystemSetting(sysSheet, "LOCKED_NOTIFY_TARGET_ID", sourceGroupId);
             saveSystemSetting(sysSheet, "LINE_GROUP_ID", sourceGroupId);
           }
           const grpName = getLineGroupName(sourceGroupId) || "本群組";
           if (event.replyToken) {
             replyLineMessage(
               event.replyToken,
-              `✅ 【工程群組綁定成功】\n群組名稱：${grpName}\n群組 ID：${sourceGroupId}\n\n之後所有客戶群組的報修進件，都會自動同步推播到本群組，且絕不會被其他客戶群組覆蓋！`
+              `✅ 【工程群組綁定成功】\n群組名稱：${grpName}\n群組 ID：${sourceGroupId}\n\n之後所有客戶群組的報修進件，都會自動同步推播到本群組！`
             );
           }
           if (ss) appendPushLog(ss, `✅ 已綁定鎖定工程群組：${grpName} (${sourceGroupId})`);
@@ -1360,13 +1520,51 @@ function handleLineEvents(events, ticketSheet, sysSheet, ss) {
         continue;
       }
 
+      // ①-C 客戶群組免費查詢叫修進度指令（打「查進度」或「查詢進度」，走免費 Reply API 0 額度！）
+      if (sourceGroupId && /^(查進度|查詢進度|叫修進度|報修進度)$/.test(userText)) {
+        const grpName = getLineGroupName(sourceGroupId) || getLineGroupNamesMap(sysSheet)[sourceGroupId] || "客戶群組";
+        if (grpName && grpName !== "客戶群組") saveLineGroupNameMapping(sysSheet, sourceGroupId, grpName);
+        const statusUrl = buildGroupStatusUrl(sourceGroupId);
+        const tData = ticketSheet.getDataRange().getValues();
+        const nameTag = "【LINE 自動進件｜" + grpName + "】";
+        const gidTag = "[GID:" + sourceGroupId + "]";
+        const activeList = [];
+        for (let r = tData.length - 1; r >= 1; r--) {
+          const row = tData[r];
+          if (!row[0]) continue;
+          const dStr = String(row[10] || "");
+          if ((grpName !== "客戶群組" && dStr.indexOf(nameTag) !== -1) || dStr.indexOf(gidTag) !== -1) {
+            const pub = mapTicketRowToPublicStatus(row);
+            if (!pub.isArchived && pub.stageCode !== 4 && pub.stageCode !== 0) {
+              activeList.push(pub);
+              if (activeList.length >= 10) break;
+            }
+          }
+        }
+        let replyMsg = `📋 【${grpName}｜目前處理中叫修進度】\n`;
+        if (activeList.length === 0) {
+          replyMsg += `目前沒有未完修的進行中案件。\n`;
+        } else {
+          activeList.forEach((it, idx) => {
+            replyMsg += `\n${idx + 1}. ${it.id}｜${it.customer} (${it.model})\n   狀態：${it.stageLabel}`;
+          });
+          replyMsg += `\n`;
+        }
+        replyMsg += `\n🔎 完整進度與歷史查詢網頁：\n${statusUrl}`;
+        if (event.replyToken) replyLineMessage(event.replyToken, replyMsg);
+        continue;
+      }
+
       // ② 檢查通關密語與報修關鍵字 (維持：包含 888 且包含 報修/叫修/派工)
       const hasPasscode = !LINE_PASSCODE || userText.includes(LINE_PASSCODE);
       const isRepairKeyword = /(報修|叫修|派工)/.test(userText);
 
       if (hasPasscode && isRepairKeyword) {
-        // 取得來源群組名稱
+        // 取得來源群組名稱並記錄對照表（供客戶群組專屬進度頁精準比對）
         const sourceGroupName = sourceGroupId ? (getLineGroupName(sourceGroupId) || "客戶群組") : "LINE 對話";
+        if (sourceGroupId && sourceGroupName && sourceGroupName !== "客戶群組") {
+          saveLineGroupNameMapping(sysSheet, sourceGroupId, sourceGroupName);
+        }
 
         // 清除前綴關鍵字與通關密語
         let cleanText = userText.replace(/(報修|叫修|派工)/g, "").replace(new RegExp(LINE_PASSCODE, "g"), "").replace(/^[:：\s]+/, "").trim();
@@ -1449,11 +1647,12 @@ function handleLineEvents(events, ticketSheet, sysSheet, ss) {
         const engineerGroupId = getLockedEngineerGroupId(sysSheet);
         const isFromEngineerGroup = Boolean(sourceGroupId && engineerGroupId && sourceGroupId === engineerGroupId);
 
-        // ③ 只在「發送報修的那個群組」獨立回覆（免費 Reply API，其他客戶群組絕對看不到）
+        // ③ 只在「發送報修的那個群組」獨立回覆（免費 Reply API，附帶該群組專屬進度查詢網址）
         if (event.replyToken) {
+          const groupStatusLink = sourceGroupId ? `\n\n🔎 隨時查詢叫修進度：\n${buildGroupStatusUrl(sourceGroupId)}\n（或於群組輸入「查進度」）` : "";
           const replyText = isFromEngineerGroup
             ? `✅ 【叫修自動登錄成功】\n📋 單號：${randomId}\n👤 客戶：${customer}\n🖥️ 機型：${model}\n🔧 狀況：${issue}\n\n已自動同步至管理系統「待指派」區域！`
-            : `✅ 【報修已受理登錄】\n📋 單號：${randomId}\n👤 客戶：${customer}\n🖥️ 機型：${model}\n🔧 狀況：${issue}\n\n已自動建單並同步通知工程團隊，將儘速為您安排處理！`;
+            : `✅ 【報修已受理登錄】\n📋 單號：${randomId}\n👤 客戶：${customer}\n🖥️ 機型：${model}\n🔧 狀況：${issue}\n\n已自動建單並同步通知工程團隊，將儘速為您安排處理！${groupStatusLink}`;
           replyLineMessage(event.replyToken, replyText);
         }
 

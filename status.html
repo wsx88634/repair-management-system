@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>叫修進度查詢｜立智傑國際 Inno</title>
+    <link rel="icon" type="image/png" href="./logo.png">
+    <meta name="theme-color" content="#0F1B44">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", "微軟正黑體", sans-serif;
+            background: linear-gradient(180deg, #f8fafc 0%, #eff6ff 100%);
+            min-height: 100vh;
+        }
+        [v-cloak] { display: none; }
+    </style>
+</head>
+<body class="text-slate-800">
+    <div id="app" v-cloak class="max-w-3xl mx-auto px-4 py-6 md:py-10 space-y-5">
+        <!-- 品牌頂部卡片 -->
+        <header class="bg-white rounded-3xl shadow-sm border border-slate-200/80 overflow-hidden">
+            <div class="h-1.5 w-full bg-gradient-to-r from-[#F7E318] via-[#EE3B2B] to-[#009CE0]"></div>
+            <div class="p-5 md:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div class="flex items-center gap-3.5">
+                    <img src="./logo.png" alt="Inno LOGO" class="w-14 h-14 object-contain shrink-0" />
+                    <div>
+                        <h1 class="text-xl font-black text-[#0F1B44] tracking-tight">設備叫修進度查詢</h1>
+                        <p class="text-xs font-bold text-[#0082C3] mt-0.5">
+                            {{ groupName ? ('專屬查詢群組：' + groupName) : '立智傑國際服務團隊 · 即時掌握設備維修進度' }}
+                        </p>
+                    </div>
+                </div>
+                <button
+                    v-if="hasGroupParam || lastSearchedId"
+                    type="button"
+                    @click="refreshStatus"
+                    :disabled="isLoading"
+                    class="self-start sm:self-center bg-sky-50 hover:bg-sky-100 text-[#0082C3] border border-sky-200 px-4 py-2 rounded-xl text-xs font-extrabold transition-all active:scale-95 disabled:opacity-50"
+                >
+                    {{ isLoading ? '🔄 更新中...' : '🔄 重新整理進度' }}
+                </button>
+            </div>
+
+            <!-- 單號快速查詢列（方案 C：同時支援單號快查與群組總覽） -->
+            <div class="px-5 pb-5 md:px-6 md:pb-6 pt-1 border-t border-slate-100 bg-slate-50/50">
+                <form @submit.prevent="searchByTicketId" class="flex flex-col sm:flex-row gap-2.5 mt-3">
+                    <input
+                        v-model="ticketIdInput"
+                        type="text"
+                        placeholder="輸入報修單號查詢單筆進度（例：T-88539）..."
+                        class="flex-1 bg-white border border-slate-200 focus:border-[#009CE0] focus:ring-4 focus:ring-[#009CE0]/15 rounded-xl px-4 py-2.5 text-sm font-bold outline-none transition-all"
+                    />
+                    <div class="flex gap-2">
+                        <button
+                            type="submit"
+                            :disabled="isLoading || !ticketIdInput.trim()"
+                            class="flex-1 sm:flex-none bg-gradient-to-r from-[#0F1B44] to-[#0082C3] hover:from-[#132356] hover:to-[#009CE0] disabled:from-slate-300 disabled:to-slate-300 text-white px-5 py-2.5 rounded-xl text-sm font-extrabold shadow-sm transition-all active:scale-95"
+                        >
+                            🔎 查詢單號
+                        </button>
+                        <button
+                            v-if="hasGroupParam && mode === 'ticket'"
+                            type="button"
+                            @click="backToGroupList"
+                            class="bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 px-3.5 py-2.5 rounded-xl text-xs font-extrabold"
+                        >
+                            返回群組總覽
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </header>
+
+        <!-- 錯誤提示 -->
+        <div v-if="errorMsg" class="bg-rose-50 border border-rose-200 text-rose-700 rounded-2xl p-4 text-xs font-bold">
+            ⚠️ {{ errorMsg }}
+        </div>
+
+        <!-- 載入中 -->
+        <div v-if="isLoading" class="bg-white rounded-3xl border border-slate-200/80 p-10 text-center space-y-2 shadow-xs">
+            <div class="text-2xl animate-spin inline-block">⏳</div>
+            <div class="text-sm font-extrabold text-[#0F1B44]">正在讀取最新維修進度...</div>
+        </div>
+
+        <!-- 群組總覽摘要與篩選 -->
+        <template v-else-if="tickets.length > 0">
+            <div v-if="mode === 'group'" class="grid grid-cols-3 gap-3">
+                <div @click="statusFilter = 'active'" class="bg-white rounded-2xl p-3.5 border cursor-pointer transition-all" :class="statusFilter === 'active' ? 'border-[#0082C3] ring-2 ring-sky-200' : 'border-slate-200/80 hover:border-sky-300'">
+                    <div class="text-[11px] font-bold text-slate-500">處理中案件</div>
+                    <div class="text-2xl font-black text-[#0082C3] mt-0.5">{{ stats.active }} <span class="text-xs font-bold text-slate-400">筆</span></div>
+                </div>
+                <div @click="statusFilter = 'done'" class="bg-white rounded-2xl p-3.5 border cursor-pointer transition-all" :class="statusFilter === 'done' ? 'border-emerald-500 ring-2 ring-emerald-200' : 'border-slate-200/80 hover:border-emerald-300'">
+                    <div class="text-[11px] font-bold text-slate-500">已完修結案</div>
+                    <div class="text-2xl font-black text-emerald-600 mt-0.5">{{ stats.done }} <span class="text-xs font-bold text-slate-400">筆</span></div>
+                </div>
+                <div @click="statusFilter = 'all'" class="bg-white rounded-2xl p-3.5 border cursor-pointer transition-all" :class="statusFilter === 'all' ? 'border-[#0F1B44] ring-2 ring-slate-200' : 'border-slate-200/80 hover:border-slate-300'">
+                    <div class="text-[11px] font-bold text-slate-500">全部紀錄</div>
+                    <div class="text-2xl font-black text-[#0F1B44] mt-0.5">{{ tickets.length }} <span class="text-xs font-bold text-slate-400">筆</span></div>
+                </div>
+            </div>
+
+            <!-- 案件進度卡片列表 -->
+            <div class="space-y-4">
+                <article
+                    v-for="t in filteredTickets"
+                    :key="t.id"
+                    class="bg-white rounded-3xl shadow-sm border border-slate-200/80 p-5 space-y-4"
+                >
+                    <!-- 卡片表頭：單號、日期、目前狀態徽章 -->
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div class="flex items-center gap-2 flex-wrap">
+                            <span class="font-mono text-xs font-black bg-slate-100 text-[#0F1B44] px-2.5 py-1 rounded-lg border border-slate-200">{{ t.id }}</span>
+                            <span class="text-xs font-bold text-slate-500">📅 報修日：{{ t.reportTime || '-' }}</span>
+                        </div>
+                        <span class="text-xs font-extrabold px-3 py-1 rounded-full border" :class="stageBadgeClass(t.stageCode)">
+                            {{ stageEmoji(t.stageCode) }} {{ t.stageLabel }}
+                        </span>
+                    </div>
+
+                    <!-- 客戶 / 設備 / 問題 -->
+                    <div class="space-y-1.5">
+                        <div class="text-base font-black text-[#0F1B44]">{{ t.customer || '未填寫門市' }}</div>
+                        <div class="text-xs font-bold text-slate-600">🖥️ 設備機型：{{ t.model || '未填寫' }}</div>
+                        <div class="text-xs font-medium text-slate-600 bg-slate-50 border border-slate-100 rounded-xl px-3.5 py-2.5 leading-relaxed">
+                            🔧 報修狀況：{{ t.issue || '已受理處理中' }}
+                        </div>
+                    </div>
+
+                    <!-- 4 階段視覺化進度條（取消單不顯示一般進度條） -->
+                    <div v-if="t.stageCode > 0" class="pt-1">
+                        <div class="grid grid-cols-4 gap-1.5">
+                            <div v-for="step in stepsDef" :key="step.code" class="space-y-1.5 text-center">
+                                <div
+                                    class="h-2 rounded-full transition-all"
+                                    :class="t.stageCode >= step.code ? (t.stageCode === 4 ? 'bg-emerald-500' : 'bg-[#0082C3]') : 'bg-slate-200'"
+                                ></div>
+                                <div
+                                    class="text-[11px] font-extrabold leading-tight"
+                                    :class="t.stageCode >= step.code ? (t.stageCode === 4 ? 'text-emerald-700' : 'text-[#0F1B44]') : 'text-slate-400'"
+                                >
+                                    {{ step.label }}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 完修日期 -->
+                    <div v-if="t.stageCode === 4 && t.completedDate" class="text-xs font-extrabold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl px-3.5 py-2">
+                        ✅ 本案件已於 {{ t.completedDate }} 完修結案，感謝您的耐心等候！
+                    </div>
+                </article>
+
+                <div v-if="filteredTickets.length === 0" class="bg-white rounded-3xl border border-dashed border-slate-300 p-10 text-center text-sm font-bold text-slate-400">
+                    此篩選條件下目前沒有案件紀錄
+                </div>
+            </div>
+        </template>
+
+        <!-- 查無資料或初始引導畫面 -->
+        <div v-else class="bg-white rounded-3xl border border-slate-200/80 p-8 md:p-10 text-center space-y-2 shadow-xs">
+            <div class="text-3xl">📋</div>
+            <div class="text-sm font-black text-[#0F1B44]">
+                {{ hasSearched ? '查無符合的叫修單紀錄' : '請由 LINE 群組專屬連結進入，或於上方輸入 5 碼報修單號查詢' }}
+            </div>
+            <p class="text-xs font-medium text-slate-500">
+                您也可以在 LINE 報修群組中直接輸入「<b>查進度</b>」，機器人將立即為您回覆最新進度。
+            </p>
+        </div>
+
+        <footer class="text-center text-[11px] font-semibold text-slate-400 pt-2">
+            立智傑國際股份有限公司 · 設備維修服務進度查詢系統
+        </footer>
+    </div>
+
+    <script>
+        const { createApp, ref, computed, onMounted } = Vue;
+        const API_URL = "https://script.google.com/macros/s/AKfycbyCqXgTZNYyM8hbHYqM_cyz0-yVWmloUoz8tjbRqxcEEDufuHcZAmZSECobh-YEhCFZ/exec";
+
+        createApp({
+            setup() {
+                const params = new URLSearchParams(window.location.search);
+                const groupParam = (params.get('g') || '').trim();
+                const sigParam = (params.get('s') || '').trim();
+                const initTicketParam = (params.get('id') || '').trim();
+
+                const hasGroupParam = Boolean(groupParam && sigParam);
+                const mode = ref(hasGroupParam ? 'group' : 'ticket');
+                const groupName = ref('');
+                const tickets = ref([]);
+                const ticketIdInput = ref(initTicketParam);
+                const lastSearchedId = ref('');
+                const statusFilter = ref('all'); // 'all' | 'active' | 'done'
+                const isLoading = ref(false);
+                const hasSearched = ref(false);
+                const errorMsg = ref('');
+
+                const stepsDef = [
+                    { code: 1, label: '已受理' },
+                    { code: 2, label: '已指派工程師' },
+                    { code: 3, label: '處理 / 報價中' },
+                    { code: 4, label: '已完修' }
+                ];
+
+                const stats = computed(() => {
+                    let active = 0, done = 0;
+                    tickets.value.forEach(t => {
+                        if (t.stageCode === 4) done++;
+                        else if (t.stageCode > 0) active++;
+                    });
+                    return { active, done };
+                });
+
+                const filteredTickets = computed(() => {
+                    if (mode.value !== 'group' || statusFilter.value === 'all') return tickets.value;
+                    if (statusFilter.value === 'done') return tickets.value.filter(t => t.stageCode === 4);
+                    return tickets.value.filter(t => t.stageCode > 0 && t.stageCode < 4);
+                });
+
+                const stageBadgeClass = (code) => {
+                    if (code === 4) return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+                    if (code === 3) return 'bg-amber-50 text-amber-800 border-amber-200';
+                    if (code === 2) return 'bg-sky-50 text-[#0082C3] border-sky-200';
+                    if (code === 0) return 'bg-slate-100 text-slate-600 border-slate-200';
+                    return 'bg-indigo-50 text-indigo-700 border-indigo-200';
+                };
+
+                const stageEmoji = (code) => {
+                    if (code === 4) return '🟢';
+                    if (code === 3) return '🟠';
+                    if (code === 2) return '🔵';
+                    if (code === 0) return '⚪';
+                    return '🟡';
+                };
+
+                const fetchGroupStatus = async () => {
+                    if (!hasGroupParam) return;
+                    isLoading.value = true;
+                    errorMsg.value = '';
+                    hasSearched.value = true;
+                    mode.value = 'group';
+                    try {
+                        const url = `${API_URL}?action=getPublicStatus&g=${encodeURIComponent(groupParam)}&s=${encodeURIComponent(sigParam)}&t=${Date.now()}`;
+                        const res = await fetch(url, { method: 'GET', redirect: 'follow', mode: 'cors', credentials: 'omit' });
+                        const txt = await res.text();
+                        if (txt.trim().startsWith('<')) throw new Error('伺服器連線異常，請稍後再試');
+                        const data = JSON.parse(txt);
+                        if (data.status === 'success') {
+                            groupName.value = data.groupName || '';
+                            tickets.value = Array.isArray(data.tickets) ? data.tickets : [];
+                        } else {
+                            tickets.value = [];
+                            errorMsg.value = data.message || '查詢連結驗證失敗';
+                        }
+                    } catch (err) {
+                        errorMsg.value = err.message || '無法連線至查詢伺服器，請稍後重試';
+                    } finally {
+                        isLoading.value = false;
+                    }
+                };
+
+                const searchByTicketId = async () => {
+                    const q = String(ticketIdInput.value || '').trim().toUpperCase();
+                    if (!q) return;
+                    isLoading.value = true;
+                    errorMsg.value = '';
+                    hasSearched.value = true;
+                    mode.value = 'ticket';
+                    lastSearchedId.value = q;
+                    try {
+                        const url = `${API_URL}?action=getPublicStatus&ticketId=${encodeURIComponent(q)}&t=${Date.now()}`;
+                        const res = await fetch(url, { method: 'GET', redirect: 'follow', mode: 'cors', credentials: 'omit' });
+                        const txt = await res.text();
+                        if (txt.trim().startsWith('<')) throw new Error('伺服器連線異常，請稍後再試');
+                        const data = JSON.parse(txt);
+                        if (data.status === 'success') {
+                            tickets.value = Array.isArray(data.tickets) ? data.tickets : [];
+                        } else {
+                            tickets.value = [];
+                            errorMsg.value = data.message || '查詢失敗';
+                        }
+                    } catch (err) {
+                        errorMsg.value = err.message || '無法連線至查詢伺服器，請稍後重試';
+                    } finally {
+                        isLoading.value = false;
+                    }
+                };
+
+                const backToGroupList = () => {
+                    ticketIdInput.value = '';
+                    lastSearchedId.value = '';
+                    fetchGroupStatus();
+                };
+
+                const refreshStatus = () => {
+                    if (mode.value === 'group' && hasGroupParam) fetchGroupStatus();
+                    else if (lastSearchedId.value) searchByTicketId();
+                };
+
+                onMounted(() => {
+                    if (initTicketParam) {
+                        searchByTicketId();
+                    } else if (hasGroupParam) {
+                        fetchGroupStatus();
+                    }
+                });
+
+                return {
+                    hasGroupParam, mode, groupName, tickets, filteredTickets, stats,
+                    ticketIdInput, lastSearchedId, statusFilter, isLoading, hasSearched, errorMsg,
+                    stepsDef, stageBadgeClass, stageEmoji,
+                    searchByTicketId, backToGroupList, refreshStatus
+                };
+            }
+        }).mount('#app');
+    </script>
+</body>
+</html>
