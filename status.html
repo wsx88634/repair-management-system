@@ -33,9 +33,9 @@
                     </div>
                 </div>
                 <button
-                    v-if="hasGroupParam || lastSearchedId"
+                    v-if="hasGroupParam"
                     type="button"
-                    @click="refreshStatus"
+                    @click="fetchGroupStatus"
                     :disabled="isLoading"
                     class="self-start sm:self-center bg-sky-50 hover:bg-sky-100 text-[#0082C3] border border-sky-200 px-4 py-2 rounded-xl text-xs font-extrabold transition-all active:scale-95 disabled:opacity-50"
                 >
@@ -43,33 +43,14 @@
                 </button>
             </div>
 
-            <!-- 單號快速查詢列（方案 C：同時支援單號快查與群組總覽） -->
-            <div class="px-5 pb-5 md:px-6 md:pb-6 pt-1 border-t border-slate-100 bg-slate-50/50">
-                <form @submit.prevent="searchByTicketId" class="flex flex-col sm:flex-row gap-2.5 mt-3">
-                    <input
-                        v-model="ticketIdInput"
-                        type="text"
-                        placeholder="輸入報修單號查詢單筆進度（例：T-88539）..."
-                        class="flex-1 bg-white border border-slate-200 focus:border-[#009CE0] focus:ring-4 focus:ring-[#009CE0]/15 rounded-xl px-4 py-2.5 text-sm font-bold outline-none transition-all"
-                    />
-                    <div class="flex gap-2">
-                        <button
-                            type="submit"
-                            :disabled="isLoading || !ticketIdInput.trim()"
-                            class="flex-1 sm:flex-none bg-gradient-to-r from-[#0F1B44] to-[#0082C3] hover:from-[#132356] hover:to-[#009CE0] disabled:from-slate-300 disabled:to-slate-300 text-white px-5 py-2.5 rounded-xl text-sm font-extrabold shadow-sm transition-all active:scale-95"
-                        >
-                            🔎 查詢單號
-                        </button>
-                        <button
-                            v-if="hasGroupParam && mode === 'ticket'"
-                            type="button"
-                            @click="backToGroupList"
-                            class="bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 px-3.5 py-2.5 rounded-xl text-xs font-extrabold"
-                        >
-                            返回群組總覽
-                        </button>
-                    </div>
-                </form>
+            <!-- 僅在群組專屬頁顯示：篩選「自己群組內」的門市或設備（不提供跨客戶單號查詢） -->
+            <div v-if="hasGroupParam && tickets.length > 0" class="px-5 pb-4 md:px-6 pt-3 border-t border-slate-100 bg-slate-50/50">
+                <input
+                    v-model="localSearch"
+                    type="text"
+                    placeholder="搜尋本群組案件（門市名稱、機型、單號或故障關鍵字）..."
+                    class="w-full bg-white border border-slate-200 focus:border-[#009CE0] focus:ring-4 focus:ring-[#009CE0]/15 rounded-xl px-4 py-2 text-xs font-bold outline-none transition-all"
+                />
             </div>
         </header>
 
@@ -158,14 +139,14 @@
             </div>
         </template>
 
-        <!-- 查無資料或初始引導畫面 -->
+        <!-- 查無資料或未帶專屬連結引導畫面 -->
         <div v-else class="bg-white rounded-3xl border border-slate-200/80 p-8 md:p-10 text-center space-y-2 shadow-xs">
-            <div class="text-3xl">📋</div>
+            <div class="text-3xl">🔒</div>
             <div class="text-sm font-black text-[#0F1B44]">
-                {{ hasSearched ? '查無符合的叫修單紀錄' : '請由 LINE 群組專屬連結進入，或於上方輸入 5 碼報修單號查詢' }}
+                {{ hasGroupParam ? '本群組目前尚無叫修紀錄' : '請透過 LINE 報修群組內的「專屬進度連結」進入查詢' }}
             </div>
             <p class="text-xs font-medium text-slate-500">
-                您也可以在 LINE 報修群組中直接輸入「<b>查進度</b>」，機器人將立即為您回覆最新進度。
+                您也可以在 LINE 報修群組中直接輸入「<b>查進度</b>」，機器人將立即回覆您專屬的進度查詢網址與最新狀態。
             </p>
         </div>
 
@@ -183,14 +164,12 @@
                 const params = new URLSearchParams(window.location.search);
                 const groupParam = (params.get('g') || '').trim();
                 const sigParam = (params.get('s') || '').trim();
-                const initTicketParam = (params.get('id') || '').trim();
 
                 const hasGroupParam = Boolean(groupParam && sigParam);
-                const mode = ref(hasGroupParam ? 'group' : 'ticket');
+                const mode = ref('group');
                 const groupName = ref('');
                 const tickets = ref([]);
-                const ticketIdInput = ref(initTicketParam);
-                const lastSearchedId = ref('');
+                const localSearch = ref('');
                 const statusFilter = ref('all'); // 'all' | 'active' | 'done'
                 const isLoading = ref(false);
                 const hasSearched = ref(false);
@@ -213,9 +192,18 @@
                 });
 
                 const filteredTickets = computed(() => {
-                    if (mode.value !== 'group' || statusFilter.value === 'all') return tickets.value;
-                    if (statusFilter.value === 'done') return tickets.value.filter(t => t.stageCode === 4);
-                    return tickets.value.filter(t => t.stageCode > 0 && t.stageCode < 4);
+                    let list = tickets.value;
+                    if (statusFilter.value === 'done') list = list.filter(t => t.stageCode === 4);
+                    else if (statusFilter.value === 'active') list = list.filter(t => t.stageCode > 0 && t.stageCode < 4);
+                    const q = String(localSearch.value || '').trim().toLowerCase();
+                    if (q) {
+                        const tokens = q.split(/\s+/).filter(Boolean);
+                        list = list.filter(t => {
+                            const hay = `${t.id} ${t.customer} ${t.model} ${t.issue} ${t.stageLabel}`.toLowerCase();
+                            return tokens.every(tk => hay.includes(tk));
+                        });
+                    }
+                    return list;
                 });
 
                 const stageBadgeClass = (code) => {
@@ -260,57 +248,17 @@
                     }
                 };
 
-                const searchByTicketId = async () => {
-                    const q = String(ticketIdInput.value || '').trim().toUpperCase();
-                    if (!q) return;
-                    isLoading.value = true;
-                    errorMsg.value = '';
-                    hasSearched.value = true;
-                    mode.value = 'ticket';
-                    lastSearchedId.value = q;
-                    try {
-                        const url = `${API_URL}?action=getPublicStatus&ticketId=${encodeURIComponent(q)}&t=${Date.now()}`;
-                        const res = await fetch(url, { method: 'GET', redirect: 'follow', mode: 'cors', credentials: 'omit' });
-                        const txt = await res.text();
-                        if (txt.trim().startsWith('<')) throw new Error('伺服器連線異常，請稍後再試');
-                        const data = JSON.parse(txt);
-                        if (data.status === 'success') {
-                            tickets.value = Array.isArray(data.tickets) ? data.tickets : [];
-                        } else {
-                            tickets.value = [];
-                            errorMsg.value = data.message || '查詢失敗';
-                        }
-                    } catch (err) {
-                        errorMsg.value = err.message || '無法連線至查詢伺服器，請稍後重試';
-                    } finally {
-                        isLoading.value = false;
-                    }
-                };
-
-                const backToGroupList = () => {
-                    ticketIdInput.value = '';
-                    lastSearchedId.value = '';
-                    fetchGroupStatus();
-                };
-
-                const refreshStatus = () => {
-                    if (mode.value === 'group' && hasGroupParam) fetchGroupStatus();
-                    else if (lastSearchedId.value) searchByTicketId();
-                };
-
                 onMounted(() => {
-                    if (initTicketParam) {
-                        searchByTicketId();
-                    } else if (hasGroupParam) {
+                    if (hasGroupParam) {
                         fetchGroupStatus();
                     }
                 });
 
                 return {
                     hasGroupParam, mode, groupName, tickets, filteredTickets, stats,
-                    ticketIdInput, lastSearchedId, statusFilter, isLoading, hasSearched, errorMsg,
+                    localSearch, statusFilter, isLoading, hasSearched, errorMsg,
                     stepsDef, stageBadgeClass, stageEmoji,
-                    searchByTicketId, backToGroupList, refreshStatus
+                    fetchGroupStatus
                 };
             }
         }).mount('#app');

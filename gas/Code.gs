@@ -361,28 +361,12 @@ function doGet(e) {
     return respondJSON({ status: "success", message: "叫修系統 API 運作正常 (Execute as Me 免混淆)" });
   }
 
-  // 客戶端公開安全進度查詢（僅回傳脫敏對外進度，絕不暴露工程師姓名、內部備註、聯絡電話或其他客戶資料）
+  // 客戶端公開安全進度查詢（僅限透過群組專屬加密連結 g+s 查詢該群組自有案件，絕不暴露工程師姓名、內部備註或其他客戶資料）
   if (action === "getPublicStatus") {
     try {
       const { ticketSheet, sysSheet } = getDbSheets();
       const g = e && e.parameter && e.parameter.g ? String(e.parameter.g).trim() : "";
       const s = e && e.parameter && e.parameter.s ? String(e.parameter.s).trim() : "";
-      const ticketIdQuery = e && e.parameter && e.parameter.ticketId ? String(e.parameter.ticketId).trim().toUpperCase() : "";
-
-      if (ticketIdQuery) {
-        const tData = ticketSheet.getDataRange().getValues();
-        for (let i = tData.length - 1; i >= 1; i--) {
-          const row = tData[i];
-          if (String(row[0] || "").trim().toUpperCase() === ticketIdQuery) {
-            return respondJSON({
-              status: "success",
-              mode: "ticket",
-              tickets: [mapTicketRowToPublicStatus(row)]
-            });
-          }
-        }
-        return respondJSON({ status: "success", mode: "ticket", tickets: [] });
-      }
 
       if (g) {
         if (!s || s !== makeGroupStatusSig(g)) {
@@ -413,7 +397,7 @@ function doGet(e) {
         });
       }
 
-      return respondJSON({ status: "error", message: "請輸入叫修單號或透過群組專屬連結查詢" });
+      return respondJSON({ status: "unauthorized", message: "請透過群組專屬加密連結查詢" });
     } catch (err) {
       return respondJSON({ status: "error", message: err.toString() });
     }
