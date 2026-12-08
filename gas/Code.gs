@@ -1539,7 +1539,12 @@ function handleLineEvents(events, ticketSheet, sysSheet, ss) {
         continue;
       }
 
-      // ② 檢查通關密語與報修關鍵字 (維持：包含 888 且包含 報修/叫修/派工)
+      // ② 防止機器人產生的通知訊息被轉傳至工程群組時重複觸發建單
+      if (/【(?:客戶群組新報修通知|報修已受理登錄|叫修自動登錄成功|新叫修派工通知)】/.test(userText)) {
+        continue;
+      }
+
+      // ③ 檢查通關密語與報修關鍵字 (維持：包含 888 且包含 報修/叫修/派工)
       const hasPasscode = !LINE_PASSCODE || userText.includes(LINE_PASSCODE);
       const isRepairKeyword = /(報修|叫修|派工)/.test(userText);
 
@@ -1641,9 +1646,16 @@ function handleLineEvents(events, ticketSheet, sysSheet, ss) {
           replyLineMessage(event.replyToken, replyText);
         }
 
-        // ④ 若報修來自「客戶群組 / 其他對話」，同步推播到鎖定之通知目標（個人通知人只扣 1 則；若在工程群組內報修則不重複推播）
+        // ④ 若報修來自「客戶群組 / 其他對話」，同步推播到鎖定之通知目標（移除 888 與 叫修/報修/派工 觸發字，轉傳至工程群組絕不重複建單）
         if (notifyTargetId && !isFromEngineerGroup) {
           try {
+            const safeForwardText = userText
+              .replace(/^\s*888\s*$/gm, "")
+              .replace(/(^|\s)888(\s|$)/g, "$1$2")
+              .replace(/^\s*(?:報修|叫修|派工)[：:\s]*$/gm, "")
+              .replace(/(?:報修|叫修|派工)[：:]\s*/g, "")
+              .replace(/\n{3,}/g, "\n\n")
+              .trim();
             const engPushText =
               `🔔 【客戶群組新報修通知】\n` +
               `📣 來源群組：${sourceGroupName}\n` +
@@ -1651,8 +1663,8 @@ function handleLineEvents(events, ticketSheet, sysSheet, ss) {
               `👤 客戶：${customer}\n` +
               `🖥️ 機型：${model}\n` +
               `🔧 問題狀況：${issue}\n` +
-              `📝 原始內容：\n${userText}\n\n` +
-              `已自動寫入叫修系統「待指派」區，請安排工程師處理！`;
+              `📝 報修內容：\n${safeForwardText}\n\n` +
+              `已自動寫入系統「待指派」區，請安排工程師處理！`;
             pushLineMessage(notifyTargetId, engPushText);
             if (ss) appendPushLog(ss, `✅ 已將 ${randomId} (${sourceGroupName}) 同步推播至通知目標 (${notifyTargetId})`);
           } catch (pushErr) {
