@@ -5697,6 +5697,34 @@ window.onerror = function(msg, url, line, col, error) {
                         return;
                     }
                     try {
+                        // 階段 1：先極速抓取「未封存進行中案件」（onlyActive=1，僅 ~93KB，手機 1~2 秒內立刻出現最新派單！）
+                        const fastUrl = `${apiUrl.value}?action=getData&onlyActive=1&token=${encodeURIComponent(adminAuthToken.value)}&t=${Date.now()}`;
+                        try {
+                            const fastRes = await fetchWithRetry(fastUrl, {
+                                method: 'GET', redirect: 'follow', mode: 'cors', credentials: 'omit'
+                            }, 1, 400, 15000);
+                            const fastTxt = await fastRes.text();
+                            if (!fastTxt.trim().startsWith('<')) {
+                                const fastData = JSON.parse(fastTxt);
+                                if (fastData && fastData.status === 'unauthorized') {
+                                    handleAdminUnauthorized(fastData.message || '登入憑證已失效，請重新輸入管理者密碼。');
+                                    return;
+                                }
+                                if (fastData && fastData.status === 'success' && Array.isArray(fastData.tickets)) {
+                                    const cleanFast = fastData.tickets.filter(t => t && t.id && !deletedIds.has(String(t.id).trim()));
+                                    const fastIds = new Set(cleanFast.map(t => String(t.id).trim()));
+                                    const keptArchived = tickets.value.filter(t => t && t.isArchived && !fastIds.has(String(t.id).trim()));
+                                    tickets.value = deduplicateTickets([...mergeTickets(cleanFast, forceCloudOnly), ...keptArchived]);
+                                    if (fastData.engineers && Array.isArray(fastData.engineers) && fastData.engineers.length > 0) {
+                                        engineers.value = fastData.engineers;
+                                    }
+                                    try { localStorage.setItem("local_repair_tickets_v2", JSON.stringify(tickets.value)); } catch (e) {}
+                                    isApiConnected.value = true;
+                                }
+                            }
+                        } catch (fastErr) {}
+
+                        // 階段 2：抓取全量單據（含完整歷史封存資料，25 秒寬鬆逾時）
                         const url = `${apiUrl.value}?action=getData&token=${encodeURIComponent(adminAuthToken.value)}&t=${new Date().getTime()}`;
                         const res = await fetchWithRetry(url, {
                             method: 'GET',
@@ -5994,9 +6022,22 @@ window.onerror = function(msg, url, line, col, error) {
                         fetchInventoryFromCloud(true);
                         fetchPriceListFromCloud(true);
                     }
+                    let lastVisibleFetchAt = Date.now();
+                    const triggerResumeRefresh = () => {
+                        if (!document.hidden && isAdminAuthenticated.value && !selectedTicket.value && !showEngModal.value && !showSearchModal.value && !confirmDialog.isOpen && !viewingImage.value && !isSaving.value && !isSyncing) {
+                            if (Date.now() - lastVisibleFetchAt > 4000) {
+                                lastVisibleFetchAt = Date.now();
+                                fetchData(true);
+                            }
+                        }
+                    };
+                    document.addEventListener('visibilitychange', triggerResumeRefresh);
+                    window.addEventListener('pageshow', triggerResumeRefresh);
+                    window.addEventListener('focus', triggerResumeRefresh);
                     startKeepAlive();
                     setInterval(() => {
-                        if (isAdminAuthenticated.value && !selectedTicket.value && !showEngModal.value && !showSearchModal.value && !confirmDialog.isOpen && !viewingImage.value && !isSaving.value && !isSyncing) {
+                        if (!document.hidden && isAdminAuthenticated.value && !selectedTicket.value && !showEngModal.value && !showSearchModal.value && !confirmDialog.isOpen && !viewingImage.value && !isSaving.value && !isSyncing) {
+                            lastVisibleFetchAt = Date.now();
                             fetchData(true);
                         }
                     }, 60000);
