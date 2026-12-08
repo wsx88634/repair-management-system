@@ -1628,8 +1628,9 @@ function handleLineEvents(events, ticketSheet, sysSheet, ss) {
 
         ticketSheet.appendRow(newRow);
 
-        const engineerGroupId = getLockedEngineerGroupId(sysSheet);
-        const isFromEngineerGroup = Boolean(sourceGroupId && engineerGroupId && sourceGroupId === engineerGroupId);
+        const notifyTargetId = getLockedEngineerGroupId(sysSheet);
+        const rawLockedEngGroup = (ENGINEER_GROUP_ID && ENGINEER_GROUP_ID.trim()) || (sysSheet ? String(getSystemSetting(sysSheet, "LOCKED_ENGINEER_GROUP_ID") || "").trim() : "");
+        const isFromEngineerGroup = Boolean(sourceGroupId && ((rawLockedEngGroup && sourceGroupId === rawLockedEngGroup) || (notifyTargetId && sourceGroupId === notifyTargetId)));
 
         // ③ 只在「發送報修的那個群組」獨立回覆（免費 Reply API，附帶該群組專屬進度查詢網址）
         if (event.replyToken) {
@@ -1640,8 +1641,8 @@ function handleLineEvents(events, ticketSheet, sysSheet, ss) {
           replyLineMessage(event.replyToken, replyText);
         }
 
-        // ④ 若報修來自「客戶群組 / 其他對話」，同步推播到鎖定的「公司工程群組」（其他客戶群組看不到）
-        if (engineerGroupId && !isFromEngineerGroup) {
+        // ④ 若報修來自「客戶群組 / 其他對話」，同步推播到鎖定之通知目標（個人通知人只扣 1 則；若在工程群組內報修則不重複推播）
+        if (notifyTargetId && !isFromEngineerGroup) {
           try {
             const engPushText =
               `🔔 【客戶群組新報修通知】\n` +
@@ -1652,13 +1653,13 @@ function handleLineEvents(events, ticketSheet, sysSheet, ss) {
               `🔧 問題狀況：${issue}\n` +
               `📝 原始內容：\n${userText}\n\n` +
               `已自動寫入叫修系統「待指派」區，請安排工程師處理！`;
-            pushLineMessage(engineerGroupId, engPushText);
-            if (ss) appendPushLog(ss, `✅ 已將 ${randomId} (${sourceGroupName}) 同步推播至工程群組`);
+            pushLineMessage(notifyTargetId, engPushText);
+            if (ss) appendPushLog(ss, `✅ 已將 ${randomId} (${sourceGroupName}) 同步推播至通知目標 (${notifyTargetId})`);
           } catch (pushErr) {
-            if (ss) appendPushLog(ss, `❌ 推播至工程群組失敗 (${randomId}): ${pushErr.toString()}`);
+            if (ss) appendPushLog(ss, `❌ 推播通知失敗 (${randomId}): ${pushErr.toString()}`);
           }
-        } else if (!engineerGroupId) {
-          if (ss) appendPushLog(ss, `⚠️ 尚未綁定工程群組 ID，略過推播 (${randomId}｜來源：${sourceGroupName})。請在工程群組傳送「${BIND_ENGINEER_GROUP_CMD}」完成綁定！`);
+        } else if (!notifyTargetId) {
+          if (ss) appendPushLog(ss, `⚠️ 尚未綁定通知目標 ID，略過推播 (${randomId}｜來源：${sourceGroupName})。請私訊機器人傳送「${BIND_PERSONAL_NOTIFY_CMD}」完成綁定！`);
         }
       }
     }
