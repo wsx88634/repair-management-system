@@ -12,6 +12,7 @@ const INVENTORY_SHEET_NAME = "庫存零件主檔";
 const INVENTORY_LOG_SHEET_NAME = "庫存異動紀錄";
 const INVENTORY_ORDERS_SHEET_NAME = "庫存出貨單";
 const INVENTORY_IN_ORDERS_SHEET_NAME = "庫存進貨單";
+const INVENTORY_CATALOG_SHEET_NAME = "零件料號目錄";
 const PRICE_LIST_SHEET_NAME = "零件價格冊";
 
 // 全站後端權限驗證設定（僅存於 Google Apps Script 後端，不暴露於前端網頁）
@@ -129,7 +130,7 @@ function getInventorySheets(existingSs) {
   if (!orderSheet) {
     orderSheet = ss.insertSheet(INVENTORY_ORDERS_SHEET_NAME);
     const orderHeaders = [
-      "出貨單號", "出貨日期", "出貨店家名稱", "領料工程師/經手人", "關聯叫修單號", "備註", "品項明細 JSON", "最後更新時間"
+      "出貨單號", "出貨日期", "出貨店家名稱", "領料工程師/經手人", "關聯叫修單號", "備註", "品項明細 JSON", "最後更新時間", "倉庫分區"
     ];
     orderSheet.appendRow(orderHeaders);
     orderSheet.getRange(1, 1, 1, orderHeaders.length).setFontWeight("bold").setBackground("#0f1b44").setFontColor("#ffffff");
@@ -140,14 +141,23 @@ function getInventorySheets(existingSs) {
   if (!inOrderSheet) {
     inOrderSheet = ss.insertSheet(INVENTORY_IN_ORDERS_SHEET_NAME);
     const inOrderHeaders = [
-      "進貨單號", "進貨日期", "進貨名稱/廠商", "經手人", "備註", "品項明細 JSON", "最後更新時間"
+      "進貨單號", "進貨日期", "進貨名稱/廠商", "經手人", "備註", "品項明細 JSON", "最後更新時間", "倉庫分區"
     ];
     inOrderSheet.appendRow(inOrderHeaders);
     inOrderSheet.getRange(1, 1, 1, inOrderHeaders.length).setFontWeight("bold").setBackground("#065f46").setFontColor("#ffffff");
     inOrderSheet.setFrozenRows(1);
   }
 
-  return { ss, invSheet, logSheet, orderSheet, inOrderSheet };
+  let catalogSheet = ss.getSheetByName(INVENTORY_CATALOG_SHEET_NAME);
+  if (!catalogSheet) {
+    catalogSheet = ss.insertSheet(INVENTORY_CATALOG_SHEET_NAME);
+    const catHeaders = ["料號 (code)", "品名 (name)", "品牌分類 (category)", "單位 (measure)"];
+    catalogSheet.appendRow(catHeaders);
+    catalogSheet.getRange(1, 1, 1, catHeaders.length).setFontWeight("bold").setBackground("#1e3a5f").setFontColor("#ffffff");
+    catalogSheet.setFrozenRows(1);
+  }
+
+  return { ss, invSheet, logSheet, orderSheet, inOrderSheet, catalogSheet };
 }
 
 /**
@@ -489,7 +499,7 @@ function doGet(e) {
       if (!auth.ok) {
         return respondJSON({ status: "unauthorized", message: "未授權存取，請先登入系統" });
       }
-      const { invSheet, logSheet, orderSheet, inOrderSheet } = getInventorySheets(ss);
+      const { invSheet, logSheet, orderSheet, inOrderSheet, catalogSheet } = getInventorySheets(ss);
       const invRows = invSheet.getDataRange().getValues();
       const inventory = [];
       for (let i = 1; i < invRows.length; i++) {
@@ -549,7 +559,8 @@ function doGet(e) {
           ticketId: String(r[4] || ""),
           note: String(r[5] || ""),
           items: Array.isArray(items) ? items : [],
-          updatedAt: r[7] ? formatDate(r[7]) : ""
+          updatedAt: r[7] ? formatDate(r[7]) : "",
+          warehouse: String(r[8] || "南區倉")
         });
       }
 
@@ -567,7 +578,21 @@ function doGet(e) {
           operator: String(r[3] || ""),
           note: String(r[4] || ""),
           items: Array.isArray(items) ? items : [],
-          updatedAt: r[6] ? formatDate(r[6]) : ""
+          updatedAt: r[6] ? formatDate(r[6]) : "",
+          warehouse: String(r[7] || "南區倉")
+        });
+      }
+
+      const catRows = catalogSheet.getDataRange().getValues();
+      const inventoryCatalog = [];
+      for (let i = 1; i < catRows.length; i++) {
+        const r = catRows[i];
+        if (!r[0]) continue;
+        inventoryCatalog.push({
+          code: String(r[0] || "").trim(),
+          name: String(r[1] || "").trim(),
+          category: String(r[2] || "Rational 蒸烤箱").trim(),
+          measure: String(r[3] || "件").trim()
         });
       }
 
@@ -575,7 +600,7 @@ function doGet(e) {
         return respondJSON({ status: "success", inventory: inventory });
       }
 
-      return respondJSON({ status: "success", inventory: inventory, inventoryLogs: inventoryLogs, inventoryOrders: inventoryOrders, inventoryInOrders: inventoryInOrders });
+      return respondJSON({ status: "success", inventory: inventory, inventoryLogs: inventoryLogs, inventoryOrders: inventoryOrders, inventoryInOrders: inventoryInOrders, inventoryCatalog: inventoryCatalog });
     } catch (err) {
       return respondJSON({ status: "error", message: err.toString() });
     }
@@ -828,7 +853,7 @@ function doPost(e) {
 
     // 0.7 庫存管理：全量初始化 / 批次盤點同步 (saveInventoryAll，支援連同歷史進出貨單與異動紀錄一次寫入)
     if (body.action === "saveInventoryAll" && Array.isArray(body.inventory)) {
-      const { invSheet, logSheet, orderSheet, inOrderSheet } = getInventorySheets(ss);
+      const { invSheet, logSheet, orderSheet, inOrderSheet, catalogSheet } = getInventorySheets(ss);
       const lastRow = invSheet.getLastRow();
       if (lastRow > 1) {
         invSheet.getRange(2, 1, lastRow - 1, 14).clearContent();
@@ -1018,12 +1043,31 @@ function doPost(e) {
       return respondJSON({ status: "success", id: targetId, message: "庫存品項已刪除" });
     }
 
-    // 0.95 庫存管理：多品項出貨單新增或修改（同步更新受影響零件庫存 + 寫入出貨單 + 寫入異動紀錄）
+    // 0.94 庫存管理：儲存標準零件料號目錄 (saveInventoryCatalog，723 筆 RA-P- 蒸烤箱目錄，不污染各區常備庫存)
+    if (body.action === "saveInventoryCatalog" && Array.isArray(body.catalog)) {
+      const { catalogSheet } = getInventorySheets(ss);
+      const lastRow = catalogSheet.getLastRow();
+      if (lastRow > 1) {
+        catalogSheet.getRange(2, 1, lastRow - 1, 4).clearContent();
+      }
+      const rows = body.catalog.map(c => [
+        String(c.code || "").trim(),
+        String(c.name || "").trim(),
+        String(c.category || "Rational 蒸烤箱").trim(),
+        String(c.measure || "件").trim()
+      ]).filter(r => r[0]);
+      if (rows.length > 0) {
+        catalogSheet.getRange(2, 1, rows.length, 4).setValues(rows);
+      }
+      return respondJSON({ status: "success", count: rows.length, message: "標準料號目錄同步成功" });
+    }
+
+    // 0.95 庫存管理：多品項出貨單新增或修改（同步更新或自動建倉受影響零件 + 寫入出貨單 + 寫入異動紀錄）
     if (body.action === "saveInventoryOrder" && body.order && body.order.orderId) {
       const { invSheet, logSheet, orderSheet } = getInventorySheets(ss);
       const nowStr = formatDate(new Date());
 
-      // 1. 更新受影響之零件庫存列
+      // 1. 更新受影響之零件庫存列（若為某區首次使用的新料號則自動新增至主檔）
       if (Array.isArray(body.updatedItems) && body.updatedItems.length > 0) {
         const lastRow = invSheet.getLastRow();
         const idToRow = {};
@@ -1040,11 +1084,19 @@ function doPost(e) {
           if (rIdx) {
             invSheet.getRange(rIdx, 7).setValue(Number(p.quantity) || 0);
             invSheet.getRange(rIdx, 14).setValue(nowStr);
+          } else if (tid && p.code) {
+            invSheet.appendRow([
+              tid, String(p.code || ""), String(p.name || ""), String(p.category || "Rational 蒸烤箱"),
+              String(p.warehouse || body.order.warehouse || "南區倉"), String(p.location || ""),
+              Number(p.quantity) || 0, Number(p.min_stock) || 1, String(p.measure || "件"),
+              Number(p.price_in) || 0, Number(p.price_out) || 0, String(p.barcode || ""),
+              String(p.image_url || ""), nowStr
+            ]);
           }
         });
       }
 
-      // 2. 新增或覆寫「庫存出貨單」
+      // 2. 新增或覆寫「庫存出貨單」（含第 9 欄倉庫分區）
       const o = body.order;
       const targetOrderId = String(o.orderId).trim();
       const oLastRow = orderSheet.getLastRow();
@@ -1066,10 +1118,11 @@ function doPost(e) {
         String(o.ticketId || ""),
         String(o.note || ""),
         JSON.stringify(o.items || []),
-        nowStr
+        nowStr,
+        String(o.warehouse || "南區倉")
       ];
       if (matchedOrderRow > 0) {
-        orderSheet.getRange(matchedOrderRow, 1, 1, 8).setValues([orderRow]);
+        orderSheet.getRange(matchedOrderRow, 1, 1, 9).setValues([orderRow]);
       } else {
         orderSheet.appendRow(orderRow);
       }
@@ -1166,6 +1219,14 @@ function doPost(e) {
           if (rIdx) {
             invSheet.getRange(rIdx, 7).setValue(Number(p.quantity) || 0);
             invSheet.getRange(rIdx, 14).setValue(nowStr);
+          } else if (tid && p.code) {
+            invSheet.appendRow([
+              tid, String(p.code || ""), String(p.name || ""), String(p.category || "Rational 蒸烤箱"),
+              String(p.warehouse || body.order.warehouse || "南區倉"), String(p.location || ""),
+              Number(p.quantity) || 0, Number(p.min_stock) || 1, String(p.measure || "件"),
+              Number(p.price_in) || 0, Number(p.price_out) || 0, String(p.barcode || ""),
+              String(p.image_url || ""), nowStr
+            ]);
           }
         });
       }
@@ -1190,10 +1251,11 @@ function doPost(e) {
         String(o.operator || ""),
         String(o.note || ""),
         JSON.stringify(o.items || []),
-        nowStr
+        nowStr,
+        String(o.warehouse || "南區倉")
       ];
       if (matchedOrderRow > 0) {
-        inOrderSheet.getRange(matchedOrderRow, 1, 1, 7).setValues([orderRow]);
+        inOrderSheet.getRange(matchedOrderRow, 1, 1, 8).setValues([orderRow]);
       } else {
         inOrderSheet.appendRow(orderRow);
       }

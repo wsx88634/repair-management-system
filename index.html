@@ -2755,12 +2755,16 @@ window.onerror = function(msg, url, line, col, error) {
                                         </span>
                                     </div>
                                     <p class="text-xs text-slate-500 font-medium mt-1">
-                                        目前以「南區倉」建立 249 筆零件庫位（預留中/北區與車載備品擴充），支援即時領料綁定叫修單、盤點批次調整數量／儲位與一鍵匯出補貨清單。
+                                        北區倉為總倉，中區／南區各自獨立管理進出貨與歷史紀錄；內建蒸烤箱標準料號目錄（{{ invCatalog.length }} 筆，不佔用常備庫存清單，進出貨選用時自動建倉）。
                                     </p>
                                 </div>
                             </div>
 
                             <div class="flex flex-wrap items-center gap-2 w-full xl:w-auto justify-end">
+                                <input id="inv-catalog-file-input" type="file" accept=".json,.xlsx,.xls" class="hidden" @change="handleInvCatalogFileImport" />
+                                <button type="button" @click="triggerInvCatalogFileImport" :disabled="isInvLoading" class="bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 px-3 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 active:scale-95" title="匯入蒸烤箱標準料號目錄（不污染常備庫存清單）">
+                                    <l-icon name="book-open" class="w-3.5 h-3.5"></l-icon> 匯入料號目錄 ({{ invCatalog.length }})
+                                </button>
                                 <button type="button" @click="fetchInventoryFromCloud(false)" :disabled="isInvLoading" class="bg-slate-100 hover:bg-slate-200 text-slate-700 px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 active:scale-95">
                                     <l-icon name="refresh-cw" class="w-3.5 h-3.5" :class="isInvLoading ? 'animate-spin' : ''"></l-icon> 重新整理
                                 </button>
@@ -2788,10 +2792,12 @@ window.onerror = function(msg, url, line, col, error) {
                                     class="px-3 py-1.5 rounded-full text-xs font-extrabold transition-all border"
                                     :class="invWarehouseFilter === wh ? 'bg-[#132356] text-white border-[#132356] shadow-xs' : 'bg-white text-slate-600 border-slate-200 hover:bg-sky-50'"
                                 >
-                                    {{ wh }}
+                                    {{ wh === '北區倉' ? '北區倉（總倉）' : wh }}
                                 </button>
                             </div>
-                            <span class="text-[11px] font-bold text-slate-400">💡 提示：數量尚未核對前，可直接切換至「盤點調整」分頁快速修改各料號數量與儲位！</span>
+                            <span class="text-[11px] font-bold text-slate-500">
+                                🏢 目前檢視：<b class="text-[#0F1B44]">{{ invWarehouseFilter === '北區倉' ? '北區倉（總倉）' : invWarehouseFilter }}</b>（各區進出貨與單品紀錄皆獨立分開）
+                            </span>
                         </div>
                     </div>
 
@@ -2855,7 +2861,10 @@ window.onerror = function(msg, url, line, col, error) {
                                 <l-icon name="clipboard-check" class="w-3.5 h-3.5"></l-icon> 盤點調整（批次改數量/儲位）
                             </button>
                             <button type="button" @click="invSubTab = 'logs'" class="px-4 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition-all" :class="invSubTab === 'logs' ? 'bg-slate-800 text-white shadow-sm' : 'text-slate-600 hover:bg-white'">
-                                <l-icon name="history" class="w-3.5 h-3.5"></l-icon> 異動紀錄 ({{ invLogs.length }})
+                                <l-icon name="history" class="w-3.5 h-3.5"></l-icon> 本區異動 ({{ invFilteredLogs.length }})
+                            </button>
+                            <button type="button" @click="invSubTab = 'regional'" class="px-4 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition-all" :class="invSubTab === 'regional' ? 'bg-gradient-to-r from-[#0F1B44] to-[#0082C3] text-white shadow-sm' : 'bg-sky-50 text-[#0F1B44] border border-sky-200 hover:bg-sky-100'">
+                                <l-icon name="bar-chart-2" class="w-3.5 h-3.5"></l-icon> 📊 各區使用紀錄（倉庫查閱）
                             </button>
                         </div>
 
@@ -3034,7 +3043,7 @@ window.onerror = function(msg, url, line, col, error) {
                                             <select v-model="invInForm.pickerItemId" class="input-style py-2 text-xs font-bold">
                                                 <option value="">-- 請選擇要加入進貨單的零件 --</option>
                                                 <option v-for="p in invInOptions" :key="'in_' + p.id" :value="p.id">
-                                                    [{{ p.warehouse }}{{ p.location ? '·' + p.location : '' }}] {{ p.code }}｜{{ p.name }}（存:{{ p.quantity }} {{ p.measure }}）
+                                                    {{ p.isCatalogNew ? '[✨標準目錄新料號·' + invActiveOpWarehouse + ']' : ('[' + p.warehouse + (p.location ? '·' + p.location : '') + ']') }} {{ p.code }}｜{{ p.name }}{{ p.isCatalogNew ? '（入庫後自動建倉）' : ('（存:' + p.quantity + ' ' + p.measure + '）') }}
                                                 </option>
                                             </select>
                                         </div>
@@ -3206,7 +3215,7 @@ window.onerror = function(msg, url, line, col, error) {
                                             <select v-model="invOutForm.pickerItemId" class="input-style py-2 text-xs font-bold">
                                                 <option value="">-- 請選擇要加入出貨單的零件 --</option>
                                                 <option v-for="p in invOutOptions" :key="'out_' + p.id" :value="p.id">
-                                                    [{{ p.warehouse }}{{ p.location ? '·' + p.location : '' }}] {{ p.code }}｜{{ p.name }}（存:{{ p.quantity }} {{ p.measure }}）
+                                                    {{ p.isCatalogNew ? '[✨標準目錄新料號·' + invActiveOpWarehouse + ']' : ('[' + p.warehouse + (p.location ? '·' + p.location : '') + ']') }} {{ p.code }}｜{{ p.name }}{{ p.isCatalogNew ? '（出貨後自動建倉）' : ('（存:' + p.quantity + ' ' + p.measure + '）') }}
                                                 </option>
                                             </select>
                                         </div>
@@ -3406,6 +3415,135 @@ window.onerror = function(msg, url, line, col, error) {
                                         </tr>
                                         <tr v-if="invFilteredLogs.length === 0">
                                             <td colspan="8" class="py-10 text-center text-slate-400 font-bold">尚無符合條件之庫存異動紀錄</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <!-- 子分頁 6：各區零件使用紀錄總覽（專供倉庫查閱南區／中區／北區總倉耗用與調料） -->
+                        <div v-else-if="invSubTab === 'regional'" class="p-4 md:p-6 space-y-5">
+                            <!-- 區域耗用概況 4 大 KPI 卡片 -->
+                            <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                                <div @click="invRegionalFilter.warehouse = '全部區域'" class="rounded-2xl p-4 border cursor-pointer transition-all" :class="invRegionalFilter.warehouse === '全部區域' ? 'bg-[#0F1B44] text-white border-[#0F1B44] shadow-md' : 'bg-white border-slate-200 hover:border-sky-300'">
+                                    <div class="text-[11px] font-bold" :class="invRegionalFilter.warehouse === '全部區域' ? 'text-sky-200' : 'text-slate-500'">🌐 全部區域合計</div>
+                                    <div class="text-xl font-black mt-1">出 -{{ invRegionalKPI.all.out }} / 進 +{{ invRegionalKPI.all.in }}</div>
+                                    <div class="text-[11px] font-semibold mt-0.5" :class="invRegionalFilter.warehouse === '全部區域' ? 'text-slate-300' : 'text-slate-400'">共 {{ invRegionalKPI.all.count }} 筆異動</div>
+                                </div>
+                                <div @click="invRegionalFilter.warehouse = '南區倉'" class="rounded-2xl p-4 border cursor-pointer transition-all" :class="invRegionalFilter.warehouse === '南區倉' ? 'bg-orange-600 text-white border-orange-600 shadow-md' : 'bg-orange-50/60 border-orange-200 hover:border-orange-400'">
+                                    <div class="text-[11px] font-bold" :class="invRegionalFilter.warehouse === '南區倉' ? 'text-orange-100' : 'text-orange-800'">📍 南區倉使用統計</div>
+                                    <div class="text-xl font-black mt-1" :class="invRegionalFilter.warehouse === '南區倉' ? 'text-white' : 'text-orange-900'">出 -{{ invRegionalKPI.south.out }} / 進 +{{ invRegionalKPI.south.in }}</div>
+                                    <div class="text-[11px] font-semibold mt-0.5" :class="invRegionalFilter.warehouse === '南區倉' ? 'text-orange-100' : 'text-orange-700/80'">共 {{ invRegionalKPI.south.count }} 筆異動</div>
+                                </div>
+                                <div @click="invRegionalFilter.warehouse = '中區倉'" class="rounded-2xl p-4 border cursor-pointer transition-all" :class="invRegionalFilter.warehouse === '中區倉' ? 'bg-[#0082C3] text-white border-[#0082C3] shadow-md' : 'bg-sky-50/70 border-sky-200 hover:border-sky-400'">
+                                    <div class="text-[11px] font-bold" :class="invRegionalFilter.warehouse === '中區倉' ? 'text-sky-100' : 'text-[#0082C3]'">📍 中區倉使用統計</div>
+                                    <div class="text-xl font-black mt-1" :class="invRegionalFilter.warehouse === '中區倉' ? 'text-white' : 'text-[#0F1B44]'">出 -{{ invRegionalKPI.central.out }} / 進 +{{ invRegionalKPI.central.in }}</div>
+                                    <div class="text-[11px] font-semibold mt-0.5" :class="invRegionalFilter.warehouse === '中區倉' ? 'text-sky-100' : 'text-slate-500'">共 {{ invRegionalKPI.central.count }} 筆異動</div>
+                                </div>
+                                <div @click="invRegionalFilter.warehouse = '北區倉'" class="rounded-2xl p-4 border cursor-pointer transition-all" :class="invRegionalFilter.warehouse === '北區倉' ? 'bg-slate-800 text-white border-slate-800 shadow-md' : 'bg-slate-50 border-slate-200 hover:border-slate-400'">
+                                    <div class="text-[11px] font-bold" :class="invRegionalFilter.warehouse === '北區倉' ? 'text-slate-300' : 'text-slate-600'">🏢 北區倉（總倉）</div>
+                                    <div class="text-xl font-black mt-1" :class="invRegionalFilter.warehouse === '北區倉' ? 'text-white' : 'text-slate-800'">出 -{{ invRegionalKPI.north.out }} / 進 +{{ invRegionalKPI.north.in }}</div>
+                                    <div class="text-[11px] font-semibold mt-0.5" :class="invRegionalFilter.warehouse === '北區倉' ? 'text-slate-300' : 'text-slate-500'">共 {{ invRegionalKPI.north.count }} 筆異動</div>
+                                </div>
+                            </div>
+
+                            <!-- 篩選條件與雙視角切換列 -->
+                            <div class="bg-slate-50 border border-slate-200/80 rounded-2xl p-3.5 space-y-3">
+                                <div class="flex flex-wrap items-center justify-between gap-2">
+                                    <div class="inline-flex rounded-xl border border-slate-200 bg-white p-0.5">
+                                        <button type="button" @click="invRegionalViewMode = 'summary'" class="px-3.5 py-1.5 rounded-lg text-xs font-extrabold transition-all" :class="invRegionalViewMode === 'summary' ? 'bg-[#0F1B44] text-white shadow-2xs' : 'text-slate-600 hover:text-[#0F1B44]'">
+                                            📦 依零件各區耗用彙總 ({{ invRegionalPartSummary.length }})
+                                        </button>
+                                        <button type="button" @click="invRegionalViewMode = 'detail'" class="px-3.5 py-1.5 rounded-lg text-xs font-extrabold transition-all" :class="invRegionalViewMode === 'detail' ? 'bg-[#0F1B44] text-white shadow-2xs' : 'text-slate-600 hover:text-[#0F1B44]'">
+                                            📋 各區異動明細流水帳 ({{ invRegionalFilteredLogs.length }})
+                                        </button>
+                                    </div>
+                                    <button type="button" @click="exportRegionalUsageExcel" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-xs">
+                                        <l-icon name="file-spreadsheet" class="w-3.5 h-3.5"></l-icon> 匯出各區使用報表 Excel
+                                    </button>
+                                </div>
+
+                                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+                                    <input type="text" v-model="invRegionalFilter.keyword" placeholder="搜尋料號、品名、店家、廠商或備註..." class="input-style py-2 text-xs bg-white lg:col-span-2" />
+                                    <select v-model="invRegionalFilter.type" class="input-style py-2 text-xs font-bold bg-white">
+                                        <option value="all">全部異動類型</option>
+                                        <option value="out">僅看出貨 / 領用</option>
+                                        <option value="in">僅看進貨 / 調料</option>
+                                    </select>
+                                    <input type="date" v-model="invRegionalFilter.startDate" class="input-style py-2 text-xs font-bold bg-white" title="起始日期" />
+                                    <input type="date" v-model="invRegionalFilter.endDate" class="input-style py-2 text-xs font-bold bg-white" title="結束日期" />
+                                </div>
+                            </div>
+
+                            <!-- 視角 A：依零件各區耗用彙總（總倉一眼看各區耗量對比） -->
+                            <div v-if="invRegionalViewMode === 'summary'" class="overflow-x-auto max-h-[540px] overflow-y-auto custom-scrollbar border border-slate-200/80 rounded-2xl">
+                                <table class="w-full text-left border-collapse text-xs">
+                                    <thead class="sticky top-0 bg-slate-100 text-slate-700 z-10">
+                                        <tr class="border-b border-slate-200">
+                                            <th class="py-2.5 px-3 w-10 text-center">#</th>
+                                            <th class="py-2.5 px-3 whitespace-nowrap">料號</th>
+                                            <th class="py-2.5 px-3">品名</th>
+                                            <th class="py-2.5 px-3 text-right whitespace-nowrap text-orange-800">南區出貨</th>
+                                            <th class="py-2.5 px-3 text-right whitespace-nowrap text-[#0082C3]">中區出貨</th>
+                                            <th class="py-2.5 px-3 text-right whitespace-nowrap text-slate-700">北區出貨</th>
+                                            <th class="py-2.5 px-3 text-right whitespace-nowrap text-rose-700">總出貨量</th>
+                                            <th class="py-2.5 px-3 text-right whitespace-nowrap text-emerald-700">總進貨量</th>
+                                            <th class="py-2.5 px-3 whitespace-nowrap">最近異動日</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-slate-100">
+                                        <tr v-for="(row, rIdx) in invRegionalPartSummary" :key="'rp_' + row.code" class="hover:bg-sky-50/40">
+                                            <td class="py-2 px-3 text-center text-slate-400 font-bold">{{ rIdx + 1 }}</td>
+                                            <td class="py-2 px-3 font-mono font-black text-[#0070C0] whitespace-nowrap">{{ row.code }}</td>
+                                            <td class="py-2 px-3 font-bold text-slate-700">{{ row.name }}</td>
+                                            <td class="py-2 px-3 text-right font-black text-orange-700">{{ row.southOut > 0 ? '-' + row.southOut : '-' }}</td>
+                                            <td class="py-2 px-3 text-right font-black text-[#0082C3]">{{ row.centralOut > 0 ? '-' + row.centralOut : '-' }}</td>
+                                            <td class="py-2 px-3 text-right font-black text-slate-700">{{ row.northOut > 0 ? '-' + row.northOut : '-' }}</td>
+                                            <td class="py-2 px-3 text-right font-black text-rose-600 text-sm">{{ row.totalOut > 0 ? '-' + row.totalOut : '0' }}</td>
+                                            <td class="py-2 px-3 text-right font-black text-emerald-600">{{ row.totalIn > 0 ? '+' + row.totalIn : '0' }}</td>
+                                            <td class="py-2 px-3 font-mono text-[11px] text-slate-500 whitespace-nowrap">{{ row.lastTime }}</td>
+                                        </tr>
+                                        <tr v-if="invRegionalPartSummary.length === 0">
+                                            <td colspan="9" class="py-10 text-center text-slate-400 font-bold">查無符合條件之各區耗用紀錄</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+
+                            <!-- 視角 B：各區異動明細流水帳 -->
+                            <div v-else class="overflow-x-auto max-h-[540px] overflow-y-auto custom-scrollbar border border-slate-200/80 rounded-2xl">
+                                <table class="w-full text-left border-collapse text-xs">
+                                    <thead class="sticky top-0 bg-slate-100 text-slate-700 z-10">
+                                        <tr class="border-b border-slate-200">
+                                            <th class="py-2.5 px-2.5 whitespace-nowrap">時間 / 日期</th>
+                                            <th class="py-2.5 px-2.5 whitespace-nowrap">區域倉庫</th>
+                                            <th class="py-2.5 px-2.5 whitespace-nowrap">類型</th>
+                                            <th class="py-2.5 px-2.5">料號 / 品名</th>
+                                            <th class="py-2.5 px-2.5">對象（店家 / 廠商）</th>
+                                            <th class="py-2.5 px-2.5 text-right whitespace-nowrap">數量</th>
+                                            <th class="py-2.5 px-2.5 text-right whitespace-nowrap">該區餘額</th>
+                                            <th class="py-2.5 px-2.5">經手人 / 備註</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-slate-100">
+                                        <tr v-for="(log, lIdx) in invRegionalFilteredLogs.slice(0, 500)" :key="'rl_' + lIdx" class="hover:bg-sky-50/40">
+                                            <td class="py-2 px-2.5 font-mono text-[11px] text-slate-500 whitespace-nowrap">{{ log.time }}</td>
+                                            <td class="py-2 px-2.5 whitespace-nowrap">
+                                                <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold border" :class="(log.warehouse || '南區倉') === '南區倉' ? 'bg-orange-50 text-orange-800 border-orange-200' : ((log.warehouse || '') === '中區倉' ? 'bg-sky-50 text-[#0082C3] border-sky-200' : 'bg-slate-100 text-slate-700 border-slate-200')">
+                                                    {{ log.warehouse || '南區倉' }}
+                                                </span>
+                                            </td>
+                                            <td class="py-2 px-2.5 whitespace-nowrap">
+                                                <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold" :class="log.delta > 0 ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'">{{ log.type }}</span>
+                                            </td>
+                                            <td class="py-2 px-2.5"><b class="text-[#0070C0]">{{ log.code }}</b> <span class="text-slate-600">{{ log.name }}</span></td>
+                                            <td class="py-2 px-2.5 font-extrabold text-[#0F1B44]">{{ log.customer || '-' }}</td>
+                                            <td class="py-2 px-2.5 text-right font-black" :class="log.delta > 0 ? 'text-emerald-600' : 'text-rose-600'">{{ log.delta > 0 ? '+' + log.delta : log.delta }}</td>
+                                            <td class="py-2 px-2.5 text-right font-bold text-slate-700">{{ log.afterQty }}</td>
+                                            <td class="py-2 px-2.5 text-slate-600">{{ log.operator }} <span v-if="log.note" class="text-slate-400">· {{ log.note }}</span></td>
+                                        </tr>
+                                        <tr v-if="invRegionalFilteredLogs.length === 0">
+                                            <td colspan="8" class="py-10 text-center text-slate-400 font-bold">查無符合條件之各區異動明細</td>
                                         </tr>
                                     </tbody>
                                 </table>
@@ -3689,8 +3827,11 @@ window.onerror = function(msg, url, line, col, error) {
                 <div class="p-6 overflow-y-auto custom-scrollbar space-y-4">
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                         <div>
-                            <label class="label-style">產品料號（Code）*</label>
-                            <input type="text" v-model="invModalForm.code" placeholder="例：RA-P-16.02.062P" class="input-style font-bold" />
+                            <label class="label-style">產品料號（Code）*（支援從蒸烤箱標準目錄快選）</label>
+                            <input type="text" v-model="invModalForm.code" @change="onInvModalCodePick" list="inv-catalog-sku-list" placeholder="例：RA-P-16.02.062P" class="input-style font-bold" />
+                            <datalist id="inv-catalog-sku-list">
+                                <option v-for="c in invCatalog" :key="'catdl_' + c.code" :value="c.code">{{ c.name }}</option>
+                            </datalist>
                         </div>
                         <div>
                             <label class="label-style">品牌分類</label>
@@ -4921,7 +5062,7 @@ window.onerror = function(msg, url, line, col, error) {
                 const clearSensitiveLocalCache = () => {
                     ['local_repair_tickets_v2', 'local_repair_engineers_v2', 'local_repair_engineer_accounts_v1',
                      'local_repair_inventory_v1', 'local_repair_inventory_logs_v1', 'local_repair_inventory_orders_v1',
-                     'local_repair_inventory_in_orders_v1', 'local_repair_price_list_v1'].forEach(k => {
+                     'local_repair_inventory_in_orders_v1', 'local_repair_inv_catalog_v1', 'local_repair_price_list_v1'].forEach(k => {
                         try { localStorage.removeItem(k); } catch (e) {}
                     });
                 };
@@ -9155,6 +9296,7 @@ window.onerror = function(msg, url, line, col, error) {
                 const INV_LOGS_LOCAL_KEY = 'local_repair_inventory_logs_v1';
                 const INV_ORDERS_LOCAL_KEY = 'local_repair_inventory_orders_v1';
                 const INV_IN_ORDERS_LOCAL_KEY = 'local_repair_inventory_in_orders_v1';
+                const INV_CATALOG_LOCAL_KEY = 'local_repair_inv_catalog_v1';
                 const INV_SEED_VER_KEY = 'local_repair_inventory_seed_ver_v1';
 
                 const currentInvSeedVer = window.DEFAULT_INVENTORY_SEED_VERSION || '';
@@ -9224,17 +9366,38 @@ window.onerror = function(msg, url, line, col, error) {
                     return [];
                 };
 
+                const loadInitialInvCatalog = () => {
+                    try {
+                        const saved = localStorage.getItem(INV_CATALOG_LOCAL_KEY);
+                        if (saved) {
+                            const arr = JSON.parse(saved);
+                            if (Array.isArray(arr)) return arr;
+                        }
+                    } catch (e) {}
+                    return [];
+                };
+
                 const invItems = ref(loadInitialInventory());
                 const invLogs = ref(loadInitialInvLogs());
                 const invOrders = ref(loadInitialInvOrders());
                 const invInOrders = ref(loadInitialInvInOrders());
+                const invCatalog = ref(loadInitialInvCatalog());
                 const invCloudSynced = ref(false);
                 const isInvLoading = ref(false);
                 const invNotice = ref('');
                 const invError = ref('');
-                const invWarehouseOptions = ['南區倉', '中區倉', '北區倉', '車載備品', '全部倉庫'];
+                const invWarehouseOptions = ['南區倉', '中區倉', '北區倉', '全部倉庫'];
                 const invWarehouseFilter = ref('南區倉');
-                const invSubTab = ref('overview'); // 'overview' | 'in' | 'out' | 'check' | 'logs'
+                const invActiveOpWarehouse = computed(() => invWarehouseFilter.value === '全部倉庫' ? '南區倉' : invWarehouseFilter.value);
+                const invSubTab = ref('overview'); // 'overview' | 'in' | 'out' | 'check' | 'logs' | 'regional'
+                const invRegionalViewMode = ref('summary'); // 'summary' | 'detail'
+                const invRegionalFilter = reactive({
+                    warehouse: '全部區域',
+                    type: 'all',
+                    startDate: '',
+                    endDate: '',
+                    keyword: ''
+                });
                 const invViewMode = ref('list'); // 'list' | 'table'
                 const invSearchQuery = ref('');
                 const invCategoryFilter = ref('');
@@ -9294,6 +9457,7 @@ window.onerror = function(msg, url, line, col, error) {
                     try { localStorage.setItem(INV_LOGS_LOCAL_KEY, JSON.stringify(invLogs.value.slice(0, 2500))); } catch (e) {}
                     try { localStorage.setItem(INV_ORDERS_LOCAL_KEY, JSON.stringify(invOrders.value.slice(0, 600))); } catch (e) {}
                     try { localStorage.setItem(INV_IN_ORDERS_LOCAL_KEY, JSON.stringify(invInOrders.value.slice(0, 600))); } catch (e) {}
+                    try { localStorage.setItem(INV_CATALOG_LOCAL_KEY, JSON.stringify(invCatalog.value)); } catch (e) {}
                     if (currentInvSeedVer) {
                         try { localStorage.setItem(INV_SEED_VER_KEY, currentInvSeedVer); } catch (e) {}
                     }
@@ -9344,15 +9508,39 @@ window.onerror = function(msg, url, line, col, error) {
                     });
                 });
 
-                const invInOptions = computed(() => {
-                    const kw = String(invInForm.keyword || '').trim().toLowerCase();
-                    return invWarehouseScopedItems.value.filter(p => !kw || `${p.code} ${p.name} ${p.location}`.toLowerCase().includes(kw));
-                });
+                const buildInvOpOptions = (keywordStr) => {
+                    const kw = String(keywordStr || '').trim().toLowerCase();
+                    const tokens = kw ? kw.split(/\s+/).filter(Boolean) : [];
+                    const opWh = invActiveOpWarehouse.value;
+                    const regionalItems = invItems.value.filter(p => (p.warehouse || '南區倉') === opWh);
+                    const existingCodes = new Set(regionalItems.map(p => String(p.code || '').trim().toUpperCase()));
 
-                const invOutOptions = computed(() => {
-                    const kw = String(invOutForm.keyword || '').trim().toLowerCase();
-                    return invWarehouseScopedItems.value.filter(p => !kw || `${p.code} ${p.name} ${p.location}`.toLowerCase().includes(kw));
-                });
+                    const matchTokens = (hay) => tokens.length === 0 || tokens.every(tk => hay.includes(tk));
+                    const matchedRegional = regionalItems.filter(p => matchTokens(`${p.code} ${p.name} ${p.location}`.toLowerCase()));
+
+                    const matchedCatalog = invCatalog.value
+                        .filter(c => {
+                            const up = String(c.code || '').trim().toUpperCase();
+                            if (!up || existingCodes.has(up)) return false;
+                            return matchTokens(`${c.code} ${c.name} ${c.category || ''}`.toLowerCase());
+                        })
+                        .slice(0, tokens.length > 0 ? 150 : 80)
+                        .map(c => ({
+                            id: `__CAT__::${c.code}`,
+                            code: c.code,
+                            name: c.name || '',
+                            category: c.category || 'Rational 蒸烤箱',
+                            measure: c.measure || '件',
+                            warehouse: opWh,
+                            quantity: 0,
+                            isCatalogNew: true
+                        }));
+
+                    return [...matchedRegional, ...matchedCatalog];
+                };
+
+                const invInOptions = computed(() => buildInvOpOptions(invInForm.keyword));
+                const invOutOptions = computed(() => buildInvOpOptions(invOutForm.keyword));
 
                 const invLinkableTickets = computed(() => {
                     return tickets.value
@@ -9419,6 +9607,9 @@ window.onerror = function(msg, url, line, col, error) {
                             return;
                         }
                         if (data.status === 'success' && Array.isArray(data.inventory)) {
+                            if (Array.isArray(data.inventoryCatalog) && data.inventoryCatalog.length > 0) {
+                                invCatalog.value = data.inventoryCatalog;
+                            }
                             if (data.inventory.length > 0) {
                                 invItems.value = data.inventory;
                                 if (Array.isArray(data.inventoryLogs) && data.inventoryLogs.length > 0) invLogs.value = data.inventoryLogs;
@@ -9426,9 +9617,10 @@ window.onerror = function(msg, url, line, col, error) {
                                 if (Array.isArray(data.inventoryInOrders) && data.inventoryInOrders.length > 0) invInOrders.value = data.inventoryInOrders;
                                 invCloudSynced.value = true;
                                 persistInvLocal();
-                                if (!silent) invNotice.value = `✅ 已從雲端同步最新庫存（共 ${data.inventory.length} 筆品項、${invInOrders.value.length} 張進貨單、${invOrders.value.length} 張出貨單、${invLogs.value.length} 筆異動紀錄）！`;
+                                if (!silent) invNotice.value = `✅ 已從雲端同步最新庫存（共 ${data.inventory.length} 筆常備品項、${invCatalog.value.length} 筆標準料號目錄、${invInOrders.value.length} 張進貨單、${invOrders.value.length} 張出貨單、${invLogs.value.length} 筆異動紀錄）！`;
                             } else {
                                 invCloudSynced.value = false;
+                                persistInvLocal();
                                 if (!silent) invNotice.value = `雲端「庫存零件主檔」尚無資料，您可點上方「同步全部至雲端」一次匯入 ${invItems.value.length} 筆庫存與 ${invLogs.value.length} 筆歷史紀錄！`;
                             }
                         }
@@ -9496,10 +9688,137 @@ window.onerror = function(msg, url, line, col, error) {
                     confirmDialog.isOpen = true;
                 };
 
-                const getInvItemById = (itemId) => invItems.value.find(x => String(x.id) === String(itemId)) || null;
+                const triggerInvCatalogFileImport = () => {
+                    const el = document.getElementById('inv-catalog-file-input');
+                    if (el) { el.value = ''; el.click(); }
+                };
+
+                const handleInvCatalogFileImport = async (event) => {
+                    const file = event.target.files && event.target.files[0];
+                    if (!file) return;
+                    isInvLoading.value = true;
+                    invError.value = '';
+                    try {
+                        let imported = [];
+                        if (file.name.toLowerCase().endsWith('.json')) {
+                            const txt = await file.text();
+                            const arr = JSON.parse(txt);
+                            if (!Array.isArray(arr)) throw new Error('JSON 檔案格式不正確（需為陣列）');
+                            imported = arr.map(x => {
+                                let code = String(x.code || '').trim();
+                                if (code && !/^RA-P-/i.test(code)) code = 'RA-P-' + code;
+                                return {
+                                    code,
+                                    name: String(x.name || '').trim(),
+                                    category: String(x.category || 'Rational 蒸烤箱').trim(),
+                                    measure: String(x.measure || '件').trim()
+                                };
+                            }).filter(x => x.code);
+                        } else {
+                            if (!window.XLSX) throw new Error('Excel 解析元件尚未載入');
+                            const buf = await file.arrayBuffer();
+                            const wb = window.XLSX.read(buf, { type: 'array' });
+                            const ws = wb.Sheets[wb.SheetNames[0]];
+                            const rows = window.XLSX.utils.sheet_to_json(ws, { defval: '', raw: false });
+                            imported = rows.map(r => {
+                                let rawCode = String(r['料號'] || r['產品料號'] || r['品號'] || r['code'] || '').trim();
+                                const name = String(r['名稱'] || r['品名'] || r['品名描述'] || r['name'] || '').trim();
+                                const category = String(r['品牌分類'] || r['分類'] || r['category'] || 'Rational 蒸烤箱').trim();
+                                const measure = String(r['單位'] || r['measure'] || '件').trim();
+                                if (!rawCode) return null;
+                                if (!/^RA-P-/i.test(rawCode)) rawCode = 'RA-P-' + rawCode;
+                                return { code: rawCode, name: name || rawCode, category, measure };
+                            }).filter(Boolean);
+                        }
+                        if (!imported.length) throw new Error('檔案中找不到任何有效料號！');
+
+                        const map = new Map();
+                        invCatalog.value.forEach(c => {
+                            const k = String(c.code || '').trim().toUpperCase();
+                            if (k) map.set(k, c);
+                        });
+                        imported.forEach(c => {
+                            const k = String(c.code || '').trim().toUpperCase();
+                            if (k) map.set(k, c);
+                        });
+                        invCatalog.value = Array.from(map.values()).sort((a, b) => String(a.code || '').localeCompare(String(b.code || ''), 'en', { numeric: true }));
+                        persistInvLocal();
+
+                        await postInventoryAction({ action: 'saveInventoryCatalog', catalog: invCatalog.value });
+                        invCloudSynced.value = true;
+                        invNotice.value = `🎉 已匯入 ${imported.length} 筆蒸烤箱標準料號目錄（目前共 ${invCatalog.value.length} 筆並已同步雲端）！不會佔用常備庫存清單，進出貨選用時自動建倉。`;
+                    } catch (err) {
+                        invError.value = '料號目錄匯入提示：' + (err.message || err);
+                    } finally {
+                        isInvLoading.value = false;
+                    }
+                };
+
+                const onInvModalCodePick = () => {
+                    const code = String(invModalForm.code || '').trim().toUpperCase();
+                    if (!code) return;
+                    const found = invCatalog.value.find(c => String(c.code || '').trim().toUpperCase() === code);
+                    if (found) {
+                        if (!invModalForm.name.trim()) invModalForm.name = found.name || '';
+                        if (!invModalForm.category.trim()) invModalForm.category = found.category || 'Rational 蒸烤箱';
+                        if (!invModalForm.measure.trim()) invModalForm.measure = found.measure || '件';
+                    }
+                };
+
+                const getInvItemById = (itemId) => {
+                    const sid = String(itemId || '');
+                    if (sid.startsWith('__CAT__::')) {
+                        const code = sid.slice('__CAT__::'.length);
+                        const cat = invCatalog.value.find(c => String(c.code || '').trim().toUpperCase() === code.trim().toUpperCase());
+                        if (!cat) return null;
+                        return {
+                            id: sid,
+                            code: cat.code,
+                            name: cat.name || '',
+                            category: cat.category || 'Rational 蒸烤箱',
+                            measure: cat.measure || '件',
+                            warehouse: invActiveOpWarehouse.value,
+                            quantity: 0,
+                            isCatalogNew: true
+                        };
+                    }
+                    return invItems.value.find(x => String(x.id) === sid) || null;
+                };
+
+                const ensureRegionalInvItem = (line, targetWarehouse, nowStr) => {
+                    const wh = targetWarehouse || invActiveOpWarehouse.value || '南區倉';
+                    const sid = String(line.itemId || '');
+                    if (!sid.startsWith('__CAT__::')) {
+                        const existingById = invItems.value.find(x => String(x.id) === sid);
+                        if (existingById) return existingById;
+                    }
+                    const codeUp = String(line.code || (sid.startsWith('__CAT__::') ? sid.slice('__CAT__::'.length) : '')).trim().toUpperCase();
+                    const existingRegional = invItems.value.find(x => (x.warehouse || '南區倉') === wh && String(x.code || '').trim().toUpperCase() === codeUp);
+                    if (existingRegional) return existingRegional;
+
+                    const cat = invCatalog.value.find(c => String(c.code || '').trim().toUpperCase() === codeUp);
+                    const newItem = {
+                        id: 'INV-' + Date.now() + '-' + Math.floor(100 + Math.random() * 900),
+                        code: (cat && cat.code) || line.code || codeUp,
+                        name: (cat && cat.name) || line.name || codeUp,
+                        category: (cat && cat.category) || 'Rational 蒸烤箱',
+                        warehouse: wh,
+                        location: '',
+                        quantity: 0,
+                        min_stock: 1,
+                        measure: (cat && cat.measure) || line.measure || '件',
+                        price_in: 0,
+                        price_out: 0,
+                        barcode: '',
+                        image_url: '',
+                        updated_at: nowStr || invNowStr()
+                    };
+                    invItems.value.unshift(newItem);
+                    return newItem;
+                };
 
                 const addInvInLineItem = () => {
-                    const p = invItems.value.find(x => String(x.id) === String(invInForm.pickerItemId));
+                    const p = getInvItemById(invInForm.pickerItemId);
                     const qty = Math.max(1, Number(invInForm.pickerQty) || 1);
                     if (!p) return;
                     const existing = invInForm.items.find(it => String(it.itemId) === String(p.id));
@@ -9511,7 +9830,7 @@ window.onerror = function(msg, url, line, col, error) {
                             code: p.code || '',
                             name: p.name || '',
                             measure: p.measure || '件',
-                            warehouse: p.warehouse || '南區倉',
+                            warehouse: invActiveOpWarehouse.value,
                             qty
                         });
                     }
@@ -9589,6 +9908,7 @@ window.onerror = function(msg, url, line, col, error) {
                             : `IN-${(invInForm.inDate || getTodayIso()).replace(/-/g, '')}-${String(Math.floor(100 + Math.random() * 900))}`;
 
                         const oldOrd = isEdit ? invInOrders.value.find(o => o.orderId === orderId) : null;
+                        const opWh = (oldOrd && oldOrd.warehouse) ? oldOrd.warehouse : invActiveOpWarehouse.value;
                         const oldQtyMap = {};
                         if (oldOrd && Array.isArray(oldOrd.items)) {
                             oldOrd.items.forEach(it => {
@@ -9599,13 +9919,15 @@ window.onerror = function(msg, url, line, col, error) {
                         const newQtyMap = {};
                         const cleanItems = invInForm.items.map(it => {
                             const q = Math.max(1, Number(it.qty) || 1);
-                            newQtyMap[String(it.itemId)] = (newQtyMap[String(it.itemId)] || 0) + q;
+                            const ensured = ensureRegionalInvItem(it, opWh, nowStr);
+                            const realId = String(ensured.id);
+                            newQtyMap[realId] = (newQtyMap[realId] || 0) + q;
                             return {
-                                itemId: String(it.itemId),
-                                code: it.code || '',
-                                name: it.name || '',
-                                measure: it.measure || '件',
-                                warehouse: it.warehouse || '南區倉',
+                                itemId: realId,
+                                code: ensured.code || it.code || '',
+                                name: ensured.name || it.name || '',
+                                measure: ensured.measure || it.measure || '件',
+                                warehouse: opWh,
                                 qty: q
                             };
                         });
@@ -9623,11 +9945,11 @@ window.onerror = function(msg, url, line, col, error) {
                             if (delta !== 0) {
                                 p.quantity = Math.max(0, Number(p.quantity || 0) + delta);
                                 p.updated_at = nowStr;
-                                updatedItems.push({ id: p.id, quantity: p.quantity });
+                                updatedItems.push({ ...p });
                                 const logEntry = {
                                     time: `${invInForm.inDate || getTodayIso()} ${nowStr.split(' ')[1] || '00:00:00'}`,
                                     type: isEdit ? '進貨修改' : '進貨',
-                                    warehouse: p.warehouse || '南區倉',
+                                    warehouse: p.warehouse || opWh,
                                     code: p.code || '',
                                     name: p.name || '',
                                     delta,
@@ -9648,6 +9970,7 @@ window.onerror = function(msg, url, line, col, error) {
                             supplier: invInForm.supplier.trim(),
                             operator: invInForm.operator || '管理者',
                             note: invInForm.note.trim(),
+                            warehouse: opWh,
                             items: cleanItems,
                             updatedAt: nowStr
                         };
@@ -9739,10 +10062,13 @@ window.onerror = function(msg, url, line, col, error) {
 
                 const invFilteredInOrders = computed(() => {
                     const kw = String(invInOrderSearch.value || '').trim().toLowerCase();
-                    if (!kw) return invInOrders.value;
+                    const whFilter = invWarehouseFilter.value;
                     return invInOrders.value.filter(o => {
+                        const ordWh = o.warehouse || ((o.items && o.items[0] && o.items[0].warehouse) ? o.items[0].warehouse : '南區倉');
+                        if (whFilter !== '全部倉庫' && ordWh !== whFilter) return false;
+                        if (!kw) return true;
                         const itemsTxt = (o.items || []).map(it => `${it.code} ${it.name}`).join(' ');
-                        const hay = `${o.orderId} ${o.inDate} ${o.supplier} ${o.operator} ${o.note} ${itemsTxt}`.toLowerCase();
+                        const hay = `${o.orderId} ${o.inDate} ${o.supplier} ${o.operator} ${o.note} ${ordWh} ${itemsTxt}`.toLowerCase();
                         return hay.includes(kw);
                     });
                 });
@@ -9764,7 +10090,23 @@ window.onerror = function(msg, url, line, col, error) {
                     }
 
                     const normCompact = (s) => String(s || '').trim().toUpperCase().replace(/[\s\-_.\/]/g, '');
-                    const allItems = invItems.value;
+                    const opWh = invActiveOpWarehouse.value;
+                    const regionalItems = invItems.value.filter(p => (p.warehouse || '南區倉') === opWh);
+                    const existingCodeSet = new Set(regionalItems.map(p => String(p.code || '').trim().toUpperCase()));
+                    const catalogVirtualItems = invCatalog.value
+                        .filter(c => c.code && !existingCodeSet.has(String(c.code).trim().toUpperCase()))
+                        .map(c => ({
+                            id: `__CAT__::${c.code}`,
+                            code: c.code,
+                            name: c.name || '',
+                            category: c.category || 'Rational 蒸烤箱',
+                            measure: c.measure || '件',
+                            warehouse: opWh,
+                            barcode: '',
+                            quantity: 0,
+                            isCatalogNew: true
+                        }));
+                    const allItems = [...regionalItems, ...catalogVirtualItems];
                     const byExactCode = new Map();
                     const byCompactCode = new Map();
                     const byBarcode = new Map();
@@ -9775,6 +10117,12 @@ window.onerror = function(msg, url, line, col, error) {
                         if (c && !byExactCode.has(c)) byExactCode.set(c, p);
                         const cc = normCompact(c);
                         if (cc && !byCompactCode.has(cc)) byCompactCode.set(cc, p);
+                        if (c.startsWith('RA-P-')) {
+                            const shortC = c.slice(5);
+                            if (shortC && !byExactCode.has(shortC)) byExactCode.set(shortC, p);
+                            const shortCC = normCompact(shortC);
+                            if (shortCC && !byCompactCode.has(shortCC)) byCompactCode.set(shortCC, p);
+                        }
                         const b = String(p.barcode || '').trim().toUpperCase();
                         if (b && !byBarcode.has(b)) byBarcode.set(b, p);
                         const n = String(p.name || '').trim().toUpperCase();
@@ -9977,7 +10325,7 @@ window.onerror = function(msg, url, line, col, error) {
                 };
 
                 const addInvOutLineItem = () => {
-                    const p = invItems.value.find(x => String(x.id) === String(invOutForm.pickerItemId));
+                    const p = getInvItemById(invOutForm.pickerItemId);
                     const qty = Math.max(1, Number(invOutForm.pickerQty) || 1);
                     if (!p) return;
                     const existing = invOutForm.items.find(it => String(it.itemId) === String(p.id));
@@ -9989,7 +10337,7 @@ window.onerror = function(msg, url, line, col, error) {
                             code: p.code || '',
                             name: p.name || '',
                             measure: p.measure || '件',
-                            warehouse: p.warehouse || '南區倉',
+                            warehouse: invActiveOpWarehouse.value,
                             qty
                         });
                     }
@@ -10077,25 +10425,32 @@ window.onerror = function(msg, url, line, col, error) {
                         const orderId = isEdit ? invOutForm.editingOrderId : ('SO-' + shipDate.replace(/-/g, '') + '-' + String(Math.floor(100 + Math.random() * 900)));
 
                         // 計算每個涉及品項的淨異動量 (編輯模式：舊單數量先退回，再扣新單數量)
+                        const oldOrd = isEdit ? invOrders.value.find(o => o.orderId === orderId) : null;
+                        const opWh = (oldOrd && oldOrd.warehouse) ? oldOrd.warehouse : invActiveOpWarehouse.value;
                         const oldQtyMap = {};
-                        if (isEdit) {
-                            const oldOrd = invOrders.value.find(o => o.orderId === orderId);
-                            if (oldOrd && Array.isArray(oldOrd.items)) {
-                                oldOrd.items.forEach(it => {
-                                    const k = String(it.itemId);
-                                    oldQtyMap[k] = (oldQtyMap[k] || 0) + (Number(it.qty) || 0);
-                                });
-                            }
+                        if (oldOrd && Array.isArray(oldOrd.items)) {
+                            oldOrd.items.forEach(it => {
+                                const k = String(it.itemId);
+                                oldQtyMap[k] = (oldQtyMap[k] || 0) + (Number(it.qty) || 0);
+                            });
                         }
 
                         const newQtyMap = {};
                         const cleanItems = invOutForm.items
                             .filter(it => Number(it.qty) > 0)
                             .map(it => {
-                                const k = String(it.itemId);
                                 const q = Math.max(1, Number(it.qty) || 1);
+                                const ensured = ensureRegionalInvItem(it, opWh, nowFull);
+                                const k = String(ensured.id);
                                 newQtyMap[k] = (newQtyMap[k] || 0) + q;
-                                return { itemId: k, code: it.code, name: it.name, measure: it.measure || '件', warehouse: it.warehouse || '南區倉', qty: q };
+                                return {
+                                    itemId: k,
+                                    code: ensured.code || it.code,
+                                    name: ensured.name || it.name,
+                                    measure: ensured.measure || it.measure || '件',
+                                    warehouse: opWh,
+                                    qty: q
+                                };
                             });
 
                         const affectedIds = new Set([...Object.keys(oldQtyMap), ...Object.keys(newQtyMap)]);
@@ -10111,11 +10466,11 @@ window.onerror = function(msg, url, line, col, error) {
                             if (delta !== 0 || !isEdit) {
                                 p.quantity = Math.max(0, (Number(p.quantity) || 0) + delta);
                                 p.updated_at = nowFull;
-                                updatedItems.push({ id: p.id, quantity: p.quantity });
+                                updatedItems.push({ ...p });
                                 const lg = {
                                     time: logTimeStr,
                                     type: isEdit ? '出貨修改' : '出貨',
-                                    warehouse: p.warehouse || '南區倉',
+                                    warehouse: p.warehouse || opWh,
                                     code: p.code,
                                     name: p.name,
                                     delta,
@@ -10137,6 +10492,7 @@ window.onerror = function(msg, url, line, col, error) {
                             operator: op,
                             ticketId: linkedTicket ? linkedTicket.id : '',
                             note: String(invOutForm.note || '').trim(),
+                            warehouse: opWh,
                             items: cleanItems,
                             updatedAt: nowFull
                         };
@@ -10230,24 +10586,30 @@ window.onerror = function(msg, url, line, col, error) {
 
                 const invFilteredOrders = computed(() => {
                     const tokens = String(invOrderSearch.value || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
-                    if (tokens.length === 0) return invOrders.value;
+                    const whFilter = invWarehouseFilter.value;
                     return invOrders.value.filter(ord => {
+                        const ordWh = ord.warehouse || ((ord.items && ord.items[0] && ord.items[0].warehouse) ? ord.items[0].warehouse : '南區倉');
+                        if (whFilter !== '全部倉庫' && ordWh !== whFilter) return false;
+                        if (tokens.length === 0) return true;
                         const itemsTxt = (ord.items || []).map(i => `${i.code} ${i.name}`).join(' ');
-                        const hay = `${ord.orderId} ${ord.shipDate} ${ord.customer} ${ord.operator} ${ord.ticketId} ${ord.note} ${itemsTxt}`.toLowerCase();
+                        const hay = `${ord.orderId} ${ord.shipDate} ${ord.customer} ${ord.operator} ${ord.ticketId} ${ord.note} ${ordWh} ${itemsTxt}`.toLowerCase();
                         return tokens.every(tk => hay.includes(tk));
                     });
                 });
 
                 const invFilteredLogs = computed(() => {
                     const tokens = String(invLogSearch.value || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
-                    if (tokens.length === 0) return invLogs.value;
+                    const whFilter = invWarehouseFilter.value;
                     return invLogs.value.filter(l => {
-                        const hay = `${l.time} ${l.type} ${l.code} ${l.name} ${l.customer || ''} ${l.ticketId || ''} ${l.operator || ''} ${l.note || ''}`.toLowerCase();
+                        const logWh = l.warehouse || '南區倉';
+                        if (whFilter !== '全部倉庫' && logWh !== whFilter) return false;
+                        if (tokens.length === 0) return true;
+                        const hay = `${l.time} ${l.type} ${logWh} ${l.code} ${l.name} ${l.customer || ''} ${l.ticketId || ''} ${l.operator || ''} ${l.note || ''}`.toLowerCase();
                         return tokens.every(tk => hay.includes(tk));
                     });
                 });
 
-                // 單一零件專屬進出貨歷史查詢 Modal
+                // 單一零件專屬進出貨歷史查詢 Modal（依該品項所屬區域倉庫嚴格隔離）
                 const openInvItemHistory = (item) => {
                     invHistoryTargetItem.value = item;
                     showInvItemHistoryModal.value = true;
@@ -10264,9 +10626,12 @@ window.onerror = function(msg, url, line, col, error) {
                 const invItemHistoryLogs = computed(() => {
                     const target = invHistoryTargetItem.value;
                     if (!target) return [];
+                    const tWh = target.warehouse || '南區倉';
                     const tCode = String(target.code || '').trim().toLowerCase();
                     const tName = String(target.name || '').trim().toLowerCase();
                     return invLogs.value.filter(l => {
+                        const lWh = l.warehouse || '南區倉';
+                        if (lWh !== tWh) return false;
                         const lCode = String(l.code || '').trim().toLowerCase();
                         const lName = String(l.name || '').trim().toLowerCase();
                         if (tCode && lCode) return lCode === tCode;
@@ -10284,6 +10649,124 @@ window.onerror = function(msg, url, line, col, error) {
                     });
                     return { totalIn, totalOut };
                 });
+
+                // 各區零件使用紀錄總覽（倉庫總倉查閱專用）
+                const invRegionalBaseLogs = computed(() => {
+                    const sd = String(invRegionalFilter.startDate || '').trim();
+                    const ed = String(invRegionalFilter.endDate || '').trim();
+                    const tokens = String(invRegionalFilter.keyword || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+                    return invLogs.value.filter(l => {
+                        const dStr = String(l.time || '').slice(0, 10);
+                        if (sd && dStr && dStr < sd) return false;
+                        if (ed && dStr && dStr > ed) return false;
+                        if (invRegionalFilter.type === 'out' && !(Number(l.delta) < 0)) return false;
+                        if (invRegionalFilter.type === 'in' && !(Number(l.delta) > 0)) return false;
+                        if (tokens.length > 0) {
+                            const hay = `${l.time} ${l.warehouse || '南區倉'} ${l.type} ${l.code} ${l.name} ${l.customer || ''} ${l.operator || ''} ${l.note || ''}`.toLowerCase();
+                            if (!tokens.every(tk => hay.includes(tk))) return false;
+                        }
+                        return true;
+                    });
+                });
+
+                const invRegionalKPI = computed(() => {
+                    const stats = {
+                        all: { out: 0, in: 0, count: 0 },
+                        south: { out: 0, in: 0, count: 0 },
+                        central: { out: 0, in: 0, count: 0 },
+                        north: { out: 0, in: 0, count: 0 }
+                    };
+                    invRegionalBaseLogs.value.forEach(l => {
+                        const wh = l.warehouse || '南區倉';
+                        const d = Number(l.delta) || 0;
+                        const addTo = (bucket) => {
+                            bucket.count++;
+                            if (d < 0) bucket.out += Math.abs(d);
+                            else if (d > 0) bucket.in += d;
+                        };
+                        addTo(stats.all);
+                        if (wh === '南區倉') addTo(stats.south);
+                        else if (wh === '中區倉') addTo(stats.central);
+                        else if (wh === '北區倉') addTo(stats.north);
+                    });
+                    return stats;
+                });
+
+                const invRegionalFilteredLogs = computed(() => {
+                    const whFilter = invRegionalFilter.warehouse;
+                    if (!whFilter || whFilter === '全部區域') return invRegionalBaseLogs.value;
+                    return invRegionalBaseLogs.value.filter(l => (l.warehouse || '南區倉') === whFilter);
+                });
+
+                const invRegionalPartSummary = computed(() => {
+                    const map = new Map();
+                    invRegionalFilteredLogs.value.forEach(l => {
+                        const code = String(l.code || '').trim() || String(l.name || '').trim();
+                        if (!code) return;
+                        if (!map.has(code)) {
+                            map.set(code, {
+                                code,
+                                name: l.name || '',
+                                southOut: 0,
+                                centralOut: 0,
+                                northOut: 0,
+                                totalOut: 0,
+                                totalIn: 0,
+                                lastTime: l.time || ''
+                            });
+                        }
+                        const row = map.get(code);
+                        if (!row.name && l.name) row.name = l.name;
+                        const wh = l.warehouse || '南區倉';
+                        const d = Number(l.delta) || 0;
+                        if (d < 0) {
+                            const absD = Math.abs(d);
+                            row.totalOut += absD;
+                            if (wh === '南區倉') row.southOut += absD;
+                            else if (wh === '中區倉') row.centralOut += absD;
+                            else if (wh === '北區倉') row.northOut += absD;
+                        } else if (d > 0) {
+                            row.totalIn += d;
+                        }
+                        if (String(l.time || '') > String(row.lastTime || '')) {
+                            row.lastTime = l.time || '';
+                        }
+                    });
+                    return Array.from(map.values()).sort((a, b) => b.totalOut - a.totalOut || b.totalIn - a.totalIn || String(a.code).localeCompare(String(b.code), 'en', { numeric: true }));
+                });
+
+                const exportRegionalUsageExcel = () => {
+                    if (!window.XLSX) { alert('Excel 匯出元件尚未載入'); return; }
+                    const wb = window.XLSX.utils.book_new();
+                    const sumRows = invRegionalPartSummary.value.map((r, i) => ({
+                        '項次': i + 1,
+                        '料號': r.code,
+                        '品名': r.name,
+                        '南區出貨': r.southOut,
+                        '中區出貨': r.centralOut,
+                        '北區出貨': r.northOut,
+                        '總出貨量': r.totalOut,
+                        '總進貨量': r.totalIn,
+                        '最近異動日': r.lastTime
+                    }));
+                    const detailRows = invRegionalFilteredLogs.value.map(l => ({
+                        '時間': l.time || '',
+                        '區域倉庫': l.warehouse || '南區倉',
+                        '異動類型': l.type || '',
+                        '料號': l.code || '',
+                        '品名': l.name || '',
+                        '對象(店家/廠商)': l.customer || '',
+                        '異動數量': Number(l.delta) || 0,
+                        '該區餘額': Number(l.afterQty) || 0,
+                        '經手人': l.operator || '',
+                        '備註': l.note || ''
+                    }));
+                    window.XLSX.utils.book_append_sheet(wb, window.XLSX.utils.json_to_sheet(sumRows.length ? sumRows : [{ '提示': '無彙總資料' }]), '依零件各區耗用彙總');
+                    window.XLSX.utils.book_append_sheet(wb, window.XLSX.utils.json_to_sheet(detailRows.length ? detailRows : [{ '提示': '無明細資料' }]), '各區異動明細流水帳');
+                    const todayCompact = getTodayIso().replace(/-/g, '');
+                    window.XLSX.writeFile(wb, `各區零件使用紀錄_${invRegionalFilter.warehouse}_${todayCompact}.xlsx`);
+                    invNotice.value = `📊 已匯出各區零件使用報表（含彙總 ${sumRows.length} 項、明細 ${detailRows.length} 筆）！`;
+                };
 
                 const submitInvStocktakeBatch = () => {
                     const changedCount = invStocktakeChangedCount.value;
@@ -10899,9 +11382,11 @@ window.onerror = function(msg, url, line, col, error) {
                     applyTicketToQuoteMaker, openQuoteMakerPage, triggerQuoteMakerTemplateUpload,
                     resetQuoteMakerToBuiltinTemplate, handleQuoteMakerTemplateUpload,
                     exportQuoteMakerExcel, exportQuoteMakerPDF, saveQuoteMakerPdfToTicket,
-                    invItems, invLogs, invOrders, invInOrders, invCloudSynced, isInvLoading, invNotice, invError,
-                    invWarehouseOptions, invWarehouseFilter, invWarehouseScopedItems, invSubTab, invViewMode, invSearchQuery, invCategoryFilter, invLowStockOnly,
+                    invItems, invLogs, invOrders, invInOrders, invCatalog, invCloudSynced, isInvLoading, invNotice, invError,
+                    invWarehouseOptions, invWarehouseFilter, invActiveOpWarehouse, invWarehouseScopedItems, invSubTab, invViewMode, invSearchQuery, invCategoryFilter, invLowStockOnly,
                     invStats, invCategorySummaries, invFilteredItems, getInvItemById,
+                    triggerInvCatalogFileImport, handleInvCatalogFileImport, onInvModalCodePick,
+                    invRegionalViewMode, invRegionalFilter, invRegionalKPI, invRegionalFilteredLogs, invRegionalPartSummary, exportRegionalUsageExcel,
                     invInForm, invInOptions, invInOrderSearch, invFilteredInOrders,
                     addInvInLineItem, removeInvInLineItem, resetInvInForm, cancelEditInvInOrder, startEditInvInOrder,
                     getInvInPreviewBaseQty, submitInvStockInOrder, confirmDeleteInvInOrder,
