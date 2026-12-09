@@ -2755,15 +2755,18 @@ window.onerror = function(msg, url, line, col, error) {
                                         </span>
                                     </div>
                                     <p class="text-xs text-slate-500 font-medium mt-1">
-                                        北區倉為總倉，中區／南區各自獨立管理進出貨與歷史紀錄；內建蒸烤箱標準料號目錄（{{ invCatalog.length }} 筆，不佔用常備庫存清單，進出貨選用時自動建倉）。
+                                        北區倉為總倉，中區／南區各自獨立管理進出貨與歷史紀錄；內建多設備標準料號目錄（{{ invCatalog.length }} 筆，支援 Excel 匯入各品牌料號，不佔用常備庫存清單，進出貨選用時自動建倉）。
                                     </p>
                                 </div>
                             </div>
 
                             <div class="flex flex-wrap items-center gap-2 w-full xl:w-auto justify-end">
-                                <input id="inv-catalog-file-input" type="file" accept=".json,.xlsx,.xls" class="hidden" @change="handleInvCatalogFileImport" />
-                                <button type="button" @click="triggerInvCatalogFileImport" :disabled="isInvLoading" class="bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 px-3 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 active:scale-95" title="匯入蒸烤箱標準料號目錄（不污染常備庫存清單）">
+                                <input id="inv-catalog-file-input" type="file" accept=".json,.xlsx,.xls,.csv" class="hidden" @change="handleInvCatalogFileImport" />
+                                <button type="button" @click="triggerInvCatalogFileImport" :disabled="isInvLoading" class="bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 px-3 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 active:scale-95" title="匯入各品牌設備之標準料號 Excel/JSON（合併新增、保留原料號、不污染常備庫存清單）">
                                     <l-icon name="book-open" class="w-3.5 h-3.5"></l-icon> 匯入料號目錄 ({{ invCatalog.length }})
+                                </button>
+                                <button type="button" @click="downloadInvCatalogTemplate" class="bg-white hover:bg-amber-50 text-amber-800 border border-amber-200 px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 active:scale-95" title="下載標準料號目錄 Excel 匯入範本">
+                                    <l-icon name="file-spreadsheet" class="w-3.5 h-3.5"></l-icon> 下載目錄範本
                                 </button>
                                 <button type="button" @click="fetchInventoryFromCloud(false)" :disabled="isInvLoading" class="bg-slate-100 hover:bg-slate-200 text-slate-700 px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 active:scale-95">
                                     <l-icon name="refresh-cw" class="w-3.5 h-3.5" :class="isInvLoading ? 'animate-spin' : ''"></l-icon> 重新整理
@@ -9800,6 +9803,20 @@ window.onerror = function(msg, url, line, col, error) {
                     confirmDialog.isOpen = true;
                 };
 
+                const downloadInvCatalogTemplate = () => {
+                    if (!window.XLSX) { alert('Excel 元件尚未載入，請稍後再試'); return; }
+                    const sampleRows = [
+                        { '料號': 'RA-P-20.02.550P', '品名': '門墊圈 Door gasket SCC 61', '品牌分類': 'Rational 蒸烤箱', '單位': '件' },
+                        { '料號': 'FR-P-123456', '品名': 'FRANKE 沖泡器密封圈（範例列，可刪除）', '品牌分類': 'FRANKE 咖啡機', '單位': '個' }
+                    ];
+                    const ws = window.XLSX.utils.json_to_sheet(sampleRows);
+                    ws['!cols'] = [{ wch: 22 }, { wch: 38 }, { wch: 20 }, { wch: 8 }];
+                    const wb = window.XLSX.utils.book_new();
+                    window.XLSX.utils.book_append_sheet(wb, ws, '標準料號目錄');
+                    window.XLSX.writeFile(wb, '標準料號目錄匯入範本.xlsx');
+                    invNotice.value = '📄 已下載「標準料號目錄匯入範本.xlsx」，填入新設備料號後點「匯入料號目錄」即可合併上傳！';
+                };
+
                 const triggerInvCatalogFileImport = () => {
                     const el = document.getElementById('inv-catalog-file-input');
                     if (el) { el.value = ''; el.click(); }
@@ -9817,12 +9834,11 @@ window.onerror = function(msg, url, line, col, error) {
                             const arr = JSON.parse(txt);
                             if (!Array.isArray(arr)) throw new Error('JSON 檔案格式不正確（需為陣列）');
                             imported = arr.map(x => {
-                                let code = String(x.code || '').trim();
-                                if (code && !/^RA-P-/i.test(code)) code = 'RA-P-' + code;
+                                const code = String(x.code || '').trim();
                                 return {
                                     code,
-                                    name: String(x.name || '').trim(),
-                                    category: String(x.category || 'Rational 蒸烤箱').trim(),
+                                    name: String(x.name || '').trim() || code,
+                                    category: String(x.category || '其它零件').trim(),
                                     measure: String(x.measure || '件').trim()
                                 };
                             }).filter(x => x.code);
@@ -9833,16 +9849,15 @@ window.onerror = function(msg, url, line, col, error) {
                             const ws = wb.Sheets[wb.SheetNames[0]];
                             const rows = window.XLSX.utils.sheet_to_json(ws, { defval: '', raw: false });
                             imported = rows.map(r => {
-                                let rawCode = String(r['料號'] || r['產品料號'] || r['品號'] || r['code'] || '').trim();
-                                const name = String(r['名稱'] || r['品名'] || r['品名描述'] || r['name'] || '').trim();
-                                const category = String(r['品牌分類'] || r['分類'] || r['category'] || 'Rational 蒸烤箱').trim();
+                                const rawCode = String(r['料號'] || r['產品料號'] || r['品號'] || r['貨號'] || r['SKU'] || r['code'] || '').trim();
+                                const name = String(r['品名'] || r['名稱'] || r['品名描述'] || r['規格'] || r['name'] || '').trim();
+                                const category = String(r['品牌分類'] || r['設備'] || r['設備名稱'] || r['分類'] || r['品牌'] || r['category'] || '其它零件').trim();
                                 const measure = String(r['單位'] || r['measure'] || '件').trim();
                                 if (!rawCode) return null;
-                                if (!/^RA-P-/i.test(rawCode)) rawCode = 'RA-P-' + rawCode;
                                 return { code: rawCode, name: name || rawCode, category, measure };
                             }).filter(Boolean);
                         }
-                        if (!imported.length) throw new Error('檔案中找不到任何有效料號！');
+                        if (!imported.length) throw new Error('檔案中找不到任何有效料號！（請確認標題列包含「料號」欄位）');
 
                         const map = new Map();
                         invCatalog.value.forEach(c => {
@@ -9858,7 +9873,7 @@ window.onerror = function(msg, url, line, col, error) {
 
                         await postInventoryAction({ action: 'saveInventoryCatalog', catalog: invCatalog.value });
                         invCloudSynced.value = true;
-                        invNotice.value = `🎉 已匯入 ${imported.length} 筆蒸烤箱標準料號目錄（目前共 ${invCatalog.value.length} 筆並已同步雲端）！不會佔用常備庫存清單，進出貨選用時自動建倉。`;
+                        invNotice.value = `🎉 已匯入 ${imported.length} 筆標準料號（目前目錄共 ${invCatalog.value.length} 筆並已同步雲端）！不會佔用常備庫存清單，進出貨選用時自動建倉。`;
                     } catch (err) {
                         invError.value = '料號目錄匯入提示：' + (err.message || err);
                     } finally {
@@ -11555,7 +11570,7 @@ window.onerror = function(msg, url, line, col, error) {
                     onInvInSearchInput, selectInvInOption, clearInvInPicker, closeInvInDropdownDelayed,
                     onInvOutSearchInput, selectInvOutOption, clearInvOutPicker, closeInvOutDropdownDelayed,
                     invStats, invCategorySummaries, invFilteredItems, getInvItemById,
-                    triggerInvCatalogFileImport, handleInvCatalogFileImport, onInvModalCodePick,
+                    triggerInvCatalogFileImport, handleInvCatalogFileImport, downloadInvCatalogTemplate, onInvModalCodePick,
                     invRegionalViewMode, invRegionalFilter, invRegionalKPI, invRegionalFilteredLogs, invRegionalPartSummary, exportRegionalUsageExcel,
                     invInForm, invInOptions, invInOrderSearch, invFilteredInOrders,
                     addInvInLineItem, removeInvInLineItem, resetInvInForm, cancelEditInvInOrder, startEditInvInOrder,
