@@ -323,6 +323,7 @@ function mapTicketRowToPublicStatus(row) {
   const engineer = String(row[4] || "未指派").trim();
   const rawStatus = String(row[6] || "未執行").trim();
   const completedDate = row[7] ? formatDateOnly(row[7]) : "";
+  const quoteState = String(row[8] || "").trim();
   const isArchived = Boolean(row[9] === true || row[9] === "TRUE" || row[9] === "true");
   const detailsStr = String(row[10] || "");
   const firstLineIssue = detailsStr.trim() ? detailsStr.trim().split("\n")[0].trim() : "";
@@ -338,13 +339,19 @@ function mapTicketRowToPublicStatus(row) {
     stageLabel = "已取消叫修";
   } else if (rawStatus === "報價") {
     stageCode = 3;
-    stageLabel = "零件報價確認中";
+    if (quoteState === "同意報價") {
+      stageLabel = "報價中（已同意報價，備料排修中）";
+    } else if (quoteState === "已報價") {
+      stageLabel = "報價中（已提供報價，待貴司確認）";
+    } else {
+      stageLabel = "報價中（評估報價中）";
+    }
   } else if (rawStatus === "未完成 / 另約時間" || rawStatus === "未完成 另約時間") {
-    stageCode = 3;
-    stageLabel = "處理中 / 另約時間複檢";
+    stageCode = 2;
+    stageLabel = "工程師安排處理（另約時間複檢）";
   } else if (engineer && engineer !== "未指派") {
     stageCode = 2;
-    stageLabel = "已指派工程師，安排前往中";
+    stageLabel = "工程師安排處理";
   }
 
   return {
@@ -355,6 +362,7 @@ function mapTicketRowToPublicStatus(row) {
     issue: issue,
     stageCode: stageCode,
     stageLabel: stageLabel,
+    quoteState: rawStatus === "報價" ? (quoteState || "未報價") : "",
     completedDate: (rawStatus === "完修" || rawStatus === "取消叫修") ? completedDate : "",
     isArchived: isArchived
   };

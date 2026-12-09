@@ -109,11 +109,18 @@
                         </div>
                     </div>
 
-                    <!-- 4 階段視覺化進度條（取消單不顯示一般進度條） -->
+                    <!-- 4 階段視覺化進度條（含「報價中」三段式報價進度顯示；取消單不顯示一般進度條） -->
                     <div v-if="t.stageCode > 0" class="pt-1">
                         <div class="grid grid-cols-4 gap-1.5">
                             <div v-for="step in stepsDef" :key="step.code" class="space-y-1.5 text-center">
+                                <!-- 報價中階段（第 3 格）若有報價狀態，以 3 小段進度條呈現 未報價 / 已報價 / 同意報價 -->
+                                <div v-if="step.code === 3 && t.stageCode === 3" class="grid grid-cols-3 gap-0.5 h-2">
+                                    <div class="rounded-l-full transition-all bg-amber-500"></div>
+                                    <div class="transition-all" :class="quoteStepLevel(t.quoteState) >= 2 ? 'bg-[#0082C3]' : 'bg-slate-200'"></div>
+                                    <div class="rounded-r-full transition-all" :class="quoteStepLevel(t.quoteState) >= 3 ? 'bg-emerald-500' : 'bg-slate-200'"></div>
+                                </div>
                                 <div
+                                    v-else
                                     class="h-2 rounded-full transition-all"
                                     :class="t.stageCode >= step.code ? (t.stageCode === 4 ? 'bg-emerald-500' : 'bg-[#0082C3]') : 'bg-slate-200'"
                                 ></div>
@@ -122,6 +129,12 @@
                                     :class="t.stageCode >= step.code ? (t.stageCode === 4 ? 'text-emerald-700' : 'text-[#0F1B44]') : 'text-slate-400'"
                                 >
                                     {{ step.label }}
+                                </div>
+                                <!-- 報價進度子狀態徽章 -->
+                                <div v-if="step.code === 3 && t.stageCode === 3" class="flex justify-center">
+                                    <span class="inline-block text-[10px] font-black px-2 py-0.5 rounded-full border leading-tight" :class="quoteBadgeClass(t.quoteState)">
+                                        {{ quoteBadgeText(t.quoteState) }}
+                                    </span>
                                 </div>
                             </div>
                         </div>
@@ -177,10 +190,28 @@
 
                 const stepsDef = [
                     { code: 1, label: '已受理' },
-                    { code: 2, label: '已指派工程師' },
-                    { code: 3, label: '處理 / 報價中' },
+                    { code: 2, label: '工程師安排處理' },
+                    { code: 3, label: '報價中' },
                     { code: 4, label: '已完修' }
                 ];
+
+                const quoteStepLevel = (qs) => {
+                    if (qs === '同意報價') return 3;
+                    if (qs === '已報價') return 2;
+                    return 1;
+                };
+
+                const quoteBadgeText = (qs) => {
+                    if (qs === '同意報價') return '同意報價';
+                    if (qs === '已報價') return '已報價';
+                    return '未報價';
+                };
+
+                const quoteBadgeClass = (qs) => {
+                    if (qs === '同意報價') return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+                    if (qs === '已報價') return 'bg-sky-50 text-[#0082C3] border-sky-200';
+                    return 'bg-amber-50 text-amber-700 border-amber-200';
+                };
 
                 const stats = computed(() => {
                     let active = 0, done = 0;
@@ -258,6 +289,7 @@
                     hasGroupParam, mode, groupName, tickets, filteredTickets, stats,
                     localSearch, statusFilter, isLoading, hasSearched, errorMsg,
                     stepsDef, stageBadgeClass, stageEmoji,
+                    quoteStepLevel, quoteBadgeText, quoteBadgeClass,
                     fetchGroupStatus
                 };
             }
