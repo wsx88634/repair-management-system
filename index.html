@@ -3095,6 +3095,7 @@ window.onerror = function(msg, url, line, col, error) {
                                                         <div class="flex items-center gap-1.5 flex-wrap">
                                                             <span class="font-mono text-xs font-black text-[#0070C0]">{{ p.code }}</span>
                                                             <span v-if="!p.isCatalogNew && p.location" class="text-[10px] font-bold bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded">{{ p.location }}</span>
+                                                            <span v-if="p.replaceCode" class="text-[10px] font-black bg-rose-100 text-rose-700 border border-rose-200 px-1.5 py-0.5 rounded-full">🔄 已被 {{ p.replaceCode }} 取代</span>
                                                         </div>
                                                         <div class="text-xs font-bold text-slate-700 truncate mt-0.5">{{ p.name }}</div>
                                                     </div>
@@ -3316,6 +3317,7 @@ window.onerror = function(msg, url, line, col, error) {
                                                         <div class="flex items-center gap-1.5 flex-wrap">
                                                             <span class="font-mono text-xs font-black text-[#0070C0]">{{ p.code }}</span>
                                                             <span v-if="!p.isCatalogNew && p.location" class="text-[10px] font-bold bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded">{{ p.location }}</span>
+                                                            <span v-if="p.replaceCode" class="text-[10px] font-black bg-rose-100 text-rose-700 border border-rose-200 px-1.5 py-0.5 rounded-full">🔄 已被 {{ p.replaceCode }} 取代</span>
                                                         </div>
                                                         <div class="text-xs font-bold text-slate-700 truncate mt-0.5">{{ p.name }}</div>
                                                     </div>
@@ -9630,28 +9632,94 @@ window.onerror = function(msg, url, line, col, error) {
                     const regionalItems = invItems.value.filter(p => (p.warehouse || '南區倉') === opWh);
                     const existingCodes = new Set(regionalItems.map(p => String(p.code || '').trim().toUpperCase()));
 
+                    // 建立取代料號對照表（整合標準目錄 + 零件價格冊）
+                    const replaceMap = new Map();
+                    invCatalog.value.forEach(c => {
+                        const k = String(c.code || '').trim().toUpperCase();
+                        const rep = String(c.replaceCode || '').trim();
+                        if (k && rep) replaceMap.set(k, rep);
+                    });
+                    if (Array.isArray(priceListItems.value)) {
+                        priceListItems.value.forEach(pl => {
+                            const rep = String(pl.replaceCode || '').trim();
+                            if (!rep) return;
+                            const k = String(pl.code || '').trim().toUpperCase();
+                            if (k && !replaceMap.has(k)) replaceMap.set(k, rep);
+                            if (k && !k.startsWith('RA-P-') && !replaceMap.has('RA-P-' + k)) {
+                                replaceMap.set('RA-P-' + k, /^RA-P-/i.test(rep) ? rep : ('RA-P-' + rep));
+                            }
+                        });
+                    }
+                    const lookupReplace = (code) => {
+                        const up = String(code || '').trim().toUpperCase();
+                        return replaceMap.get(up) || '';
+                    };
+
                     const matchTokens = (hay) => tokens.length === 0 || tokens.every(tk => hay.includes(tk));
-                    const matchedRegional = regionalItems.filter(p => matchTokens(`${p.code} ${p.name} ${p.location}`.toLowerCase()));
+                    const matchedRegional = regionalItems
+                        .filter(p => {
+                            const rep = lookupReplace(p.code);
+                            return matchTokens(`${p.code} ${p.name} ${p.location} ${rep}`.toLowerCase());
+                        })
+                        .map(p => ({ ...p, replaceCode: lookupReplace(p.code) }));
 
                     const matchedCatalog = invCatalog.value
                         .filter(c => {
                             const up = String(c.code || '').trim().toUpperCase();
                             if (!up || existingCodes.has(up)) return false;
-                            return matchTokens(`${c.code} ${c.name} ${c.category || ''}`.toLowerCase());
+                            const rep = String(c.replaceCode || '').trim() || lookupReplace(c.code);
+                            return matchTokens(`${c.code} ${c.name} ${c.category || ''} ${rep}`.toLowerCase());
                         })
                         .slice(0, tokens.length > 0 ? 150 : 80)
                         .map(c => ({
                             id: `__CAT__::${c.code}`,
                             code: c.code,
                             name: c.name || '',
-                            category: c.category || 'Rational 蒸烤箱',
+                            category: c.category || '其它零件',
                             measure: c.measure || '件',
+                            replaceCode: String(c.replaceCode || '').trim() || lookupReplace(c.code),
                             warehouse: opWh,
                             quantity: 0,
                             isCatalogNew: true
                         }));
 
-                    return [...matchedRegional, ...matchedCatalog];
+                    const combined = [...matchedRegional, ...matchedCatalog];
+                    // 若搜尋結果中包含「已被取代的舊料號」，自動順便把對應的新料號也帶入下拉清單方便直接點選
+                    if (tokens.length > 0) {
+                        const shownCodes = new Set(combined.map(x => String(x.code || '').trim().toUpperCase()));
+                        const extraNewItems = [];
+                        combined.forEach(item => {
+                            if (!item.replaceCode) return;
+                            const repUp = String(item.replaceCode).trim().toUpperCase();
+                            if (!repUp || shownCodes.has(repUp)) return;
+                            const inReg = regionalItems.find(p => String(p.code || '').trim().toUpperCase() === repUp);
+                            if (inReg) {
+                                shownCodes.add(repUp);
+                                extraNewItems.push({ ...inReg, replaceCode: lookupReplace(inReg.code) });
+                            } else {
+                                const inCat = invCatalog.value.find(c => String(c.code || '').trim().toUpperCase() === repUp);
+                                if (inCat) {
+                                    shownCodes.add(repUp);
+                                    extraNewItems.push({
+                                        id: `__CAT__::${inCat.code}`,
+                                        code: inCat.code,
+                                        name: inCat.name || '',
+                                        category: inCat.category || '其它零件',
+                                        measure: inCat.measure || '件',
+                                        replaceCode: String(inCat.replaceCode || '').trim() || lookupReplace(inCat.code),
+                                        warehouse: opWh,
+                                        quantity: 0,
+                                        isCatalogNew: true
+                                    });
+                                }
+                            }
+                        });
+                        if (extraNewItems.length > 0) {
+                            return [...extraNewItems, ...combined];
+                        }
+                    }
+
+                    return combined;
                 };
 
                 const invInOptions = computed(() => buildInvOpOptions(invInForm.keyword));
@@ -9806,15 +9874,16 @@ window.onerror = function(msg, url, line, col, error) {
                 const downloadInvCatalogTemplate = () => {
                     if (!window.XLSX) { alert('Excel 元件尚未載入，請稍後再試'); return; }
                     const sampleRows = [
-                        { '料號': 'RA-P-20.02.550P', '品名': '門墊圈 Door gasket SCC 61', '品牌分類': 'Rational 蒸烤箱', '單位': '件' },
-                        { '料號': 'FR-P-123456', '品名': 'FRANKE 沖泡器密封圈（範例列，可刪除）', '品牌分類': 'FRANKE 咖啡機', '單位': '個' }
+                        { '料號': 'RA-P-20.02.550P', '品名': '門墊圈 Door gasket SCC 61', '品牌分類': 'Rational 蒸烤箱', '單位': '件', '取代料號': '' },
+                        { '料號': 'RA-P-20.02.550', '品名': '舊款門墊圈（改料號範例，可刪除）', '品牌分類': 'Rational 蒸烤箱', '單位': '件', '取代料號': 'RA-P-20.02.550P' },
+                        { '料號': 'FR-P-123456', '品名': 'FRANKE 沖泡器密封圈（新設備範例，可刪除）', '品牌分類': 'FRANKE 咖啡機', '單位': '個', '取代料號': '' }
                     ];
                     const ws = window.XLSX.utils.json_to_sheet(sampleRows);
-                    ws['!cols'] = [{ wch: 22 }, { wch: 38 }, { wch: 20 }, { wch: 8 }];
+                    ws['!cols'] = [{ wch: 22 }, { wch: 40 }, { wch: 20 }, { wch: 8 }, { wch: 22 }];
                     const wb = window.XLSX.utils.book_new();
                     window.XLSX.utils.book_append_sheet(wb, ws, '標準料號目錄');
                     window.XLSX.writeFile(wb, '標準料號目錄匯入範本.xlsx');
-                    invNotice.value = '📄 已下載「標準料號目錄匯入範本.xlsx」，填入新設備料號後點「匯入料號目錄」即可合併上傳！';
+                    invNotice.value = '📄 已下載「標準料號目錄匯入範本.xlsx」（含「取代料號」欄位），填入後點「匯入料號目錄」即可合併上傳！';
                 };
 
                 const triggerInvCatalogFileImport = () => {
@@ -9839,7 +9908,8 @@ window.onerror = function(msg, url, line, col, error) {
                                     code,
                                     name: String(x.name || '').trim() || code,
                                     category: String(x.category || '其它零件').trim(),
-                                    measure: String(x.measure || '件').trim()
+                                    measure: String(x.measure || '件').trim(),
+                                    replaceCode: String(x.replaceCode || '').trim()
                                 };
                             }).filter(x => x.code);
                         } else {
@@ -9853,8 +9923,9 @@ window.onerror = function(msg, url, line, col, error) {
                                 const name = String(r['品名'] || r['名稱'] || r['品名描述'] || r['規格'] || r['name'] || '').trim();
                                 const category = String(r['品牌分類'] || r['設備'] || r['設備名稱'] || r['分類'] || r['品牌'] || r['category'] || '其它零件').trim();
                                 const measure = String(r['單位'] || r['measure'] || '件').trim();
+                                const replaceCode = String(r['取代料號'] || r['新料號'] || r['改料號'] || r['replaceCode'] || '').trim();
                                 if (!rawCode) return null;
-                                return { code: rawCode, name: name || rawCode, category, measure };
+                                return { code: rawCode, name: name || rawCode, category, measure, replaceCode };
                             }).filter(Boolean);
                         }
                         if (!imported.length) throw new Error('檔案中找不到任何有效料號！（請確認標題列包含「料號」欄位）');

@@ -151,10 +151,12 @@ function getInventorySheets(existingSs) {
   let catalogSheet = ss.getSheetByName(INVENTORY_CATALOG_SHEET_NAME);
   if (!catalogSheet) {
     catalogSheet = ss.insertSheet(INVENTORY_CATALOG_SHEET_NAME);
-    const catHeaders = ["料號 (code)", "品名 (name)", "品牌分類 (category)", "單位 (measure)"];
+    const catHeaders = ["料號 (code)", "品名 (name)", "品牌分類 (category)", "單位 (measure)", "取代料號 (replaceCode)"];
     catalogSheet.appendRow(catHeaders);
     catalogSheet.getRange(1, 1, 1, catHeaders.length).setFontWeight("bold").setBackground("#1e3a5f").setFontColor("#ffffff");
     catalogSheet.setFrozenRows(1);
+  } else if (catalogSheet.getLastColumn() < 5) {
+    catalogSheet.getRange(1, 5).setValue("取代料號 (replaceCode)").setFontWeight("bold").setBackground("#1e3a5f").setFontColor("#ffffff");
   }
 
   return { ss, invSheet, logSheet, orderSheet, inOrderSheet, catalogSheet };
@@ -599,8 +601,9 @@ function doGet(e) {
         inventoryCatalog.push({
           code: String(r[0] || "").trim(),
           name: String(r[1] || "").trim(),
-          category: String(r[2] || "Rational 蒸烤箱").trim(),
-          measure: String(r[3] || "件").trim()
+          category: String(r[2] || "其它零件").trim(),
+          measure: String(r[3] || "件").trim(),
+          replaceCode: String(r[4] || "").trim()
         });
       }
 
@@ -1056,16 +1059,17 @@ function doPost(e) {
       const { catalogSheet } = getInventorySheets(ss);
       const lastRow = catalogSheet.getLastRow();
       if (lastRow > 1) {
-        catalogSheet.getRange(2, 1, lastRow - 1, 4).clearContent();
+        catalogSheet.getRange(2, 1, lastRow - 1, 5).clearContent();
       }
       const rows = body.catalog.map(c => [
         String(c.code || "").trim(),
         String(c.name || "").trim(),
-        String(c.category || "Rational 蒸烤箱").trim(),
-        String(c.measure || "件").trim()
+        String(c.category || "其它零件").trim(),
+        String(c.measure || "件").trim(),
+        String(c.replaceCode || "").trim()
       ]).filter(r => r[0]);
       if (rows.length > 0) {
-        catalogSheet.getRange(2, 1, rows.length, 4).setValues(rows);
+        catalogSheet.getRange(2, 1, rows.length, 5).setValues(rows);
       }
       return respondJSON({ status: "success", count: rows.length, message: "標準料號目錄同步成功" });
     }
