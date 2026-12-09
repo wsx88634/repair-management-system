@@ -2365,7 +2365,7 @@ window.onerror = function(msg, url, line, col, error) {
                                 </div>
                                 <div class="sm:col-span-2">
                                     <label class="label-style">Email</label>
-                                    <input type="email" v-model="quoteMakerForm.email" placeholder="選填" class="input-style" />
+                                    <input type="text" v-model="quoteMakerForm.email" placeholder="選填" class="input-style" />
                                 </div>
                                 <div>
                                     <label class="label-style">輸出檔名（自動帶客戶名）</label>
@@ -2419,7 +2419,7 @@ window.onerror = function(msg, url, line, col, error) {
                                 </div>
                                 <div>
                                     <label class="label-style">報價有效天數</label>
-                                    <input type="number" v-model.number="quoteMakerForm.validDays" min="1" max="180" class="input-style" />
+                                    <input type="text" inputmode="numeric" v-model="quoteMakerForm.validDays" @blur="quoteMakerForm.validDays = Math.max(1, Math.min(180, Math.round(Number(quoteMakerForm.validDays) || 15)))" class="input-style" />
                                 </div>
                                 <div class="pt-2 border-t border-slate-100">
                                     <label class="label-style text-teal-700">經理姓名（Excel E53，可修改）</label>
@@ -2462,14 +2462,14 @@ window.onerror = function(msg, url, line, col, error) {
                             </div>
                         </div>
 
-                        <div class="overflow-x-auto">
+                        <div class="overflow-x-auto md:overflow-visible">
                             <table class="w-full text-left border-collapse text-xs min-w-[760px]">
                                 <thead>
                                     <tr class="bg-slate-100 text-slate-600 border-y border-slate-200">
                                         <th class="py-2 px-2 w-10 text-center font-extrabold">#</th>
-                                        <th class="py-2 px-2 font-extrabold">貨品名稱（C欄）</th>
+                                        <th class="py-2 px-2 font-extrabold">貨品名稱（C欄 · 輸入料號/品名即時搜尋帶價）</th>
                                         <th class="py-2 px-2 font-extrabold">機型 / 說明（F欄）</th>
-                                        <th class="py-2 px-2 w-20 font-extrabold">數量（I）</th>
+                                        <th class="py-2 px-2 w-28 text-center font-extrabold">數量（I · 整數）</th>
                                         <th class="py-2 px-2 w-20 font-extrabold">單位（J）</th>
                                         <th class="py-2 px-2 w-28 font-extrabold">單價（K）</th>
                                         <th class="py-2 px-2 w-28 font-extrabold">總價（M，自動/手改）</th>
@@ -2479,26 +2479,70 @@ window.onerror = function(msg, url, line, col, error) {
                                 <tbody class="divide-y divide-slate-100">
                                     <tr v-for="(item, idx) in quoteMakerForm.items" :key="idx" class="hover:bg-slate-50/70">
                                         <td class="py-2 px-2 text-center font-black text-slate-400">{{ idx + 1 }}</td>
-                                        <td class="py-1.5 px-1.5">
-                                            <input type="text" v-model="item.name" placeholder="例：20.00.399P 門膠條" class="input-style py-1.5 px-2 text-xs" />
+                                        <td class="py-1.5 px-1.5 relative">
+                                            <input
+                                                type="text"
+                                                v-model="item.name"
+                                                @focus="quoteSkuSuggestRowIdx = idx"
+                                                @input="quoteSkuSuggestRowIdx = idx"
+                                                @blur="closeQuoteSkuSuggestDelayed"
+                                                @keydown.esc="quoteSkuSuggestRowIdx = -1"
+                                                autocomplete="off"
+                                                placeholder="輸入料號或品名（例：50.00、門墊圈）即時帶出價格..."
+                                                class="input-style py-1.5 px-2 text-xs"
+                                            />
+                                            <!-- 料號模糊搜尋＋自動帶入價格即時下拉選單 -->
+                                            <div
+                                                v-if="quoteSkuSuggestRowIdx === idx && String(item.name || '').trim().length > 0 && getQuoteSkuSuggestions(item.name).length > 0"
+                                                class="absolute left-1.5 right-1.5 top-full mt-0.5 z-50 bg-white border-2 border-[#0082C3] rounded-xl shadow-2xl max-h-64 overflow-y-auto custom-scrollbar divide-y divide-slate-100 min-w-[320px]"
+                                            >
+                                                <button
+                                                    v-for="opt in getQuoteSkuSuggestions(item.name)"
+                                                    :key="'qopt_' + idx + '_' + opt.code"
+                                                    type="button"
+                                                    @mousedown.prevent="pickQuoteSkuSuggestion(item, opt)"
+                                                    class="w-full text-left px-3 py-2 hover:bg-sky-50 transition-colors flex items-center justify-between gap-2.5"
+                                                >
+                                                    <div class="min-w-0 flex-1">
+                                                        <div class="flex items-center gap-1.5 flex-wrap">
+                                                            <span class="font-mono text-xs font-black text-[#0070C0]">{{ opt.code }}</span>
+                                                            <span v-if="opt.replaceCode" class="text-[10px] font-black bg-rose-100 text-rose-700 border border-rose-200 px-1.5 py-0.5 rounded-full">🔄 改為 {{ opt.replaceCode }}</span>
+                                                            <span v-if="opt.stockQty !== null" class="text-[10px] font-bold px-1.5 py-0.5 rounded-full border" :class="opt.stockQty > 0 ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-500 border-slate-200'">存 {{ opt.stockQty }}</span>
+                                                        </div>
+                                                        <div class="text-xs font-bold text-slate-700 truncate mt-0.5">{{ opt.name }}</div>
+                                                    </div>
+                                                    <div class="shrink-0 text-right">
+                                                        <span v-if="opt.price > 0" class="inline-block font-mono text-xs font-black text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-lg">
+                                                            NT$ {{ opt.price.toLocaleString() }}
+                                                        </span>
+                                                        <span v-else class="inline-block text-[10px] font-bold text-slate-400 bg-slate-50 border border-slate-200 px-2 py-0.5 rounded-lg">
+                                                            目錄無價
+                                                        </span>
+                                                    </div>
+                                                </button>
+                                            </div>
                                         </td>
                                         <td class="py-1.5 px-1.5">
                                             <input type="text" v-model="item.model" placeholder="例：工資 / 車資 / 規格說明" class="input-style py-1.5 px-2 text-xs" />
                                         </td>
                                         <td class="py-1.5 px-1.5">
-                                            <input type="number" step="0.01" v-model="item.qty" placeholder="1" class="input-style py-1.5 px-2 text-xs text-right" />
+                                            <div class="flex items-center gap-1">
+                                                <button type="button" @click="stepQuoteItemQty(item, -1)" tabindex="-1" class="w-6 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-black text-xs shrink-0 flex items-center justify-center" title="減少 1">−</button>
+                                                <input type="text" inputmode="numeric" v-model="item.qty" @blur="normalizeQuoteIntField(item, 'qty', true)" placeholder="1" class="input-style py-1.5 px-1 text-xs text-center font-bold min-w-0 flex-1" />
+                                                <button type="button" @click="stepQuoteItemQty(item, 1)" tabindex="-1" class="w-6 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-black text-xs shrink-0 flex items-center justify-center" title="增加 1">+</button>
+                                            </div>
                                         </td>
                                         <td class="py-1.5 px-1.5">
                                             <input type="text" v-model="item.unit" placeholder="條/式/小時" class="input-style py-1.5 px-2 text-xs text-center" />
                                         </td>
                                         <td class="py-1.5 px-1.5">
-                                            <input type="number" step="1" v-model="item.price" placeholder="0" class="input-style py-1.5 px-2 text-xs text-right" />
+                                            <input type="text" inputmode="numeric" v-model="item.price" @blur="normalizeQuoteIntField(item, 'price', false)" placeholder="0" class="input-style py-1.5 px-2 text-xs text-right" />
                                         </td>
                                         <td class="py-1.5 px-1.5">
-                                            <input type="number" step="1" v-model="item.manualTotal" :placeholder="getQuoteMakerRowTotal(item) ? String(getQuoteMakerRowTotal(item)) : '自動'" class="input-style py-1.5 px-2 text-xs text-right font-bold text-[#0F1B44]" />
+                                            <input type="text" inputmode="numeric" v-model="item.manualTotal" @blur="normalizeQuoteIntField(item, 'manualTotal', false)" :placeholder="getQuoteMakerRowTotal(item) ? String(getQuoteMakerRowTotal(item)) : '自動'" class="input-style py-1.5 px-2 text-xs text-right font-bold text-[#0F1B44]" />
                                         </td>
                                         <td class="py-1.5 px-1.5 text-center">
-                                            <button type="button" @click="removeQuoteMakerItem(idx)" class="text-slate-400 hover:text-rose-600 p-1 rounded-lg hover:bg-rose-50" title="刪除此列">
+                                            <button type="button" @click="removeQuoteMakerItem(idx)" tabindex="-1" class="text-slate-400 hover:text-rose-600 p-1 rounded-lg hover:bg-rose-50" title="刪除此列">
                                                 <l-icon name="trash-2" class="w-4 h-4"></l-icon>
                                             </button>
                                         </td>
@@ -9096,7 +9140,158 @@ window.onerror = function(msg, url, line, col, error) {
                         quoteMakerSelectedTicketId.value = ticket.id;
                         applyTicketToQuoteMaker(ticket.id);
                     }
+                    if (!priceListItems.value.length) fetchPriceListFromCloud(true);
+                    if (!invItems.value.length || !invCatalog.value.length) fetchInventoryFromCloud(true);
                     window.scrollTo({ top: 0, behavior: 'smooth' });
+                };
+
+                // 報價明細料號模糊搜尋＋自動帶價＋整數數量步進＋維持中文輸入法工具
+                const quoteSkuSuggestRowIdx = ref(-1);
+
+                const closeQuoteSkuSuggestDelayed = () => {
+                    setTimeout(() => { quoteSkuSuggestRowIdx.value = -1; }, 160);
+                };
+
+                const toHalfWidthNumStr = (val) => String(val ?? '')
+                    .replace(/[０-９]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
+                    .replace(/[，,]/g, '')
+                    .trim();
+
+                const stepQuoteItemQty = (item, delta) => {
+                    const cur = Math.round(Number(toHalfWidthNumStr(item.qty)) || 0);
+                    item.qty = Math.max(1, cur + delta);
+                };
+
+                const normalizeQuoteIntField = (item, field, minOne = false) => {
+                    const raw = toHalfWidthNumStr(item[field]);
+                    if (raw === '') {
+                        item[field] = '';
+                        return;
+                    }
+                    const cleaned = raw.replace(/[^0-9.-]/g, '');
+                    const n = Number(cleaned);
+                    if (!Number.isFinite(n)) {
+                        item[field] = minOne ? 1 : '';
+                        return;
+                    }
+                    const rounded = Math.round(n);
+                    item[field] = minOne ? Math.max(1, rounded) : Math.max(0, rounded);
+                };
+
+                const quoteSkuMergedPool = computed(() => {
+                    const map = new Map();
+                    const stockByNorm = new Map();
+                    (invItems.value || []).forEach(p => {
+                        const nk = normSkuKey(p.code);
+                        if (!nk) return;
+                        const prev = stockByNorm.get(nk);
+                        const qty = Number(p.quantity) || 0;
+                        if (!prev || (p.warehouse || '南區倉') === '南區倉') {
+                            stockByNorm.set(nk, { qty, measure: p.measure || '件', priceOut: Number(p.price_out) || 0, code: p.code, name: p.name });
+                        }
+                    });
+
+                    // 1. 優先放入「零件價格冊」（含官方未稅標價與取代料號）
+                    (priceListItems.value || []).forEach(pl => {
+                        const code = String(pl.code || '').trim();
+                        const nk = normSkuKey(code);
+                        if (!nk) return;
+                        const st = stockByNorm.get(nk);
+                        map.set(nk, {
+                            code,
+                            name: String(pl.name || '').trim(),
+                            price: Number(pl.price) || (st ? st.priceOut : 0),
+                            measure: st ? st.measure : '件',
+                            stockQty: st ? st.qty : null,
+                            replaceCode: String(pl.replaceCode || '').trim(),
+                            brand: pl.brand || ''
+                        });
+                    });
+
+                    // 2. 補入「庫存主檔」中尚未出現在價格冊的料號
+                    (invItems.value || []).forEach(p => {
+                        const code = String(p.code || '').trim();
+                        const nk = normSkuKey(code);
+                        if (!nk || map.has(nk)) return;
+                        map.set(nk, {
+                            code,
+                            name: String(p.name || '').trim(),
+                            price: Number(p.price_out) || 0,
+                            measure: p.measure || '件',
+                            stockQty: Number(p.quantity) || 0,
+                            replaceCode: '',
+                            brand: p.category || ''
+                        });
+                    });
+
+                    // 3. 補入「標準料號目錄」中尚未收錄的料號
+                    (invCatalog.value || []).forEach(c => {
+                        const code = String(c.code || '').trim();
+                        const nk = normSkuKey(code);
+                        if (!nk) return;
+                        if (map.has(nk)) {
+                            const existing = map.get(nk);
+                            if (!existing.replaceCode && c.replaceCode) existing.replaceCode = String(c.replaceCode).trim();
+                            return;
+                        }
+                        map.set(nk, {
+                            code,
+                            name: String(c.name || '').trim(),
+                            price: 0,
+                            measure: c.measure || '件',
+                            stockQty: null,
+                            replaceCode: String(c.replaceCode || '').trim(),
+                            brand: c.category || ''
+                        });
+                    });
+
+                    return Array.from(map.values());
+                });
+
+                const getQuoteSkuSuggestions = (query) => {
+                    const q = String(query || '').trim().toLowerCase();
+                    if (!q) return [];
+                    const tokens = q.split(/\s+/).filter(Boolean);
+                    const pool = quoteSkuMergedPool.value;
+                    const scored = [];
+
+                    for (let i = 0; i < pool.length; i++) {
+                        const it = pool[i];
+                        const codeLow = String(it.code || '').toLowerCase();
+                        const normCode = normSkuKey(it.code).toLowerCase();
+                        const hay = `${codeLow} ${normCode} ${String(it.name || '').toLowerCase()} ${String(it.replaceCode || '').toLowerCase()} ${String(it.brand || '').toLowerCase()}`;
+                        const ok = tokens.every(tk => {
+                            const tkNorm = tk.replace(/^ra-p-/, '').replace(/[\s\-_.]/g, '');
+                            return hay.includes(tk) || (tkNorm.length >= 2 && normCode.includes(tkNorm));
+                        });
+                        if (!ok) continue;
+
+                        let score = 0;
+                        if (codeLow === q || normCode === q.replace(/^ra-p-/, '').replace(/[\s\-_.]/g, '')) score += 100;
+                        else if (codeLow.startsWith(q) || normCode.startsWith(q.replace(/^ra-p-/, '').replace(/[\s\-_.]/g, ''))) score += 50;
+                        if (it.price > 0) score += 20;
+                        if (it.stockQty !== null && it.stockQty > 0) score += 10;
+                        scored.push({ it, score });
+                    }
+
+                    scored.sort((a, b) => b.score - a.score || String(a.it.code).localeCompare(String(b.it.code), 'en', { numeric: true }));
+                    return scored.slice(0, 25).map(x => x.it);
+                };
+
+                const pickQuoteSkuSuggestion = (item, opt) => {
+                    if (!item || !opt) return;
+                    item.name = `${opt.code} ${opt.name}`.trim();
+                    if (opt.price > 0) {
+                        item.price = Math.round(opt.price);
+                    }
+                    const curQty = Math.round(Number(toHalfWidthNumStr(item.qty)) || 0);
+                    item.qty = curQty > 0 ? curQty : 1;
+                    if (!item.unit) item.unit = opt.measure || '件';
+                    item.manualTotal = '';
+                    quoteSkuSuggestRowIdx.value = -1;
+                    quoteMakerStatusText.value = opt.price > 0
+                        ? `🏷️ 已帶入「${item.name}」（未稅單價 NT$ ${Math.round(opt.price).toLocaleString()}）！`
+                        : `📦 已帶入「${item.name}」（此料號尚未建置售價，請手動填入單價）。`;
                 };
 
                 const triggerQuoteMakerTemplateUpload = () => {
@@ -11632,6 +11827,8 @@ window.onerror = function(msg, url, line, col, error) {
                     isQuoteMakerBusy, showQuoteMakerPreview, quoteMakerForm, quoteMakerLinkedTicket, quoteMakerOtherActiveTickets,
                     getQuoteMakerRowTotal, quoteMakerTotals, quoteMakerValidUntil, formatRocDate, numberToTwChineseCurrency,
                     addQuoteMakerItem, addQuoteMakerPreset, removeQuoteMakerItem, resetQuoteMakerForm,
+                    quoteSkuSuggestRowIdx, closeQuoteSkuSuggestDelayed, stepQuoteItemQty, normalizeQuoteIntField,
+                    getQuoteSkuSuggestions, pickQuoteSkuSuggestion,
                     applyTicketToQuoteMaker, openQuoteMakerPage, triggerQuoteMakerTemplateUpload,
                     resetQuoteMakerToBuiltinTemplate, handleQuoteMakerTemplateUpload,
                     exportQuoteMakerExcel, exportQuoteMakerPDF, saveQuoteMakerPdfToTicket,
