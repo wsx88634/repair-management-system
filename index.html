@@ -2780,24 +2780,38 @@ window.onerror = function(msg, url, line, col, error) {
                             </div>
                         </div>
 
-                        <!-- 倉庫分區切換列 -->
-                        <div class="px-5 md:px-6 py-3 bg-slate-50/90 border-t border-slate-200/80 flex items-center justify-between flex-wrap gap-2">
-                            <div class="flex items-center gap-2 flex-wrap">
-                                <span class="text-xs font-extrabold text-slate-500">倉庫分區：</span>
+                        <!-- 倉庫分區切換列（醒目放大版，防漏看所在區域） -->
+                        <div class="px-5 md:px-6 py-4 border-t-2 flex items-center justify-between flex-wrap gap-3 transition-colors"
+                             :class="invWarehouseFilter === '南區倉' ? 'bg-orange-50/90 border-orange-300' : (invWarehouseFilter === '中區倉' ? 'bg-sky-50/90 border-sky-300' : (invWarehouseFilter === '北區倉' ? 'bg-slate-100 border-slate-400' : 'bg-indigo-50/80 border-indigo-200'))">
+                            <div class="flex items-center gap-2.5 flex-wrap">
+                                <span class="text-sm md:text-base font-black text-[#0F1B44] flex items-center gap-1.5 mr-1">
+                                    <l-icon name="map-pin" class="w-5 h-5 text-orange-600"></l-icon>
+                                    倉庫分區：
+                                </span>
                                 <button
                                     v-for="wh in invWarehouseOptions"
                                     :key="wh"
                                     type="button"
-                                    @click="invWarehouseFilter = wh"
-                                    class="px-3 py-1.5 rounded-full text-xs font-extrabold transition-all border"
-                                    :class="invWarehouseFilter === wh ? 'bg-[#132356] text-white border-[#132356] shadow-xs' : 'bg-white text-slate-600 border-slate-200 hover:bg-sky-50'"
+                                    @click="selectInvWarehouse(wh)"
+                                    class="px-5 py-2.5 rounded-2xl text-sm md:text-base font-black transition-all border-2 flex items-center gap-1.5 active:scale-95"
+                                    :class="invWarehouseFilter === wh
+                                        ? (wh === '南區倉'
+                                            ? 'bg-orange-600 text-white border-orange-600 shadow-md ring-2 ring-orange-200'
+                                            : (wh === '中區倉'
+                                                ? 'bg-[#0082C3] text-white border-[#0082C3] shadow-md ring-2 ring-sky-200'
+                                                : (wh === '北區倉'
+                                                    ? 'bg-[#0F1B44] text-white border-[#0F1B44] shadow-md ring-2 ring-slate-300'
+                                                    : 'bg-indigo-600 text-white border-indigo-600 shadow-md ring-2 ring-indigo-200')))
+                                        : 'bg-white text-slate-700 border-slate-300 hover:border-[#0082C3] hover:text-[#0F1B44] shadow-2xs'"
                                 >
-                                    {{ wh === '北區倉' ? '北區倉（總倉）' : wh }}
+                                    <span>{{ wh === '北區倉' ? '🏢 北區倉（總倉）' : (wh === '全部倉庫' ? '🌐 全部倉庫' : '📍 ' + wh) }}</span>
                                 </button>
                             </div>
-                            <span class="text-[11px] font-bold text-slate-500">
-                                🏢 目前檢視：<b class="text-[#0F1B44]">{{ invWarehouseFilter === '北區倉' ? '北區倉（總倉）' : invWarehouseFilter }}</b>（各區進出貨與單品紀錄皆獨立分開）
-                            </span>
+                            <div class="px-3.5 py-2 rounded-xl border font-extrabold text-xs md:text-sm flex items-center gap-1.5 shadow-2xs"
+                                 :class="invWarehouseFilter === '南區倉' ? 'bg-white text-orange-800 border-orange-300' : (invWarehouseFilter === '中區倉' ? 'bg-white text-[#0082C3] border-sky-300' : 'bg-white text-[#0F1B44] border-slate-300')">
+                                <span>目前操作區域：</span>
+                                <b class="text-sm md:text-base">{{ invWarehouseFilter === '北區倉' ? '北區倉（總倉）' : invWarehouseFilter }}</b>
+                            </div>
                         </div>
                     </div>
 
@@ -2846,7 +2860,7 @@ window.onerror = function(msg, url, line, col, error) {
                     </div>
 
                     <!-- 5 大作業子分頁導覽 -->
-                    <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden">
+                    <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-visible">
                         <div class="flex flex-wrap items-center gap-1.5 p-3 border-b border-slate-100 bg-slate-50/60">
                             <button type="button" @click="invSubTab = 'overview'" class="px-4 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition-all" :class="invSubTab === 'overview' ? 'bg-[#132356] text-white shadow-sm' : 'text-slate-600 hover:bg-white'">
                                 <l-icon name="list" class="w-3.5 h-3.5"></l-icon> 庫存總覽
@@ -2993,9 +3007,13 @@ window.onerror = function(msg, url, line, col, error) {
                             <!-- 上半部：新增 / 修改進貨單表單 -->
                             <div class="rounded-2xl border p-5 space-y-4 transition-all" :class="invInForm.editingOrderId ? 'bg-amber-50/60 border-amber-300 ring-2 ring-amber-200' : 'bg-emerald-50/40 border-emerald-200/80'">
                                 <div class="flex flex-wrap items-center justify-between gap-2">
-                                    <h3 class="text-base font-black flex items-center gap-2" :class="invInForm.editingOrderId ? 'text-amber-800' : 'text-emerald-700'">
+                                    <h3 class="text-base font-black flex items-center gap-2 flex-wrap" :class="invInForm.editingOrderId ? 'text-amber-800' : 'text-emerald-700'">
                                         <l-icon :name="invInForm.editingOrderId ? 'edit-3' : 'arrow-down-circle'" class="w-5 h-5"></l-icon>
                                         <span>{{ invInForm.editingOrderId ? '修改進貨單：' + invInForm.editingOrderId + '（儲存時自動依差額校正庫存）' : '新增零件進貨單（支援整批多品項料號 & Excel 直接貼上）' }}</span>
+                                        <span class="text-xs font-black px-2.5 py-0.5 rounded-full border"
+                                              :class="invActiveOpWarehouse === '南區倉' ? 'bg-orange-100 text-orange-800 border-orange-300' : (invActiveOpWarehouse === '中區倉' ? 'bg-sky-100 text-[#0082C3] border-sky-300' : 'bg-slate-200 text-slate-800 border-slate-300')">
+                                            📍 入庫區域：{{ invActiveOpWarehouse }}
+                                        </span>
                                     </h3>
                                     <button v-if="invInForm.editingOrderId" type="button" @click="cancelEditInvInOrder" class="bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 px-3 py-1.5 rounded-xl text-xs font-extrabold">
                                         ✕ 取消修改（改回新增）
@@ -3034,25 +3052,70 @@ window.onerror = function(msg, url, line, col, error) {
                                         </button>
                                     </div>
                                     <div class="grid grid-cols-1 md:grid-cols-12 gap-2 items-end">
-                                        <div class="md:col-span-3">
-                                            <label class="text-[11px] font-bold text-slate-500 block mb-1">關鍵字快篩</label>
-                                            <input type="text" v-model="invInForm.keyword" placeholder="搜料號或品名..." class="input-style py-2 text-xs" />
-                                        </div>
-                                        <div class="md:col-span-5">
-                                            <label class="text-[11px] font-bold text-slate-500 block mb-1">選擇料號 / 品名（共 {{ invInOptions.length }} 項）</label>
-                                            <select v-model="invInForm.pickerItemId" class="input-style py-2 text-xs font-bold">
-                                                <option value="">-- 請選擇要加入進貨單的零件 --</option>
-                                                <option v-for="p in invInOptions" :key="'in_' + p.id" :value="p.id">
-                                                    {{ p.isCatalogNew ? '[✨標準目錄新料號·' + invActiveOpWarehouse + ']' : ('[' + p.warehouse + (p.location ? '·' + p.location : '') + ']') }} {{ p.code }}｜{{ p.name }}{{ p.isCatalogNew ? '（入庫後自動建倉）' : ('（存:' + p.quantity + ' ' + p.measure + '）') }}
-                                                </option>
-                                            </select>
+                                        <div class="md:col-span-8 relative">
+                                            <label class="text-[11px] font-bold text-slate-500 flex items-center justify-between mb-1">
+                                                <span>🔍 搜尋並選擇料號 / 品名（輸入關鍵字即時跳出對應料號與剩餘數量，符合 {{ invInOptions.length }} 項）</span>
+                                                <span v-if="invInForm.pickerItemId && getInvItemById(invInForm.pickerItemId)" class="text-emerald-700 font-black">
+                                                    ✅ 已選：{{ getInvItemById(invInForm.pickerItemId).code }}（{{ getInvItemById(invInForm.pickerItemId).isCatalogNew ? '目錄新料號' : '現有 ' + getInvItemById(invInForm.pickerItemId).quantity + ' ' + (getInvItemById(invInForm.pickerItemId).measure || '件') }}）
+                                                </span>
+                                            </label>
+                                            <div class="relative">
+                                                <input
+                                                    type="text"
+                                                    v-model="invInForm.keyword"
+                                                    @focus="invInDropdownOpen = true"
+                                                    @input="onInvInSearchInput"
+                                                    @blur="closeInvInDropdownDelayed"
+                                                    @keydown.esc="invInDropdownOpen = false"
+                                                    placeholder="直接輸入料號或品名快篩（例：40.02、門墊圈、濾網）並點選下方項目..."
+                                                    class="input-style py-2.5 pr-9 text-xs font-bold"
+                                                    :class="invInForm.pickerItemId ? 'border-emerald-500 bg-emerald-50/30 ring-1 ring-emerald-200' : ''"
+                                                />
+                                                <button v-if="invInForm.keyword || invInForm.pickerItemId" type="button" @mousedown.prevent="clearInvInPicker" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-0.5" title="清除重選">
+                                                    <l-icon name="x" class="w-4 h-4"></l-icon>
+                                                </button>
+                                            </div>
+                                            <!-- 即時對應料號與剩餘數量下拉清單 -->
+                                            <div v-if="invInDropdownOpen" class="absolute left-0 right-0 top-full mt-1 z-50 bg-white border-2 border-emerald-300 rounded-xl shadow-xl max-h-72 overflow-y-auto custom-scrollbar divide-y divide-slate-100">
+                                                <div v-if="invInOptions.length === 0" class="px-4 py-4 text-center text-xs font-bold text-slate-400">
+                                                    查無符合「{{ invInForm.keyword }}」的料號或品名
+                                                </div>
+                                                <button
+                                                    v-for="p in invInOptions.slice(0, 80)"
+                                                    :key="'in_opt_' + p.id"
+                                                    type="button"
+                                                    @mousedown.prevent="selectInvInOption(p)"
+                                                    class="w-full text-left px-3.5 py-2.5 hover:bg-emerald-50 transition-colors flex items-center justify-between gap-3"
+                                                    :class="String(invInForm.pickerItemId) === String(p.id) ? 'bg-emerald-50/90' : ''"
+                                                >
+                                                    <div class="min-w-0 flex-1">
+                                                        <div class="flex items-center gap-1.5 flex-wrap">
+                                                            <span class="font-mono text-xs font-black text-[#0070C0]">{{ p.code }}</span>
+                                                            <span v-if="!p.isCatalogNew && p.location" class="text-[10px] font-bold bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded">{{ p.location }}</span>
+                                                        </div>
+                                                        <div class="text-xs font-bold text-slate-700 truncate mt-0.5">{{ p.name }}</div>
+                                                    </div>
+                                                    <div class="shrink-0 text-right">
+                                                        <span v-if="p.isCatalogNew" class="inline-block text-[11px] font-extrabold bg-amber-50 text-amber-800 border border-amber-200 px-2 py-0.5 rounded-full">
+                                                            ✨ 標準目錄新料號
+                                                        </span>
+                                                        <span v-else class="inline-block text-xs font-black px-2.5 py-0.5 rounded-full border"
+                                                              :class="(Number(p.quantity) || 0) > 0 ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-rose-50 text-rose-600 border-rose-200'">
+                                                            剩 {{ p.quantity }} {{ p.measure || '件' }}
+                                                        </span>
+                                                    </div>
+                                                </button>
+                                                <div v-if="invInOptions.length > 80" class="px-3 py-1.5 text-center text-[11px] font-bold text-slate-400 bg-slate-50">
+                                                    僅顯示前 80 筆，請繼續輸入料號縮小範圍（共 {{ invInOptions.length }} 筆）
+                                                </div>
+                                            </div>
                                         </div>
                                         <div class="md:col-span-2">
                                             <label class="text-[11px] font-bold text-slate-500 block mb-1">進貨數量</label>
-                                            <input type="number" v-model.number="invInForm.pickerQty" min="1" class="input-style py-2 text-xs font-black text-center" />
+                                            <input type="number" v-model.number="invInForm.pickerQty" @keydown.enter.prevent="addInvInLineItem" min="1" class="input-style py-2.5 text-xs font-black text-center" />
                                         </div>
                                         <div class="md:col-span-2">
-                                            <button type="button" @click="addInvInLineItem" :disabled="!invInForm.pickerItemId" class="w-full bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white py-2 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1">
+                                            <button type="button" @click="addInvInLineItem" :disabled="!invInForm.pickerItemId" class="w-full bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white py-2.5 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1">
                                                 <l-icon name="plus" class="w-3.5 h-3.5"></l-icon> 加入品項
                                             </button>
                                         </div>
@@ -3153,9 +3216,13 @@ window.onerror = function(msg, url, line, col, error) {
                             <!-- 上半部：新增 / 修改出貨單表單 -->
                             <div class="rounded-2xl border p-5 space-y-4 transition-all" :class="invOutForm.editingOrderId ? 'bg-amber-50/60 border-amber-300 ring-2 ring-amber-200' : 'bg-rose-50/40 border-rose-200/80'">
                                 <div class="flex flex-wrap items-center justify-between gap-2">
-                                    <h3 class="text-base font-black flex items-center gap-2" :class="invOutForm.editingOrderId ? 'text-amber-800' : 'text-rose-700'">
+                                    <h3 class="text-base font-black flex items-center gap-2 flex-wrap" :class="invOutForm.editingOrderId ? 'text-amber-800' : 'text-rose-700'">
                                         <l-icon :name="invOutForm.editingOrderId ? 'edit-3' : 'arrow-up-circle'" class="w-5 h-5"></l-icon>
                                         <span>{{ invOutForm.editingOrderId ? '修改出貨／領料單：' + invOutForm.editingOrderId + '（儲存時自動依差額回補庫存）' : '新增零件出貨／領料單（單筆可選多個品項料號）' }}</span>
+                                        <span class="text-xs font-black px-2.5 py-0.5 rounded-full border"
+                                              :class="invActiveOpWarehouse === '南區倉' ? 'bg-orange-100 text-orange-800 border-orange-300' : (invActiveOpWarehouse === '中區倉' ? 'bg-sky-100 text-[#0082C3] border-sky-300' : 'bg-slate-200 text-slate-800 border-slate-300')">
+                                            📍 扣庫區域：{{ invActiveOpWarehouse }}
+                                        </span>
                                     </h3>
                                     <button v-if="invOutForm.editingOrderId" type="button" @click="cancelEditInvOutOrder" class="bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 px-3 py-1.5 rounded-xl text-xs font-extrabold">
                                         ✕ 取消修改（改回新增）
@@ -3206,25 +3273,70 @@ window.onerror = function(msg, url, line, col, error) {
                                         </button>
                                     </div>
                                     <div class="grid grid-cols-1 md:grid-cols-12 gap-2 items-end">
-                                        <div class="md:col-span-3">
-                                            <label class="text-[11px] font-bold text-slate-500 block mb-1">關鍵字快篩</label>
-                                            <input type="text" v-model="invOutForm.keyword" placeholder="搜料號或品名..." class="input-style py-2 text-xs" />
-                                        </div>
-                                        <div class="md:col-span-5">
-                                            <label class="text-[11px] font-bold text-slate-500 block mb-1">選擇料號 / 品名（共 {{ invOutOptions.length }} 項）</label>
-                                            <select v-model="invOutForm.pickerItemId" class="input-style py-2 text-xs font-bold">
-                                                <option value="">-- 請選擇要加入出貨單的零件 --</option>
-                                                <option v-for="p in invOutOptions" :key="'out_' + p.id" :value="p.id">
-                                                    {{ p.isCatalogNew ? '[✨標準目錄新料號·' + invActiveOpWarehouse + ']' : ('[' + p.warehouse + (p.location ? '·' + p.location : '') + ']') }} {{ p.code }}｜{{ p.name }}{{ p.isCatalogNew ? '（出貨後自動建倉）' : ('（存:' + p.quantity + ' ' + p.measure + '）') }}
-                                                </option>
-                                            </select>
+                                        <div class="md:col-span-8 relative">
+                                            <label class="text-[11px] font-bold text-slate-500 flex items-center justify-between mb-1">
+                                                <span>🔍 搜尋並選擇料號 / 品名（輸入關鍵字即時跳出對應料號與剩餘數量，符合 {{ invOutOptions.length }} 項）</span>
+                                                <span v-if="invOutForm.pickerItemId && getInvItemById(invOutForm.pickerItemId)" class="text-rose-700 font-black">
+                                                    ✅ 已選：{{ getInvItemById(invOutForm.pickerItemId).code }}（{{ getInvItemById(invOutForm.pickerItemId).isCatalogNew ? '目錄新料號' : '現有 ' + getInvItemById(invOutForm.pickerItemId).quantity + ' ' + (getInvItemById(invOutForm.pickerItemId).measure || '件') }}）
+                                                </span>
+                                            </label>
+                                            <div class="relative">
+                                                <input
+                                                    type="text"
+                                                    v-model="invOutForm.keyword"
+                                                    @focus="invOutDropdownOpen = true"
+                                                    @input="onInvOutSearchInput"
+                                                    @blur="closeInvOutDropdownDelayed"
+                                                    @keydown.esc="invOutDropdownOpen = false"
+                                                    placeholder="直接輸入料號或品名快篩（例：40.02、門墊圈、濾網）並點選下方項目..."
+                                                    class="input-style py-2.5 pr-9 text-xs font-bold"
+                                                    :class="invOutForm.pickerItemId ? 'border-rose-400 bg-rose-50/30 ring-1 ring-rose-200' : ''"
+                                                />
+                                                <button v-if="invOutForm.keyword || invOutForm.pickerItemId" type="button" @mousedown.prevent="clearInvOutPicker" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-0.5" title="清除重選">
+                                                    <l-icon name="x" class="w-4 h-4"></l-icon>
+                                                </button>
+                                            </div>
+                                            <!-- 即時對應料號與剩餘數量下拉清單 -->
+                                            <div v-if="invOutDropdownOpen" class="absolute left-0 right-0 top-full mt-1 z-50 bg-white border-2 border-rose-300 rounded-xl shadow-xl max-h-72 overflow-y-auto custom-scrollbar divide-y divide-slate-100">
+                                                <div v-if="invOutOptions.length === 0" class="px-4 py-4 text-center text-xs font-bold text-slate-400">
+                                                    查無符合「{{ invOutForm.keyword }}」的料號或品名
+                                                </div>
+                                                <button
+                                                    v-for="p in invOutOptions.slice(0, 80)"
+                                                    :key="'out_opt_' + p.id"
+                                                    type="button"
+                                                    @mousedown.prevent="selectInvOutOption(p)"
+                                                    class="w-full text-left px-3.5 py-2.5 hover:bg-rose-50 transition-colors flex items-center justify-between gap-3"
+                                                    :class="String(invOutForm.pickerItemId) === String(p.id) ? 'bg-rose-50/90' : ''"
+                                                >
+                                                    <div class="min-w-0 flex-1">
+                                                        <div class="flex items-center gap-1.5 flex-wrap">
+                                                            <span class="font-mono text-xs font-black text-[#0070C0]">{{ p.code }}</span>
+                                                            <span v-if="!p.isCatalogNew && p.location" class="text-[10px] font-bold bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded">{{ p.location }}</span>
+                                                        </div>
+                                                        <div class="text-xs font-bold text-slate-700 truncate mt-0.5">{{ p.name }}</div>
+                                                    </div>
+                                                    <div class="shrink-0 text-right">
+                                                        <span v-if="p.isCatalogNew" class="inline-block text-[11px] font-extrabold bg-amber-50 text-amber-800 border border-amber-200 px-2 py-0.5 rounded-full">
+                                                            ✨ 標準目錄新料號
+                                                        </span>
+                                                        <span v-else class="inline-block text-xs font-black px-2.5 py-0.5 rounded-full border"
+                                                              :class="(Number(p.quantity) || 0) > 0 ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-rose-50 text-rose-600 border-rose-200'">
+                                                            剩 {{ p.quantity }} {{ p.measure || '件' }}
+                                                        </span>
+                                                    </div>
+                                                </button>
+                                                <div v-if="invOutOptions.length > 80" class="px-3 py-1.5 text-center text-[11px] font-bold text-slate-400 bg-slate-50">
+                                                    僅顯示前 80 筆，請繼續輸入料號縮小範圍（共 {{ invOutOptions.length }} 筆）
+                                                </div>
+                                            </div>
                                         </div>
                                         <div class="md:col-span-2">
                                             <label class="text-[11px] font-bold text-slate-500 block mb-1">出貨數量</label>
-                                            <input type="number" v-model.number="invOutForm.pickerQty" min="1" class="input-style py-2 text-xs font-black text-center" />
+                                            <input type="number" v-model.number="invOutForm.pickerQty" @keydown.enter.prevent="addInvOutLineItem" min="1" class="input-style py-2.5 text-xs font-black text-center" />
                                         </div>
                                         <div class="md:col-span-2">
-                                            <button type="button" @click="addInvOutLineItem" :disabled="!invOutForm.pickerItemId" class="w-full bg-[#132356] hover:bg-[#0F1B44] disabled:bg-slate-300 text-white py-2 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1">
+                                            <button type="button" @click="addInvOutLineItem" :disabled="!invOutForm.pickerItemId" class="w-full bg-[#132356] hover:bg-[#0F1B44] disabled:bg-slate-300 text-white py-2.5 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1">
                                                 <l-icon name="plus" class="w-3.5 h-3.5"></l-icon> 加入品項
                                             </button>
                                         </div>
@@ -9817,6 +9929,57 @@ window.onerror = function(msg, url, line, col, error) {
                     return newItem;
                 };
 
+                const invInDropdownOpen = ref(false);
+                const invOutDropdownOpen = ref(false);
+
+                const selectInvWarehouse = (wh) => {
+                    invWarehouseFilter.value = wh;
+                    invInForm.pickerItemId = '';
+                    invInForm.keyword = '';
+                    invInDropdownOpen.value = false;
+                    invOutForm.pickerItemId = '';
+                    invOutForm.keyword = '';
+                    invOutDropdownOpen.value = false;
+                };
+
+                const onInvInSearchInput = () => {
+                    invInForm.pickerItemId = '';
+                    invInDropdownOpen.value = true;
+                };
+                const selectInvInOption = (p) => {
+                    if (!p) return;
+                    invInForm.pickerItemId = String(p.id);
+                    invInForm.keyword = `${p.code}｜${p.name}`;
+                    invInDropdownOpen.value = false;
+                };
+                const clearInvInPicker = () => {
+                    invInForm.pickerItemId = '';
+                    invInForm.keyword = '';
+                    invInDropdownOpen.value = true;
+                };
+                const closeInvInDropdownDelayed = () => {
+                    setTimeout(() => { invInDropdownOpen.value = false; }, 160);
+                };
+
+                const onInvOutSearchInput = () => {
+                    invOutForm.pickerItemId = '';
+                    invOutDropdownOpen.value = true;
+                };
+                const selectInvOutOption = (p) => {
+                    if (!p) return;
+                    invOutForm.pickerItemId = String(p.id);
+                    invOutForm.keyword = `${p.code}｜${p.name}`;
+                    invOutDropdownOpen.value = false;
+                };
+                const clearInvOutPicker = () => {
+                    invOutForm.pickerItemId = '';
+                    invOutForm.keyword = '';
+                    invOutDropdownOpen.value = true;
+                };
+                const closeInvOutDropdownDelayed = () => {
+                    setTimeout(() => { invOutDropdownOpen.value = false; }, 160);
+                };
+
                 const addInvInLineItem = () => {
                     const p = getInvItemById(invInForm.pickerItemId);
                     const qty = Math.max(1, Number(invInForm.pickerQty) || 1);
@@ -9835,7 +9998,9 @@ window.onerror = function(msg, url, line, col, error) {
                         });
                     }
                     invInForm.pickerItemId = '';
+                    invInForm.keyword = '';
                     invInForm.pickerQty = 1;
+                    invInDropdownOpen.value = false;
                 };
 
                 const removeInvInLineItem = (idx) => {
@@ -10342,7 +10507,9 @@ window.onerror = function(msg, url, line, col, error) {
                         });
                     }
                     invOutForm.pickerItemId = '';
+                    invOutForm.keyword = '';
                     invOutForm.pickerQty = 1;
+                    invOutDropdownOpen.value = false;
                 };
 
                 const removeInvOutLineItem = (idx) => {
@@ -11383,7 +11550,10 @@ window.onerror = function(msg, url, line, col, error) {
                     resetQuoteMakerToBuiltinTemplate, handleQuoteMakerTemplateUpload,
                     exportQuoteMakerExcel, exportQuoteMakerPDF, saveQuoteMakerPdfToTicket,
                     invItems, invLogs, invOrders, invInOrders, invCatalog, invCloudSynced, isInvLoading, invNotice, invError,
-                    invWarehouseOptions, invWarehouseFilter, invActiveOpWarehouse, invWarehouseScopedItems, invSubTab, invViewMode, invSearchQuery, invCategoryFilter, invLowStockOnly,
+                    invWarehouseOptions, invWarehouseFilter, invActiveOpWarehouse, selectInvWarehouse, invWarehouseScopedItems, invSubTab, invViewMode, invSearchQuery, invCategoryFilter, invLowStockOnly,
+                    invInDropdownOpen, invOutDropdownOpen,
+                    onInvInSearchInput, selectInvInOption, clearInvInPicker, closeInvInDropdownDelayed,
+                    onInvOutSearchInput, selectInvOutOption, clearInvOutPicker, closeInvOutDropdownDelayed,
                     invStats, invCategorySummaries, invFilteredItems, getInvItemById,
                     triggerInvCatalogFileImport, handleInvCatalogFileImport, onInvModalCodePick,
                     invRegionalViewMode, invRegionalFilter, invRegionalKPI, invRegionalFilteredLogs, invRegionalPartSummary, exportRegionalUsageExcel,
