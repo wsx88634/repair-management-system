@@ -4915,6 +4915,10 @@ window.onerror = function(msg, url, line, col, error) {
                                     <div v-if="editEngIndex !== idx" class="min-w-0 flex-1">
                                         <div class="flex items-center gap-1.5 flex-wrap">
                                             <span class="font-bold text-slate-800 text-sm truncate">{{ eng }}</span>
+                                            <span class="text-[10px] font-extrabold px-1.5 py-0.5 rounded-md border"
+                                                  :class="getEngineerAccount(eng).defaultWarehouse === '南區倉' ? 'bg-orange-50 text-orange-700 border-orange-200' : (getEngineerAccount(eng).defaultWarehouse === '中區倉' ? 'bg-sky-50 text-[#0082C3] border-sky-200' : 'bg-slate-100 text-slate-700 border-slate-200')">
+                                                {{ getEngineerAccount(eng).defaultWarehouse === '北區倉' ? '🏢 北區倉' : ('📍 ' + getEngineerAccount(eng).defaultWarehouse) }}
+                                            </span>
                                             <span v-if="getEngineerAccount(eng).active === false" class="text-[10px] font-extrabold bg-rose-100 text-rose-700 border border-rose-200 px-1.5 py-0.5 rounded-md">已停用</span>
                                         </div>
                                         <div v-if="getEngineerAccount(eng).lastLogin" class="text-[10px] text-slate-400 font-medium">最近登入：{{ getEngineerAccount(eng).lastLogin }}</div>
@@ -4929,7 +4933,7 @@ window.onerror = function(msg, url, line, col, error) {
                                         :class="authEditEngName === eng ? 'bg-blue-600 text-white border-blue-600' : 'bg-white hover:bg-amber-50 text-amber-700 border-amber-200 shadow-2xs'"
                                         title="設定工程師個人登入密碼與啟用狀態"
                                     >
-                                        <l-icon name="key-round" class="w-3.5 h-3.5"></l-icon> 密碼
+                                        <l-icon name="key-round" class="w-3.5 h-3.5"></l-icon> 設定
                                     </button>
                                     <button
                                         @click="moveEngineer(idx, -1)"
@@ -4955,11 +4959,11 @@ window.onerror = function(msg, url, line, col, error) {
                                 </div>
                             </div>
 
-                            <!-- 展開的工程師專屬密碼與帳號狀態設定區 -->
-                            <div v-if="authEditEngName === eng" class="px-4 py-3 bg-amber-50/70 border-t border-amber-200/80 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-                                <div class="flex items-center gap-2 flex-1">
+                            <!-- 展開的工程師專屬密碼、帳號狀態與預設倉庫設定區 -->
+                            <div v-if="authEditEngName === eng" class="px-4 py-3 bg-amber-50/70 border-t border-amber-200/80 space-y-2.5">
+                                <div class="flex flex-wrap items-center gap-2">
                                     <span class="text-xs font-bold text-amber-900 whitespace-nowrap">登入密碼：</span>
-                                    <div class="relative flex-1 max-w-[180px]">
+                                    <div class="relative flex-1 min-w-[130px] max-w-[170px]">
                                         <input
                                             v-model="authEditForm.password"
                                             :type="authEditForm.showPwd ? 'text' : 'password'"
@@ -4971,6 +4975,12 @@ window.onerror = function(msg, url, line, col, error) {
                                             <l-icon :name="authEditForm.showPwd ? 'eye-off' : 'eye'" class="w-3.5 h-3.5"></l-icon>
                                         </button>
                                     </div>
+                                    <span class="text-xs font-bold text-amber-900 whitespace-nowrap ml-1">預設倉庫：</span>
+                                    <select v-model="authEditForm.defaultWarehouse" class="input-style py-1.5 px-2.5 text-xs font-extrabold bg-white w-auto">
+                                        <option value="北區倉">🏢 北區倉（總倉）</option>
+                                        <option value="中區倉">📍 中區倉</option>
+                                        <option value="南區倉">📍 南區倉</option>
+                                    </select>
                                     <button
                                         @click="authEditForm.active = !authEditForm.active"
                                         type="button"
@@ -5325,19 +5335,29 @@ window.onerror = function(msg, url, line, col, error) {
                 })();
                 const engineerAccounts = ref(localEngAccounts && typeof localEngAccounts === 'object' ? localEngAccounts : {});
                 const authEditEngName = ref('');
-                const authEditForm = reactive({ password: '', active: true, showPwd: false });
+                const authEditForm = reactive({ password: '', active: true, showPwd: false, defaultWarehouse: '北區倉' });
+
+                const inferDefaultWarehouseForEngineer = (engName) => {
+                    const n = String(engName || '').trim();
+                    if (/劉明忠|林紋良/.test(n)) return '南區倉';
+                    if (/楊棟嘉/.test(n)) return '中區倉';
+                    if (/廖聖典|劉峻宇|陳祐嘉|陳柏愷|陳柏凱|林正賢|邱信豪/.test(n)) return '北區倉';
+                    return '北區倉';
+                };
 
                 const getEngineerAccount = (engName) => {
                     const acc = engineerAccounts.value && engineerAccounts.value[engName];
+                    const inferredWh = inferDefaultWarehouseForEngineer(engName);
                     if (acc && typeof acc === 'object') {
                         return {
                             password: String(acc.password || '1234'),
                             active: acc.active !== false,
                             tokenVersion: Number(acc.tokenVersion) || 1,
-                            lastLogin: acc.lastLogin || ''
+                            lastLogin: acc.lastLogin || '',
+                            defaultWarehouse: acc.defaultWarehouse || inferredWh
                         };
                     }
-                    return { password: '1234', active: true, tokenVersion: 1, lastLogin: '' };
+                    return { password: '1234', active: true, tokenVersion: 1, lastLogin: '', defaultWarehouse: inferredWh };
                 };
 
                 const openEngAuthEditor = (engName) => {
@@ -5348,6 +5368,7 @@ window.onerror = function(msg, url, line, col, error) {
                     const acc = getEngineerAccount(engName);
                     authEditForm.password = acc.password;
                     authEditForm.active = acc.active;
+                    authEditForm.defaultWarehouse = acc.defaultWarehouse;
                     authEditForm.showPwd = false;
                     authEditEngName.value = engName;
                 };
@@ -5369,7 +5390,8 @@ window.onerror = function(msg, url, line, col, error) {
                             password: pwd,
                             active: authEditForm.active,
                             tokenVersion: needBumpToken ? (oldAcc.tokenVersion + 1) : oldAcc.tokenVersion,
-                            lastLogin: oldAcc.lastLogin || ''
+                            lastLogin: oldAcc.lastLogin || '',
+                            defaultWarehouse: authEditForm.defaultWarehouse || inferDefaultWarehouseForEngineer(engName)
                         }
                     };
                     authEditEngName.value = '';

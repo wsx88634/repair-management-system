@@ -803,7 +803,8 @@ function doPost(e) {
         engineer: targetEng,
         token: makeEngineerToken(targetEng, expectedPwd, acc.tokenVersion),
         tokenVersion: acc.tokenVersion,
-        lastLogin: acc.lastLogin
+        lastLogin: acc.lastLogin,
+        defaultWarehouse: acc.defaultWarehouse || ""
       });
     }
 

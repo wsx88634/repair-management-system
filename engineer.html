@@ -598,72 +598,161 @@ window.onerror = function(msg, url, line, col, error) {
             </section>
 
             <!-- =================================================== -->
-            <!-- 分頁 5：零件庫存查詢（唯讀查詢，可看實品照、儲位與現有存量） -->
+            <!-- 分頁 5：零件庫存查詢（依工程師區域優先、他區現貨提示、取代料號提醒） -->
             <!-- =================================================== -->
             <section v-else-if="activeTab === 'inventory'" class="space-y-4">
-                <div class="bg-white p-4 md:p-5 rounded-2xl shadow-sm border border-orange-200/80 space-y-3.5">
-                    <div class="flex items-center justify-between gap-2 flex-wrap">
+                <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden">
+                    <!-- 標題與同步列 -->
+                    <div class="p-4 md:p-5 flex items-center justify-between gap-2 flex-wrap">
                         <div>
-                            <h2 class="text-base font-black text-[#0F1B44] flex items-center gap-2">
+                            <h2 class="text-base font-black text-[#0F1B44] flex items-center gap-2 flex-wrap">
                                 <l-icon name="boxes" class="w-5 h-5 text-orange-500"></l-icon>
-                                南部倉零件庫存查詢（唯讀）
+                                <span>零件庫存查詢（唯讀）</span>
+                                <span class="text-[11px] font-black px-2.5 py-0.5 rounded-full border"
+                                      :class="engInvWarehouse === '南區倉' ? 'bg-orange-50 text-orange-800 border-orange-200' : (engInvWarehouse === '中區倉' ? 'bg-sky-50 text-[#0082C3] border-sky-200' : (engInvWarehouse === '北區倉' ? 'bg-slate-100 text-[#0F1B44] border-slate-300' : 'bg-indigo-50 text-indigo-700 border-indigo-200'))">
+                                    {{ engInvWarehouse === '北區倉' ? '🏢 北區倉（總倉）' : (engInvWarehouse === '全部倉庫' ? '🌐 全部倉庫' : '📍 ' + engInvWarehouse) }}
+                                </span>
                             </h2>
-                            <p class="text-[11px] text-slate-400 font-medium mt-0.5">外勤即時查料號、實品圖片、儲位與現有剩餘庫存（點擊照片可放大）</p>
+                            <p class="text-[11px] text-slate-400 font-medium mt-0.5">預設優先顯示您的所屬區域，可一鍵切換他區或直接查看他區現貨與取代料號</p>
                         </div>
-                        <button type="button" @click="fetchEngInventory(false)" :disabled="engInvLoading" class="bg-orange-50 hover:bg-orange-100 text-orange-800 border border-orange-200 px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1">
+                        <button type="button" @click="fetchEngInventory(false)" :disabled="engInvLoading" class="bg-sky-50 hover:bg-sky-100 text-[#0082C3] border border-sky-200 px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1 active:scale-95">
                             <l-icon name="refresh-cw" class="w-3.5 h-3.5" :class="engInvLoading ? 'animate-spin' : ''"></l-icon> 同步最新庫存
                         </button>
                     </div>
 
-                    <!-- 搜尋框與只看有貨切換 -->
-                    <div class="flex flex-col sm:flex-row gap-2">
-                        <div class="relative flex-1">
-                            <input type="text" v-model="engInvQuery" placeholder="輸入料號、品名或儲位（例：門膠條、旋鈕、16.02）..." class="input-style !pl-10 py-2.5 text-xs font-bold" />
-                            <l-icon name="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-3"></l-icon>
-                        </div>
-                        <button type="button" @click="engInvInStockOnly = !engInvInStockOnly" class="px-3.5 py-2 rounded-xl text-xs font-extrabold border whitespace-nowrap transition-all" :class="engInvInStockOnly ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-slate-50 text-slate-600 border-slate-200'">
-                            {{ engInvInStockOnly ? '✅ 僅顯示有庫存' : '顯示全部（含 0 庫存）' }}
+                    <!-- 醒目倉庫分區切換列（本區排第一位並標示 ★ 本區） -->
+                    <div class="px-4 md:px-5 py-3 border-t-2 border-b transition-colors flex flex-wrap items-center gap-2"
+                         :class="engInvWarehouse === '南區倉' ? 'bg-orange-50/90 border-orange-200' : (engInvWarehouse === '中區倉' ? 'bg-sky-50/90 border-sky-200' : (engInvWarehouse === '北區倉' ? 'bg-slate-100/90 border-slate-300' : 'bg-indigo-50/70 border-indigo-200'))">
+                        <button
+                            v-for="wh in engInvWarehouseOptions"
+                            :key="'ewh_' + wh"
+                            type="button"
+                            @click="selectEngInvWarehouse(wh)"
+                            class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-black transition-all border-2 flex items-center gap-1 active:scale-95"
+                            :class="engInvWarehouse === wh
+                                ? (wh === '南區倉'
+                                    ? 'bg-orange-600 text-white border-orange-600 shadow-sm'
+                                    : (wh === '中區倉'
+                                        ? 'bg-[#0082C3] text-white border-[#0082C3] shadow-sm'
+                                        : (wh === '北區倉'
+                                            ? 'bg-[#0F1B44] text-white border-[#0F1B44] shadow-sm'
+                                            : 'bg-indigo-600 text-white border-indigo-600 shadow-sm')))
+                                : 'bg-white text-slate-700 border-slate-200 hover:border-[#0082C3]'"
+                        >
+                            <span>{{ wh === '北區倉' ? '🏢 北區倉（總倉）' : (wh === '全部倉庫' ? '🌐 全部' : '📍 ' + wh) }}</span>
+                            <span v-if="wh === currentEngDefaultWarehouse" class="text-[9px] font-black px-1.5 py-0.5 rounded-full" :class="engInvWarehouse === wh ? 'bg-white/25 text-white' : 'bg-amber-100 text-amber-800'">★ 本區</span>
                         </button>
                     </div>
 
-                    <!-- 品牌分類膠囊 -->
-                    <div class="flex items-center gap-1.5 overflow-x-auto pb-1 custom-scrollbar">
-                        <button type="button" @click="engInvCat = ''" class="px-3 py-1.5 rounded-full text-xs font-extrabold whitespace-nowrap border" :class="engInvCat === '' ? 'bg-orange-600 text-white border-orange-600' : 'bg-white text-slate-600 border-slate-200'">
-                            全部 ({{ engInvItems.length }})
-                        </button>
-                        <button v-for="c in engInvCategories" :key="'ec_' + c.name" type="button" @click="engInvCat = c.name" class="px-3 py-1.5 rounded-full text-xs font-extrabold whitespace-nowrap border" :class="engInvCat === c.name ? 'bg-orange-600 text-white border-orange-600' : 'bg-white text-slate-600 border-slate-200'">
-                            {{ c.name }} ({{ c.count }})
-                        </button>
-                    </div>
-
-                    <div class="text-[11px] font-bold text-slate-400">共找到 {{ engFilteredInvItems.length }} 筆零件（點擊圖片可全螢幕檢視）</div>
-
-                    <!-- 零件圖文清單 -->
-                    <div class="space-y-2 max-h-[60vh] overflow-y-auto pr-1 custom-scrollbar">
-                        <div v-for="item in engFilteredInvItems.slice(0, engInvLimit)" :key="'ei_' + item.id" class="p-3 rounded-xl border border-slate-200/90 bg-white flex items-center gap-3">
-                            <div class="w-14 h-14 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center overflow-hidden shrink-0">
-                                <img v-if="item.image_url" :src="item.image_url" @click="viewImage(item.image_url, [item.image_url])" class="w-full h-full object-contain p-0.5 cursor-pointer" loading="lazy" />
-                                <l-icon v-else name="package" class="w-6 h-6 text-slate-300"></l-icon>
+                    <div class="p-4 md:p-5 space-y-3.5">
+                        <!-- 搜尋框與只看有貨切換 -->
+                        <div class="flex flex-col sm:flex-row gap-2">
+                            <div class="relative flex-1">
+                                <input type="text" v-model="engInvQuery" placeholder="輸入料號、品名或儲位（例：門膠條、20.02、50.00）..." class="input-style !pl-10 !pr-8 py-2.5 text-xs font-bold" />
+                                <l-icon name="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-3"></l-icon>
+                                <button v-if="engInvQuery" type="button" @click="engInvQuery = ''" class="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-700 p-0.5" title="清除搜尋">
+                                    <l-icon name="x" class="w-4 h-4"></l-icon>
+                                </button>
                             </div>
-                            <div class="flex-1 min-w-0">
-                                <div class="flex items-center gap-1.5 flex-wrap">
-                                    <span class="font-black text-sm text-[#0070C0] truncate">{{ item.code || '(無料號)' }}</span>
-                                    <span v-if="item.location" class="text-[10px] font-extrabold bg-amber-50 text-amber-800 border border-amber-200 px-1.5 py-0.5 rounded">📍 {{ item.location }}</span>
-                                </div>
-                                <div class="text-xs font-bold text-slate-700 truncate mt-0.5">{{ item.name }}</div>
-                                <div class="text-[11px] text-slate-400 font-semibold mt-0.5">{{ item.category }} · {{ item.warehouse || '南區倉' }}</div>
-                            </div>
-                            <div class="text-right shrink-0">
-                                <div class="text-xl font-black leading-none" :class="item.quantity <= 0 ? 'text-rose-600' : (item.quantity <= item.min_stock ? 'text-amber-600' : 'text-emerald-700')">{{ item.quantity }}</div>
-                                <div class="text-[10px] font-bold text-slate-400 mt-1">{{ item.measure || '件' }}</div>
-                            </div>
-                        </div>
-                        <div v-if="engFilteredInvItems.length > engInvLimit" class="text-center pt-2">
-                            <button type="button" @click="engInvLimit += 50" class="bg-white hover:bg-orange-50 text-orange-700 border border-orange-200 px-4 py-2 rounded-xl text-xs font-bold">
-                                載入更多零件（尚有 {{ engFilteredInvItems.length - engInvLimit }} 筆）
+                            <button type="button" @click="engInvInStockOnly = !engInvInStockOnly" class="px-3.5 py-2 rounded-xl text-xs font-extrabold border whitespace-nowrap transition-all" :class="engInvInStockOnly ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs' : 'bg-slate-50 text-slate-600 border-slate-200'">
+                                {{ engInvInStockOnly ? '✅ 僅顯示有現貨 (>0)' : '顯示全部（含 0 庫存）' }}
                             </button>
                         </div>
-                        <div v-if="engFilteredInvItems.length === 0" class="text-center py-8 text-xs font-bold text-slate-400">查無符合條件的零件</div>
+
+                        <!-- 品牌分類膠囊（只顯示當前所選分區之品牌） -->
+                        <div class="flex items-center gap-1.5 overflow-x-auto pb-1 custom-scrollbar">
+                            <button type="button" @click="engInvCat = ''" class="px-3 py-1.5 rounded-full text-xs font-extrabold whitespace-nowrap border" :class="engInvCat === '' ? 'bg-[#0F1B44] text-white border-[#0F1B44]' : 'bg-white text-slate-600 border-slate-200'">
+                                全部 ({{ engInvWarehouseScopedItems.length }})
+                            </button>
+                            <button v-for="c in engInvCategories" :key="'ec_' + c.name" type="button" @click="engInvCat = c.name" class="px-3 py-1.5 rounded-full text-xs font-extrabold whitespace-nowrap border" :class="engInvCat === c.name ? 'bg-[#0082C3] text-white border-[#0082C3]' : 'bg-white text-slate-600 border-slate-200'">
+                                {{ c.name }} ({{ c.count }})
+                            </button>
+                        </div>
+
+                        <div class="text-[11px] font-bold text-slate-400 flex items-center justify-between flex-wrap gap-1">
+                            <span>共找到 <b class="text-[#0F1B44]">{{ engFilteredInvItems.length }}</b> 筆零件（點擊圖片可全螢幕檢視）</span>
+                            <span v-if="engInvWarehouse !== '全部倉庫'">目前範圍：{{ engInvWarehouse === '北區倉' ? '北區倉（總倉）' : engInvWarehouse }}</span>
+                        </div>
+
+                        <!-- 零件圖文清單 -->
+                        <div class="space-y-2.5 max-h-[60vh] overflow-y-auto pr-1 custom-scrollbar">
+                            <div v-for="item in engFilteredInvItems.slice(0, engInvLimit)" :key="'ei_' + item.id" class="p-3 rounded-xl border border-slate-200/90 bg-white space-y-2 shadow-2xs">
+                                <div class="flex items-center gap-3">
+                                    <div class="w-14 h-14 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center overflow-hidden shrink-0">
+                                        <img v-if="item.image_url" :src="item.image_url" @click="viewImage(item.image_url, [item.image_url])" class="w-full h-full object-contain p-0.5 cursor-pointer" loading="lazy" />
+                                        <l-icon v-else name="package" class="w-6 h-6 text-slate-300"></l-icon>
+                                    </div>
+                                    <div class="flex-1 min-w-0">
+                                        <div class="flex items-center gap-1.5 flex-wrap">
+                                            <span class="font-mono font-black text-sm text-[#0070C0] break-all">{{ item.code || '(無料號)' }}</span>
+                                            <span v-if="item.location" class="text-[10px] font-extrabold bg-amber-50 text-amber-800 border border-amber-200 px-1.5 py-0.5 rounded">📍 儲位 {{ item.location }}</span>
+                                            <button
+                                                v-if="getEngReplaceCode(item.code)"
+                                                type="button"
+                                                @click="jumpToEngReplaceCode(getEngReplaceCode(item.code))"
+                                                class="text-[10px] font-black bg-rose-100 hover:bg-rose-200 text-rose-700 border border-rose-200 px-2 py-0.5 rounded-full transition-colors"
+                                                title="點擊跳轉查詢新料號庫存"
+                                            >
+                                                🔄 已改為 {{ getEngReplaceCode(item.code) }}
+                                            </button>
+                                        </div>
+                                        <div class="text-xs font-bold text-slate-700 truncate mt-0.5">{{ item.name }}</div>
+                                        <div class="text-[11px] text-slate-400 font-semibold mt-0.5 flex items-center gap-1.5 flex-wrap">
+                                            <span>{{ item.category || '其它零件' }}</span>
+                                            <span>·</span>
+                                            <span class="font-bold" :class="(item.warehouse || '南區倉') === '南區倉' ? 'text-orange-700' : ((item.warehouse || '') === '中區倉' ? 'text-[#0082C3]' : 'text-slate-700')">{{ item.warehouse || '南區倉' }}</span>
+                                        </div>
+                                    </div>
+                                    <div class="text-right shrink-0">
+                                        <div class="text-xl font-black leading-none" :class="item.quantity <= 0 ? 'text-rose-600' : (item.quantity <= item.min_stock ? 'text-amber-600' : 'text-emerald-700')">{{ item.quantity }}</div>
+                                        <div class="text-[10px] font-bold text-slate-400 mt-1">{{ item.measure || '件' }}</div>
+                                    </div>
+                                </div>
+
+                                <!-- 他區現貨自動提示列（免切換即可得知哪區有貨可調料） -->
+                                <div v-if="engInvWarehouse !== '全部倉庫' && getOtherWarehousesStock(item).length > 0" class="pt-1.5 border-t border-slate-100 flex items-center gap-1.5 flex-wrap">
+                                    <span class="text-[10px] font-extrabold text-slate-500">🌐 他區現貨：</span>
+                                    <button
+                                        v-for="ow in getOtherWarehousesStock(item)"
+                                        :key="'ow_' + item.id + '_' + ow.warehouse"
+                                        type="button"
+                                        @click="jumpToWarehouseAndSku(ow.warehouse, item.code)"
+                                        class="text-[10px] font-black px-2 py-0.5 rounded-full border transition-all active:scale-95"
+                                        :class="ow.warehouse === '北區倉' ? 'bg-slate-100 hover:bg-slate-200 text-[#0F1B44] border-slate-300' : (ow.warehouse === '中區倉' ? 'bg-sky-50 hover:bg-sky-100 text-[#0082C3] border-sky-200' : 'bg-orange-50 hover:bg-orange-100 text-orange-800 border-orange-200')"
+                                    >
+                                        {{ ow.warehouse === '北區倉' ? '🏢 北區總倉' : ('📍 ' + ow.warehouse) }} {{ ow.quantity }} {{ ow.measure }}
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div v-if="engFilteredInvItems.length > engInvLimit" class="text-center pt-2">
+                                <button type="button" @click="engInvLimit += 50" class="bg-white hover:bg-sky-50 text-[#0082C3] border border-sky-200 px-4 py-2 rounded-xl text-xs font-bold">
+                                    載入更多零件（尚有 {{ engFilteredInvItems.length - engInvLimit }} 筆）
+                                </button>
+                            </div>
+
+                            <!-- 本區查無資料時的「他區現貨救援提示」 -->
+                            <div v-if="engFilteredInvItems.length === 0" class="py-6 px-4 text-center space-y-3 bg-slate-50 rounded-2xl border border-dashed border-slate-300">
+                                <div class="text-xs font-extrabold text-slate-500">
+                                    {{ engInvWarehouse === '全部倉庫' ? '查無符合條件的零件' : ('本區（' + (engInvWarehouse === '北區倉' ? '北區倉（總倉）' : engInvWarehouse) + '）查無符合條件的零件') }}
+                                </div>
+                                <div v-if="engInvOtherRegionMatches.length > 0" class="bg-white border border-sky-200 rounded-xl p-3 space-y-2 text-left max-w-md mx-auto shadow-2xs">
+                                    <div class="text-xs font-black text-[#0F1B44]">💡 其他區域倉庫有找到符合品項，點此直接查看：</div>
+                                    <div class="flex flex-wrap gap-2">
+                                        <button
+                                            v-for="m in engInvOtherRegionMatches"
+                                            :key="'orm_' + m.warehouse"
+                                            type="button"
+                                            @click="selectEngInvWarehouse(m.warehouse)"
+                                            class="px-3 py-1.5 rounded-xl text-xs font-black border transition-all active:scale-95"
+                                            :class="m.warehouse === '北區倉' ? 'bg-[#0F1B44] text-white border-[#0F1B44]' : (m.warehouse === '中區倉' ? 'bg-[#0082C3] text-white border-[#0082C3]' : 'bg-orange-600 text-white border-orange-600')"
+                                        >
+                                            {{ m.warehouse === '北區倉' ? '🏢 北區倉（總倉）' : ('📍 ' + m.warehouse) }}：{{ m.count }} 筆（有貨 {{ m.inStockCount }}）→
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </section>
@@ -946,10 +1035,23 @@ window.onerror = function(msg, url, line, col, error) {
                     } catch (e) {}
                     return null;
                 };
+                const inferDefaultWarehouseForEngineer = (engName) => {
+                    const n = String(engName || '').trim();
+                    if (/劉明忠|林紋良/.test(n)) return '南區倉';
+                    if (/楊棟嘉/.test(n)) return '中區倉';
+                    if (/廖聖典|劉峻宇|陳祐嘉|陳柏愷|陳柏凱|林正賢|邱信豪/.test(n)) return '北區倉';
+                    return '北區倉';
+                };
+
                 const savedSession = loadSavedSession();
                 const currentEngineer = ref(savedSession ? savedSession.engineer : '');
                 const currentTokenVersion = ref(savedSession ? (Number(savedSession.tokenVersion) || 1) : 1);
                 const engAuthToken = ref(savedSession ? String(savedSession.token || '') : '');
+                const currentEngDefaultWarehouse = ref(
+                    (savedSession && savedSession.defaultWarehouse)
+                        ? savedSession.defaultWarehouse
+                        : inferDefaultWarehouseForEngineer(savedSession ? savedSession.engineer : '')
+                );
 
                 const selectedLoginEng = ref('');
                 const loginPassword = ref('');
@@ -1075,7 +1177,8 @@ window.onerror = function(msg, url, line, col, error) {
                             return;
                         }
                         const verifiedVersion = Number(json.tokenVersion) || 1;
-                        const sessionObj = { engineer: eng, token: json.token, tokenVersion: verifiedVersion, loginAt: Date.now() };
+                        const resolvedWh = (json.defaultWarehouse && String(json.defaultWarehouse).trim()) || inferDefaultWarehouseForEngineer(eng);
+                        const sessionObj = { engineer: eng, token: json.token, tokenVersion: verifiedVersion, defaultWarehouse: resolvedWh, loginAt: Date.now() };
                         if (rememberLogin.value) {
                             localStorage.setItem(SESSION_KEY, JSON.stringify(sessionObj));
                             sessionStorage.removeItem(SESSION_KEY);
@@ -1086,6 +1189,9 @@ window.onerror = function(msg, url, line, col, error) {
                         currentEngineer.value = eng;
                         currentTokenVersion.value = verifiedVersion;
                         engAuthToken.value = json.token;
+                        currentEngDefaultWarehouse.value = resolvedWh;
+                        engInvWarehouse.value = resolvedWh;
+                        engInvCat.value = '';
                         loginNotice.value = '';
                         activeTab.value = 'todo';
                         fetchData(false);
@@ -1735,33 +1841,138 @@ window.onerror = function(msg, url, line, col, error) {
                     } catch (e) {}
                     return Array.isArray(window.DEFAULT_INVENTORY_SEED) ? window.DEFAULT_INVENTORY_SEED.map(p => ({ ...p })) : [];
                 };
+                const loadEngInitCatalog = () => {
+                    try {
+                        const saved = localStorage.getItem('local_repair_inv_catalog_v1');
+                        if (saved) {
+                            const arr = JSON.parse(saved);
+                            if (Array.isArray(arr)) return arr;
+                        }
+                    } catch (e) {}
+                    return [];
+                };
                 const engInvItems = ref(loadEngInitInv());
+                const engInvCatalog = ref(loadEngInitCatalog());
+                const engInvWarehouse = ref(currentEngDefaultWarehouse.value || '北區倉');
                 const engInvLoading = ref(false);
                 const engInvQuery = ref('');
                 const engInvCat = ref('');
                 const engInvInStockOnly = ref(false);
                 const engInvLimit = ref(60);
 
+                // 將登入工程師的「本區倉庫」排在最前面，其餘區域緊接其後，最後是全部
+                const engInvWarehouseOptions = computed(() => {
+                    const myWh = currentEngDefaultWarehouse.value || inferDefaultWarehouseForEngineer(currentEngineer.value);
+                    const allBase = ['北區倉', '中區倉', '南區倉'];
+                    const ordered = [myWh, ...allBase.filter(w => w !== myWh), '全部倉庫'];
+                    return ordered;
+                });
+
+                const selectEngInvWarehouse = (wh) => {
+                    engInvWarehouse.value = wh;
+                    engInvCat.value = '';
+                    engInvLimit.value = 60;
+                };
+
+                const engInvWarehouseScopedItems = computed(() => {
+                    if (engInvWarehouse.value === '全部倉庫') return engInvItems.value;
+                    return engInvItems.value.filter(p => (p.warehouse || '南區倉') === engInvWarehouse.value);
+                });
+
                 const engInvCategories = computed(() => {
                     const map = {};
-                    engInvItems.value.forEach(p => {
+                    engInvWarehouseScopedItems.value.forEach(p => {
                         const c = p.category || '其它零件';
                         map[c] = (map[c] || 0) + 1;
                     });
                     return Object.entries(map).map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
                 });
 
+                // 取代料號對照表（來自雲端標準料號目錄）
+                const engInvReplaceMap = computed(() => {
+                    const map = new Map();
+                    (engInvCatalog.value || []).forEach(c => {
+                        const k = String(c.code || '').trim().toUpperCase();
+                        const rep = String(c.replaceCode || '').trim();
+                        if (k && rep) map.set(k, rep);
+                    });
+                    return map;
+                });
+
+                const getEngReplaceCode = (code) => {
+                    const k = String(code || '').trim().toUpperCase();
+                    return engInvReplaceMap.value.get(k) || '';
+                };
+
+                const jumpToEngReplaceCode = (repCode) => {
+                    engInvQuery.value = String(repCode || '').trim();
+                    engInvCat.value = '';
+                    engInvLimit.value = 60;
+                };
+
+                // 跨區現貨快速對照表（依料號歸納各區現有數量）
+                const engInvStockByCodeMap = computed(() => {
+                    const map = new Map();
+                    (engInvItems.value || []).forEach(p => {
+                        const k = String(p.code || '').trim().toUpperCase();
+                        if (!k) return;
+                        if (!map.has(k)) map.set(k, []);
+                        map.get(k).push({
+                            warehouse: p.warehouse || '南區倉',
+                            quantity: Number(p.quantity) || 0,
+                            measure: p.measure || '件'
+                        });
+                    });
+                    return map;
+                });
+
+                const getOtherWarehousesStock = (item) => {
+                    if (!item || !item.code) return [];
+                    const k = String(item.code).trim().toUpperCase();
+                    const curWh = item.warehouse || '南區倉';
+                    const entries = engInvStockByCodeMap.value.get(k) || [];
+                    return entries.filter(e => e.warehouse !== curWh && e.quantity > 0);
+                };
+
+                const jumpToWarehouseAndSku = (wh, code) => {
+                    engInvWarehouse.value = wh;
+                    engInvCat.value = '';
+                    engInvQuery.value = String(code || '').trim();
+                    engInvInStockOnly.value = false;
+                    engInvLimit.value = 60;
+                };
+
                 const engFilteredInvItems = computed(() => {
                     const tokens = String(engInvQuery.value || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
-                    return engInvItems.value.filter(p => {
+                    return engInvWarehouseScopedItems.value.filter(p => {
                         if (engInvCat.value && (p.category || '其它零件') !== engInvCat.value) return false;
                         if (engInvInStockOnly.value && (Number(p.quantity) || 0) <= 0) return false;
                         if (tokens.length > 0) {
-                            const hay = `${p.code} ${p.name} ${p.category} ${p.location} ${p.warehouse}`.toLowerCase();
+                            const rep = getEngReplaceCode(p.code);
+                            const hay = `${p.code} ${p.name} ${p.category} ${p.location} ${p.warehouse} ${rep}`.toLowerCase();
                             if (!tokens.every(tk => hay.includes(tk))) return false;
                         }
                         return true;
                     });
+                });
+
+                // 當本區查無符合品項時，自動檢查其他區域倉庫是否有貨，方便工程師一鍵切換
+                const engInvOtherRegionMatches = computed(() => {
+                    if (engInvWarehouse.value === '全部倉庫') return [];
+                    const tokens = String(engInvQuery.value || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+                    if (tokens.length === 0) return [];
+                    const map = {};
+                    (engInvItems.value || []).forEach(p => {
+                        const wh = p.warehouse || '南區倉';
+                        if (wh === engInvWarehouse.value) return;
+                        const rep = getEngReplaceCode(p.code);
+                        const hay = `${p.code} ${p.name} ${p.category} ${p.location} ${wh} ${rep}`.toLowerCase();
+                        if (!tokens.every(tk => hay.includes(tk))) return;
+                        if (!map[wh]) map[wh] = { warehouse: wh, count: 0, inStockCount: 0 };
+                        map[wh].count++;
+                        if ((Number(p.quantity) || 0) > 0) map[wh].inStockCount++;
+                    });
+                    return Object.values(map).sort((a, b) => b.inStockCount - a.inStockCount || b.count - a.count);
                 });
 
                 const fetchEngInventory = async (silent = true) => {
@@ -1780,6 +1991,10 @@ window.onerror = function(msg, url, line, col, error) {
                                 engInvItems.value = data.inventory;
                                 try { localStorage.setItem('local_repair_inventory_v1', JSON.stringify(data.inventory)); } catch (e) {}
                             }
+                            if (data.status === 'success' && Array.isArray(data.inventoryCatalog) && data.inventoryCatalog.length > 0) {
+                                engInvCatalog.value = data.inventoryCatalog;
+                                try { localStorage.setItem('local_repair_inv_catalog_v1', JSON.stringify(data.inventoryCatalog)); } catch (e) {}
+                            }
                         }
                     } catch (e) {} finally {
                         if (!silent) engInvLoading.value = false;
@@ -1787,6 +2002,9 @@ window.onerror = function(msg, url, line, col, error) {
                 };
 
                 const openEngInventoryTab = () => {
+                    if (!engInvWarehouse.value) {
+                        engInvWarehouse.value = currentEngDefaultWarehouse.value || inferDefaultWarehouseForEngineer(currentEngineer.value);
+                    }
                     activeTab.value = 'inventory';
                     engInvLimit.value = 60;
                     fetchEngInventory(true);
@@ -1801,8 +2019,11 @@ window.onerror = function(msg, url, line, col, error) {
                     myTodoTickets, myTodoCounts, filteredMyTodoTickets, myQuotingTickets,
                     allMatchedHistoryTickets, displayHistoryTickets, toggleNote, isNoteOpen,
                     myPersonalStats, myRecentCompleted,
-                    engInvItems, engInvLoading, engInvQuery, engInvCat, engInvInStockOnly, engInvLimit,
-                    engInvCategories, engFilteredInvItems, fetchEngInventory, openEngInventoryTab,
+                    engInvItems, engInvCatalog, engInvWarehouse, currentEngDefaultWarehouse, engInvWarehouseOptions,
+                    selectEngInvWarehouse, engInvWarehouseScopedItems, engInvLoading, engInvQuery, engInvCat, engInvInStockOnly, engInvLimit,
+                    engInvCategories, engFilteredInvItems, engInvOtherRegionMatches,
+                    getEngReplaceCode, jumpToEngReplaceCode, getOtherWarehousesStock, jumpToWarehouseAndSku,
+                    fetchEngInventory, openEngInventoryTab,
                     selectedTicket, editData, openTicketModal, closeTicketModal, saveTicketModal, onEditDetailsInput, onEditIssueInput,
                     savedNoteTicketId, saveInlineRepairNote,
                     quickChangeStatus, handleDateAndStatus, normalizeStatus, isOverdue, getStatusColor, parseDetails, getDisplayLogs,
