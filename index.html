@@ -419,7 +419,7 @@ window.onerror = function(msg, url, line, col, error) {
                         </div>
                         <div>
                             <label class="label-style">時效 (天)</label>
-                            <input type="number" v-model.number="formData.slaDays" min="1" class="input-style font-medium" required />
+                            <input type="text" inputmode="numeric" v-model.number="formData.slaDays" @blur="formData.slaDays = Math.max(1, Math.round(Number(formData.slaDays) || 5))" class="input-style font-medium" required />
                         </div>
                     </div>
 
@@ -433,15 +433,20 @@ window.onerror = function(msg, url, line, col, error) {
                             <input v-model="formData.model" placeholder="輸入報修設備機型" class="input-style font-medium" required />
                         </div>
                         <div>
-                            <label class="label-style text-blue-600">* 問題狀況</label>
-                            <input 
-                                v-model="formData.issue" 
-                                @input="onFormIssueInput"
-                                placeholder="自動帶入詳細資訊第一行，可自行修改" 
-                                class="input-style font-medium" 
-                                required 
-                            />
+                            <label class="label-style">序號 <span class="text-[11px] font-normal text-slate-400">(非必填)</span></label>
+                            <input v-model="formData.serialNumber" placeholder="輸入設備序號 / 機號（選填）" class="input-style font-mono font-medium" />
                         </div>
+                    </div>
+
+                    <div>
+                        <label class="label-style text-blue-600">* 問題狀況</label>
+                        <input 
+                            v-model="formData.issue" 
+                            @input="onFormIssueInput"
+                            placeholder="自動帶入詳細資訊第一行，可自行修改" 
+                            class="input-style font-medium" 
+                            required 
+                        />
                     </div>
 
                     <div>
@@ -4643,7 +4648,7 @@ window.onerror = function(msg, url, line, col, error) {
                         </div>
                     </div>
 
-                    <!-- Row 1: 客戶名稱 & 機型 & 問題狀況 (3 欄位) -->
+                    <!-- Row 1: 客戶名稱 & 機型 & 序號 (3 欄位) -->
                     <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
                         <div>
                             <label class="label-style text-blue-600">* 客戶名稱</label>
@@ -4654,15 +4659,21 @@ window.onerror = function(msg, url, line, col, error) {
                             <input v-model="editData.model" class="input-style mt-1 font-medium" required />
                         </div>
                         <div>
-                            <label class="label-style text-blue-600">* 問題狀況</label>
-                            <input 
-                                v-model="editData.issue" 
-                                @input="onEditIssueInput"
-                                placeholder="自動帶入詳細資訊第一行"
-                                class="input-style mt-1 font-medium" 
-                                required 
-                            />
+                            <label class="label-style">序號 <span class="text-[11px] font-normal text-slate-400">(非必填)</span></label>
+                            <input v-model="editData.serialNumber" placeholder="輸入設備序號 / 機號（選填）" class="input-style mt-1 font-mono font-medium" />
                         </div>
+                    </div>
+
+                    <!-- 問題狀況 (獨立全寬列) -->
+                    <div>
+                        <label class="label-style text-blue-600">* 問題狀況</label>
+                        <input 
+                            v-model="editData.issue" 
+                            @input="onEditIssueInput"
+                            placeholder="自動帶入詳細資訊第一行"
+                            class="input-style mt-1 font-medium" 
+                            required 
+                        />
                     </div>
 
                     <!-- Row 2: 報修日期 | 完成日期 | 當前狀態 | 時效(天) (4 欄位) -->
@@ -5448,9 +5459,10 @@ window.onerror = function(msg, url, line, col, error) {
                 const formData = reactive({
                     reportDate: new Date().toISOString().split('T')[0],
                     engineer: "未指派",
-                    slaDays: 3,
+                    slaDays: 5,
                     customer: "",
                     model: "",
+                    serialNumber: "",
                     issue: "",
                     isIssueTouched: false,
                     details: ""
@@ -6546,12 +6558,12 @@ window.onerror = function(msg, url, line, col, error) {
                         _isLocalPending: true,
                         _localCreatedAt: Date.now()
                     };
-                    addTicketLog(newTicket, '案件成立', `建立叫修案件 (客戶: ${newTicket.customer}，機型: ${newTicket.model})`, '系統/管理者');
+                    addTicketLog(newTicket, '案件成立', `建立叫修案件 (客戶: ${newTicket.customer}，機型: ${newTicket.model}${newTicket.serialNumber ? '，序號: ' + newTicket.serialNumber : ''})`, '系統/管理者');
                     if (newTicket.engineer && newTicket.engineer !== '未指派') {
                         addTicketLog(newTicket, '派工異動', `初始指派負責工程師為「${newTicket.engineer}」`, '系統/管理者');
                     }
                     tickets.value.push(newTicket);
-                    formData.customer = ""; formData.model = ""; formData.issue = ""; formData.isIssueTouched = false; formData.details = ""; formData.engineer = "未指派";
+                    formData.customer = ""; formData.model = ""; formData.serialNumber = ""; formData.issue = ""; formData.isIssueTouched = false; formData.details = ""; formData.engineer = "未指派"; formData.slaDays = 5;
                     await saveData();
                 };
 
@@ -9131,7 +9143,11 @@ window.onerror = function(msg, url, line, col, error) {
 
                     // 若機型本身像序號 (例如 E11S... / G22S...) 則帶入序號欄，否則帶入設備名稱
                     const modelStr = String(t.model || '').trim();
-                    if (serialMatch) {
+                    const directSerial = String(t.serialNumber || '').trim();
+                    if (directSerial) {
+                        quoteMakerForm.serialNumber = directSerial;
+                        if (modelStr) quoteMakerForm.equipmentName = modelStr;
+                    } else if (serialMatch) {
                         quoteMakerForm.serialNumber = serialMatch[1].trim();
                         if (modelStr) quoteMakerForm.equipmentName = modelStr;
                     } else if (/^[A-Z][0-9A-Z]{8,}$/i.test(modelStr)) {

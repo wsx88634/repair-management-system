@@ -76,11 +76,16 @@ function getDbSheets() {
       "詳細備註與資訊 (details)",
       "附件圖片 (attachments JSON)",
       "最後更新時間",
-      "問題狀況 (issue)"
+      "問題狀況 (issue)",
+      "活動歷程 (logs JSON)",
+      "維修備註 (repairNote)",
+      "設備序號 (serialNumber)"
     ];
     ticketSheet.appendRow(headers);
     ticketSheet.getRange(1, 1, 1, headers.length).setFontWeight("bold").setBackground("#1e293b").setFontColor("#ffffff");
     ticketSheet.setFrozenRows(1);
+  } else if (ticketSheet.getLastColumn() < 17) {
+    ticketSheet.getRange(1, 17).setValue("設備序號 (serialNumber)").setFontWeight("bold").setBackground("#1e293b").setFontColor("#ffffff");
   }
 
   // 2. 系統與團隊工作表
@@ -692,7 +697,7 @@ function doGet(e) {
           model: String(row[3] || ""),
           issue: (row[13] !== undefined && String(row[13]).trim() !== "") ? String(row[13]) : firstLineIssue,
           engineer: String(row[4] || "未指派"),
-          slaDays: Number(row[5]) || 3,
+          slaDays: Number(row[5]) || 5,
           status: String(row[6] || "未執行"),
           completedDate: row[7] ? formatDateOnly(row[7]) : "",
           quoteState: String(row[8] || ""),
@@ -700,7 +705,8 @@ function doGet(e) {
           details: detailsStr,
           attachments: attachments,
           logs: logs,
-          repairNote: String(row[15] || "")
+          repairNote: String(row[15] || ""),
+          serialNumber: String(row[16] || "")
         });
       }
     }
@@ -843,7 +849,7 @@ function doPost(e) {
         t.customer || "",
         t.model || "",
         t.engineer || "未指派",
-        t.slaDays || 3,
+        t.slaDays || 5,
         t.status || "未執行",
         t.completedDate || "",
         t.quoteState || "",
@@ -853,10 +859,11 @@ function doPost(e) {
         formatDate(new Date()),
         t.issue || "",
         JSON.stringify(t.logs || []),
-        t.repairNote || ""
+        t.repairNote || "",
+        t.serialNumber || ""
       ];
       if (matchedRow > 0) {
-        ticketSheet.getRange(matchedRow, 1, 1, 16).setValues([rowData]);
+        ticketSheet.getRange(matchedRow, 1, 1, 17).setValues([rowData]);
       } else {
         ticketSheet.appendRow(rowData);
       }
@@ -1449,7 +1456,7 @@ function doPost(e) {
     if (body.tickets && Array.isArray(body.tickets) && body.tickets.length > 0) {
       const lastRow = ticketSheet.getLastRow();
       if (lastRow > 1) {
-        ticketSheet.getRange(2, 1, lastRow - 1, 16).clearContent();
+        ticketSheet.getRange(2, 1, lastRow - 1, 17).clearContent();
       }
 
       const rowsToAppend = body.tickets.map(t => {
@@ -1459,7 +1466,7 @@ function doPost(e) {
           t.customer || "",
           t.model || "",
           t.engineer || "未指派",
-          t.slaDays || 3,
+          t.slaDays || 5,
           t.status || "未執行",
           t.completedDate || "",
           t.quoteState || "",
@@ -1469,12 +1476,13 @@ function doPost(e) {
           formatDate(new Date()),
           t.issue || "",
           JSON.stringify(t.logs || []),
-          t.repairNote || ""
+          t.repairNote || "",
+          t.serialNumber || ""
         ];
       });
 
       if (rowsToAppend.length > 0) {
-        ticketSheet.getRange(2, 1, rowsToAppend.length, 16).setValues(rowsToAppend);
+        ticketSheet.getRange(2, 1, rowsToAppend.length, 17).setValues(rowsToAppend);
       }
     }
 
@@ -1686,14 +1694,14 @@ function handleLineEvents(events, ticketSheet, sysSheet, ss) {
 
         const initLogs = [{ time: nowFull, action: "案件成立", detail: `【LINE 自動進件｜${sourceGroupName}】登錄叫修單`, actor: "LINE Bot" }];
 
-        // 寫入 Google Sheet (完整 16 欄，含 logs 與 repairNote)
+        // 寫入 Google Sheet (完整 17 欄，含 logs、repairNote 與 serialNumber)
         const newRow = [
           randomId,
           todayStr,
           customer,
           model,
           "未指派",
-          3,
+          5,
           "未執行",
           "",
           "",
@@ -1703,6 +1711,7 @@ function handleLineEvents(events, ticketSheet, sysSheet, ss) {
           nowFull,
           issue,
           JSON.stringify(initLogs),
+          "",
           ""
         ];
 

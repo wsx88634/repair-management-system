@@ -825,6 +825,10 @@ window.onerror = function(msg, url, line, col, error) {
                             <input v-model="editData.model" class="input-style font-bold" />
                         </div>
                         <div>
+                            <label class="label-style">序號 <span class="text-[10px] font-normal text-slate-400">(非必填)</span></label>
+                            <input v-model="editData.serialNumber" placeholder="選填設備序號 / 機號" class="input-style font-mono font-bold" />
+                        </div>
+                        <div class="sm:col-span-2">
                             <label class="label-style">問題狀況</label>
                             <input v-model="editData.issue" @input="onEditIssueInput" class="input-style font-bold" />
                         </div>
