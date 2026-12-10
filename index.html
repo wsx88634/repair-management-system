@@ -2986,7 +2986,7 @@ window.onerror = function(msg, url, line, col, error) {
                                     class="p-3 rounded-xl border border-slate-200/90 hover:border-[#009CE0] bg-white hover:bg-sky-50/30 transition-all cursor-pointer flex items-center gap-3.5 shadow-2xs"
                                 >
                                     <div class="w-14 h-14 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-center overflow-hidden shrink-0">
-                                        <img v-if="item.image_url" :src="item.image_url" @click.stop="viewImage(item.image_url, [item.image_url])" class="w-full h-full object-contain p-0.5" loading="lazy" />
+                                        <img v-if="getInvSharedImage(item)" :src="getInvSharedImage(item)" @click.stop="viewImage(getInvSharedImage(item), [getInvSharedImage(item)])" class="w-full h-full object-contain p-0.5" loading="lazy" />
                                         <l-icon v-else name="package" class="w-6 h-6 text-slate-300"></l-icon>
                                     </div>
                                     <div class="flex-1 min-w-0">
@@ -3033,7 +3033,7 @@ window.onerror = function(msg, url, line, col, error) {
                                     <tbody class="divide-y divide-slate-100">
                                         <tr v-for="item in invFilteredItems" :key="'tb_' + item.id" class="hover:bg-sky-50/40">
                                             <td class="py-1.5 px-2">
-                                                <img v-if="item.image_url" :src="item.image_url" @click="viewImage(item.image_url, [item.image_url])" class="w-9 h-9 object-contain rounded border border-slate-200 bg-white cursor-pointer" loading="lazy" />
+                                                <img v-if="getInvSharedImage(item)" :src="getInvSharedImage(item)" @click="viewImage(getInvSharedImage(item), [getInvSharedImage(item)])" class="w-9 h-9 object-contain rounded border border-slate-200 bg-white cursor-pointer" loading="lazy" />
                                                 <div v-else class="w-9 h-9 rounded bg-slate-100 flex items-center justify-center text-slate-300"><l-icon name="package" class="w-4 h-4"></l-icon></div>
                                             </td>
                                             <td class="py-1.5 px-2 font-black text-[#0070C0] whitespace-nowrap">{{ item.code }}</td>
@@ -10239,6 +10239,28 @@ window.onerror = function(msg, url, line, col, error) {
                     return invItems.value.find(x => String(x.id) === sid) || null;
                 };
 
+                const invSharedImageMap = computed(() => {
+                    const map = new Map();
+                    (invItems.value || []).forEach(p => {
+                        const img = String(p.image_url || '').trim();
+                        const k = String(p.code || '').trim().toUpperCase();
+                        if (img && k) {
+                            if ((p.warehouse || '南區倉') === '南區倉' || !map.has(k)) {
+                                map.set(k, img);
+                            }
+                        }
+                    });
+                    return map;
+                });
+
+                const getInvSharedImage = (item) => {
+                    if (!item) return '';
+                    const own = String(item.image_url || '').trim();
+                    if (own) return own;
+                    const k = String(item.code || '').trim().toUpperCase();
+                    return k ? (invSharedImageMap.value.get(k) || '') : '';
+                };
+
                 const ensureRegionalInvItem = (line, targetWarehouse, nowStr) => {
                     const wh = targetWarehouse || invActiveOpWarehouse.value || '南區倉';
                     const sid = String(line.itemId || '');
@@ -10265,7 +10287,7 @@ window.onerror = function(msg, url, line, col, error) {
                         price_in: 0,
                         price_out: 0,
                         barcode: '',
-                        image_url: '',
+                        image_url: invSharedImageMap.value.get(String(finalCode || '').trim().toUpperCase()) || '',
                         updated_at: nowStr || invNowStr()
                     };
                     invItems.value.unshift(newItem);
@@ -11899,7 +11921,7 @@ window.onerror = function(msg, url, line, col, error) {
                     invInDropdownOpen, invOutDropdownOpen,
                     onInvInSearchInput, selectInvInOption, clearInvInPicker, closeInvInDropdownDelayed,
                     onInvOutSearchInput, selectInvOutOption, clearInvOutPicker, closeInvOutDropdownDelayed,
-                    invStats, invCategorySummaries, invFilteredItems, getInvItemById,
+                    invStats, invCategorySummaries, invFilteredItems, getInvItemById, getInvSharedImage,
                     triggerInvCatalogFileImport, handleInvCatalogFileImport, downloadInvCatalogTemplate, onInvModalCodePick,
                     invRegionalViewMode, invRegionalFilter, invRegionalKPI, invRegionalFilteredLogs, invRegionalPartSummary, exportRegionalUsageExcel,
                     invInForm, invInOptions, invInOrderSearch, invFilteredInOrders,

@@ -679,7 +679,7 @@ window.onerror = function(msg, url, line, col, error) {
                             <div v-for="item in engFilteredInvItems.slice(0, engInvLimit)" :key="'ei_' + item.id" class="p-3 rounded-xl border border-slate-200/90 bg-white space-y-2 shadow-2xs">
                                 <div class="flex items-center gap-3">
                                     <div class="w-14 h-14 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center overflow-hidden shrink-0">
-                                        <img v-if="item.image_url" :src="item.image_url" @click="viewImage(item.image_url, [item.image_url])" class="w-full h-full object-contain p-0.5 cursor-pointer" loading="lazy" />
+                                        <img v-if="getEngInvImage(item)" :src="getEngInvImage(item)" @click="viewImage(getEngInvImage(item), [getEngInvImage(item)])" class="w-full h-full object-contain p-0.5 cursor-pointer" loading="lazy" />
                                         <l-icon v-else name="package" class="w-6 h-6 text-slate-300"></l-icon>
                                     </div>
                                     <div class="flex-1 min-w-0">
@@ -1914,6 +1914,29 @@ window.onerror = function(msg, url, line, col, error) {
                     engInvLimit.value = 60;
                 };
 
+                // 跨區共享零件實品圖片對照表（任一分區有圖，北/中/南全區自動共用顯示）
+                const engInvSharedImageMap = computed(() => {
+                    const map = new Map();
+                    (engInvItems.value || []).forEach(p => {
+                        const img = String(p.image_url || '').trim();
+                        const k = String(p.code || '').trim().toUpperCase();
+                        if (img && k) {
+                            if ((p.warehouse || '南區倉') === '南區倉' || !map.has(k)) {
+                                map.set(k, img);
+                            }
+                        }
+                    });
+                    return map;
+                });
+
+                const getEngInvImage = (item) => {
+                    if (!item) return '';
+                    const own = String(item.image_url || '').trim();
+                    if (own) return own;
+                    const k = String(item.code || '').trim().toUpperCase();
+                    return k ? (engInvSharedImageMap.value.get(k) || '') : '';
+                };
+
                 // 跨區現貨快速對照表（依料號歸納各區現有數量）
                 const engInvStockByCodeMap = computed(() => {
                     const map = new Map();
@@ -2026,7 +2049,7 @@ window.onerror = function(msg, url, line, col, error) {
                     engInvItems, engInvCatalog, engInvWarehouse, currentEngDefaultWarehouse, engInvWarehouseOptions,
                     selectEngInvWarehouse, engInvWarehouseScopedItems, engInvLoading, engInvQuery, engInvCat, engInvInStockOnly, engInvLimit,
                     engInvCategories, engFilteredInvItems, engInvOtherRegionMatches,
-                    getEngReplaceCode, jumpToEngReplaceCode, getOtherWarehousesStock, jumpToWarehouseAndSku,
+                    getEngReplaceCode, jumpToEngReplaceCode, getEngInvImage, getOtherWarehousesStock, jumpToWarehouseAndSku,
                     fetchEngInventory, openEngInventoryTab,
                     selectedTicket, editData, openTicketModal, closeTicketModal, saveTicketModal, onEditDetailsInput, onEditIssueInput,
                     savedNoteTicketId, saveInlineRepairNote,
