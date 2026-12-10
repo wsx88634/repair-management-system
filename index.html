@@ -10086,6 +10086,28 @@ window.onerror = function(msg, url, line, col, error) {
                     if (el) { el.value = ''; el.click(); }
                 };
 
+                const INV_PREFIX_BRAND_MAP = {
+                    RA: 'Rational 蒸烤箱',
+                    DC: 'DALLA CORTE 咖啡機',
+                    FR: 'FRANKE 咖啡機',
+                    TO: 'TONE 沖煮機',
+                    SL: 'Slayer 咖啡機',
+                    RC: 'Robot-coupe 食物處理機',
+                    IN: 'IN 系列',
+                    MZ: 'Mazzer 磨豆機',
+                    PJ: 'Pacojet 分子料理機',
+                    OV: 'ORVED 真空包裝機',
+                    OVL: 'ORVED 真空包裝機'
+                };
+
+                const inferInvBrandCategory = (code, rawCategory) => {
+                    const cur = String(rawCategory || '').trim();
+                    if (cur && !['其它零件', '其他零件', 'SL', '未分類'].includes(cur)) return cur;
+                    const up = String(code || '').trim().toUpperCase();
+                    const pref = up.includes('-') ? up.split('-')[0] : '';
+                    return INV_PREFIX_BRAND_MAP[pref] || cur || '其它零件';
+                };
+
                 const handleInvCatalogFileImport = async (event) => {
                     const file = event.target.files && event.target.files[0];
                     if (!file) return;
@@ -10102,7 +10124,7 @@ window.onerror = function(msg, url, line, col, error) {
                                 return {
                                     code,
                                     name: String(x.name || '').trim() || code,
-                                    category: String(x.category || '其它零件').trim(),
+                                    category: inferInvBrandCategory(code, x.category),
                                     measure: String(x.measure || '件').trim(),
                                     replaceCode: String(x.replaceCode || '').trim()
                                 };
@@ -10116,7 +10138,8 @@ window.onerror = function(msg, url, line, col, error) {
                             imported = rows.map(r => {
                                 const rawCode = String(r['料號'] || r['產品料號'] || r['品號'] || r['貨號'] || r['SKU'] || r['code'] || '').trim();
                                 const name = String(r['品名'] || r['名稱'] || r['品名描述'] || r['規格'] || r['name'] || '').trim();
-                                const category = String(r['品牌分類'] || r['設備'] || r['設備名稱'] || r['分類'] || r['品牌'] || r['category'] || '其它零件').trim();
+                                const rawCat = String(r['品牌分類'] || r['設備'] || r['設備名稱'] || r['分類'] || r['品牌'] || r['category'] || '').trim();
+                                const category = inferInvBrandCategory(rawCode, rawCat);
                                 const measure = String(r['單位'] || r['measure'] || '件').trim();
                                 const replaceCode = String(r['取代料號'] || r['新料號'] || r['改料號'] || r['replaceCode'] || '').trim();
                                 if (!rawCode) return null;
@@ -10190,11 +10213,12 @@ window.onerror = function(msg, url, line, col, error) {
                     if (existingRegional) return existingRegional;
 
                     const cat = invCatalog.value.find(c => String(c.code || '').trim().toUpperCase() === codeUp);
+                    const finalCode = (cat && cat.code) || line.code || codeUp;
                     const newItem = {
                         id: 'INV-' + Date.now() + '-' + Math.floor(100 + Math.random() * 900),
-                        code: (cat && cat.code) || line.code || codeUp,
+                        code: finalCode,
                         name: (cat && cat.name) || line.name || codeUp,
-                        category: (cat && cat.category) || 'Rational 蒸烤箱',
+                        category: inferInvBrandCategory(finalCode, cat && cat.category),
                         warehouse: wh,
                         location: '',
                         quantity: 0,
