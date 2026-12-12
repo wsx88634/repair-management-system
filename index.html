@@ -2823,6 +2823,9 @@ window.onerror = function(msg, url, line, col, error) {
                                 <button type="button" @click="confirmSyncAllInventoryToCloud" :disabled="isInvLoading" class="bg-sky-50 hover:bg-sky-100 text-[#0F1B44] border border-sky-200 px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 active:scale-95" title="將目前全部庫存主檔寫入 Google 試算表「庫存零件主檔」">
                                     <l-icon name="cloud-upload" class="w-3.5 h-3.5 text-[#009CE0]"></l-icon> 同步全部至雲端
                                 </button>
+                                <button type="button" @click="exportRegionalStocktakeExcel" class="bg-sky-600 hover:bg-sky-700 text-white px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-sm active:scale-95" title="下載目前所選區域倉庫之完整盤點表 Excel（含空白手寫盤點欄，可直接列印或填完回傳覆蓋）">
+                                    <l-icon name="printer" class="w-3.5 h-3.5"></l-icon> 匯出本區盤點表
+                                </button>
                                 <button type="button" @click="exportLowStockExcel" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-sm active:scale-95">
                                     <l-icon name="download" class="w-3.5 h-3.5"></l-icon> 匯出補貨清單
                                 </button>
@@ -3497,6 +3500,9 @@ window.onerror = function(msg, url, line, col, error) {
                                     <p class="text-xs text-slate-600 mt-0.5">可手動修改「實際盤點數 / 儲位」，或直接點右側「Excel 整批覆蓋更新」上傳最新庫存表（直接覆蓋為最新數量，絕不重疊累加）！</p>
                                 </div>
                                 <div class="flex flex-wrap items-center gap-2 shrink-0">
+                                    <button type="button" @click="exportRegionalStocktakeExcel" class="bg-sky-600 hover:bg-sky-700 text-white px-3.5 py-2 rounded-xl text-xs font-extrabold shadow-sm flex items-center gap-1.5 active:scale-95" title="下載目前區域之完整庫存盤點表（A4 格線版，可直接列印填寫）">
+                                        <l-icon name="printer" class="w-4 h-4"></l-icon> 🖨️ 下載本區盤點表 Excel
+                                    </button>
                                     <button type="button" @click="openInvOverwriteModal" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 rounded-xl text-xs font-extrabold shadow-sm flex items-center gap-1.5 active:scale-95">
                                         <l-icon name="file-spreadsheet" class="w-4 h-4"></l-icon> 📥 Excel 整批覆蓋最新庫存
                                     </button>
@@ -11561,7 +11567,17 @@ window.onerror = function(msg, url, line, col, error) {
                         const buf = await file.arrayBuffer();
                         const wb = window.XLSX.read(buf, { type: 'array' });
                         const ws = wb.Sheets[wb.SheetNames[0]];
-                        const jsonRows = window.XLSX.utils.sheet_to_json(ws, { defval: '', raw: false });
+                        // 自動偵測標題列所在列位（相容本系統匯出之第 4 列標題列印盤點表，以及一般第 1 列標題 Excel）
+                        const rawMatrix = window.XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: false });
+                        let headerRowIdx = 0;
+                        for (let rIdx = 0; rIdx < Math.min(10, rawMatrix.length); rIdx++) {
+                            const cells = (rawMatrix[rIdx] || []).map(c => String(c || '').trim());
+                            if (cells.some(c => /^(料號|產品料號|品號|貨號|SKU|code)$/i.test(c))) {
+                                headerRowIdx = rIdx;
+                                break;
+                            }
+                        }
+                        const jsonRows = window.XLSX.utils.sheet_to_json(ws, { defval: '', raw: false, range: headerRowIdx });
                         const entries = [];
                         jsonRows.forEach(r => {
                             const code = String(r['料號'] || r['產品料號'] || r['品號'] || r['貨號'] || r['SKU'] || r['code'] || '').trim();
@@ -11906,6 +11922,166 @@ window.onerror = function(msg, url, line, col, error) {
                         }
                     };
                     confirmDialog.isOpen = true;
+                };
+
+                const exportRegionalStocktakeExcel = async () => {
+                    const whLabel = invWarehouseFilter.value === '北區倉' ? '北區倉（總倉）' : invWarehouseFilter.value;
+                    const list = invWarehouseScopedItems.value.slice().sort((a, b) => {
+                        const ca = String(a.category || '其它零件');
+                        const cb = String(b.category || '其它零件');
+                        if (ca !== cb) return ca.localeCompare(cb, 'zh-TW');
+                        const la = String(a.location || '');
+                        const lb = String(b.location || '');
+                        if (la !== lb) return la.localeCompare(lb, 'en', { numeric: true });
+                        return String(a.code || '').localeCompare(String(b.code || ''), 'en', { numeric: true });
+                    });
+                    if (list.length === 0) {
+                        invNotice.value = `【${whLabel}】目前沒有可匯出的庫存品項！`;
+                        return;
+                    }
+                    const todayStr = getTodayIso();
+                    const todayCompact = todayStr.replace(/-/g, '');
+                    const totalQty = list.reduce((s, p) => s + (Number(p.quantity) || 0), 0);
+                    const fileName = `${invWarehouseFilter.value}_庫存盤點表_${todayCompact}.xlsx`;
+
+                    if (window.ExcelJS) {
+                        try {
+                            const wb = new window.ExcelJS.Workbook();
+                            const ws = wb.addWorksheet('庫存盤點表', {
+                                pageSetup: {
+                                    paperSize: 9, // A4
+                                    orientation: 'portrait',
+                                    fitToPage: true,
+                                    fitToWidth: 1,
+                                    fitToHeight: 0,
+                                    printTitlesRow: '1:4',
+                                    margins: { left: 0.35, right: 0.35, top: 0.45, bottom: 0.45, header: 0.2, footer: 0.2 }
+                                }
+                            });
+                            ws.views = [{ state: 'frozen', ySplit: 4 }];
+
+                            // 第 1 列：主標題
+                            ws.mergeCells('A1:I1');
+                            const titleCell = ws.getCell('A1');
+                            titleCell.value = `立智傑國際｜【${whLabel}】零件庫存盤點表`;
+                            titleCell.font = { name: '微軟正黑體', size: 15, bold: true, color: { argb: 'FF0F1B44' } };
+                            titleCell.alignment = { horizontal: 'center', vertical: 'middle' };
+                            ws.getRow(1).height = 28;
+
+                            // 第 2 列：盤點資訊與手寫簽名欄
+                            ws.mergeCells('A2:I2');
+                            const infoCell = ws.getCell('A2');
+                            infoCell.value = `匯出日期：${todayStr}　　盤點日期：____/____/____　　盤點人員：____________　　品項總數：${list.length} 種　帳面總量：${Math.round(totalQty * 100) / 100} 件`;
+                            infoCell.font = { name: '微軟正黑體', size: 10, bold: true, color: { argb: 'FF334155' } };
+                            infoCell.alignment = { horizontal: 'left', vertical: 'middle' };
+                            ws.getRow(2).height = 20;
+
+                            // 第 3 列：操作說明
+                            ws.mergeCells('A3:I3');
+                            const hintCell = ws.getCell('A3');
+                            hintCell.value = '※ 列印後請將實盤數字填寫於黃色「最新庫存數量」欄；盤點完成後可直接將本檔案填入數字並透過「Excel 整批覆蓋最新庫存」一鍵回寫系統。';
+                            hintCell.font = { name: '微軟正黑體', size: 9, italic: true, color: { argb: 'FF64748B' } };
+                            hintCell.alignment = { horizontal: 'left', vertical: 'middle' };
+                            ws.getRow(3).height = 17;
+
+                            // 第 4 列：表頭
+                            const headers = ['項次', '品牌分類', '儲位編號', '料號', '品名', '單位', '帳面庫存', '最新庫存數量', '盤點備註'];
+                            ws.columns = [
+                                { width: 6 },
+                                { width: 19 },
+                                { width: 11 },
+                                { width: 22 },
+                                { width: 32 },
+                                { width: 6 },
+                                { width: 10 },
+                                { width: 14 },
+                                { width: 16 }
+                            ];
+                            const headerRow = ws.getRow(4);
+                            headerRow.values = headers;
+                            headerRow.height = 24;
+                            headerRow.eachCell((cell, colNumber) => {
+                                cell.font = { name: '微軟正黑體', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+                                cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: colNumber === 8 ? 'FFB45309' : 'FF0F1B44' } };
+                                cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+                                cell.border = { top: { style: 'thin' }, left: { style: 'thin' }, bottom: { style: 'thin' }, right: { style: 'thin' } };
+                            });
+
+                            const thinBorder = {
+                                top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+                                left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+                                bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+                                right: { style: 'thin', color: { argb: 'FFCBD5E1' } }
+                            };
+
+                            list.forEach((p, idx) => {
+                                const r = ws.addRow([
+                                    idx + 1,
+                                    p.category || '其它零件',
+                                    p.location || '',
+                                    p.code || '',
+                                    p.name || '',
+                                    p.measure || '件',
+                                    Number(p.quantity) || 0,
+                                    '',
+                                    ''
+                                ]);
+                                r.height = 22;
+                                r.eachCell((cell, colNumber) => {
+                                    cell.font = {
+                                        name: '微軟正黑體',
+                                        size: 10,
+                                        bold: colNumber === 4 || colNumber === 7
+                                    };
+                                    cell.border = thinBorder;
+                                    if (colNumber === 1 || colNumber === 3 || colNumber === 6) {
+                                        cell.alignment = { horizontal: 'center', vertical: 'middle' };
+                                    } else if (colNumber === 7 || colNumber === 8) {
+                                        cell.alignment = { horizontal: 'right', vertical: 'middle' };
+                                    } else {
+                                        cell.alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
+                                    }
+                                    if (colNumber === 8) {
+                                        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF9C3' } };
+                                    }
+                                });
+                            });
+
+                            const buf = await wb.xlsx.writeBuffer();
+                            const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+                            const url = URL.createObjectURL(blob);
+                            const a = document.createElement('a');
+                            a.href = url;
+                            a.download = fileName;
+                            document.body.appendChild(a);
+                            a.click();
+                            document.body.removeChild(a);
+                            URL.revokeObjectURL(url);
+                            invNotice.value = `🖨️ 已下載【${whLabel}】A4 列印盤點表 Excel（共 ${list.length} 項，含黃色手寫「最新庫存數量」欄）！`;
+                            return;
+                        } catch (ex) {
+                            console.warn('ExcelJS stocktake export fallback to SheetJS:', ex);
+                        }
+                    }
+
+                    if (!window.XLSX) { alert('Excel 匯出元件尚未載入'); return; }
+                    const rows = list.map((p, idx) => ({
+                        '項次': idx + 1,
+                        '品牌分類': p.category || '其它零件',
+                        '儲位編號': p.location || '',
+                        '料號': p.code || '',
+                        '品名': p.name || '',
+                        '單位': p.measure || '件',
+                        '帳面庫存': Number(p.quantity) || 0,
+                        '最新庫存數量': '',
+                        '盤點備註': ''
+                    }));
+                    const ws = window.XLSX.utils.json_to_sheet(rows);
+                    ws['!cols'] = [{ wch: 6 }, { wch: 19 }, { wch: 11 }, { wch: 22 }, { wch: 32 }, { wch: 6 }, { wch: 10 }, { wch: 14 }, { wch: 16 }];
+                    const wb = window.XLSX.utils.book_new();
+                    window.XLSX.utils.book_append_sheet(wb, ws, '庫存盤點表');
+                    window.XLSX.writeFile(wb, fileName);
+                    invNotice.value = `🖨️ 已下載【${whLabel}】庫存盤點表 Excel（共 ${list.length} 項）！`;
                 };
 
                 const exportLowStockExcel = () => {
@@ -12382,7 +12558,7 @@ window.onerror = function(msg, url, line, col, error) {
                     invOverwriteSummary, openInvOverwriteModal, downloadInvOverwriteTemplate, triggerInvOverwriteFile,
                     handleInvOverwriteFile, parseInvOverwriteRaw, applyInvOverwriteBatch,
                     showInvModal, invModalForm, openInvModal, saveInvModalItem, deleteInvItemFromModal,
-                    openInventoryPage, fetchInventoryFromCloud, confirmSyncAllInventoryToCloud, exportLowStockExcel,
+                    openInventoryPage, fetchInventoryFromCloud, confirmSyncAllInventoryToCloud, exportRegionalStocktakeExcel, exportLowStockExcel,
                     showQuoteInvPickerModal, quoteInvPickerQuery, quoteInvPickerCat, quoteInvPickerResults,
                     openQuoteInvPickerModal, pickInvItemForQuote,
                     priceListItems, isPriceLoading, priceNotice, priceError, priceBrandFilter, priceSearchQuery,
