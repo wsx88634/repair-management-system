@@ -3487,14 +3487,19 @@ window.onerror = function(msg, url, line, col, error) {
                             </div>
                         </div>
 
-                        <!-- 子分頁 4：盤點調整（批次快速校正實際數量與儲位） -->
+                        <!-- 子分頁 4：盤點調整（批次快速校正實際數量與儲位 + Excel 整批覆蓋更新） -->
                         <div v-else-if="invSubTab === 'check'" class="p-4 md:p-5 space-y-4">
-                            <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-3 bg-sky-50/70 border border-sky-200 rounded-2xl p-4">
+                            <div class="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-3 bg-sky-50/70 border border-sky-200 rounded-2xl p-4">
                                 <div>
-                                    <h3 class="text-sm font-black text-[#0F1B44]">📋 南部倉快速盤點模式（批次調整實際庫存數量與儲位編號）</h3>
-                                    <p class="text-xs text-slate-600 mt-0.5">直接在下方修改「實際盤點數」或填入「儲位編號（如 A架-2層）」，確認差異後點右側一鍵批次存回雲端！</p>
+                                    <h3 class="text-sm font-black text-[#0F1B44] flex items-center gap-2 flex-wrap">
+                                        <span>📋 {{ invActiveOpWarehouse === '北區倉' ? '北區倉（總倉）' : invActiveOpWarehouse }} 快速盤點與庫存覆蓋更新</span>
+                                    </h3>
+                                    <p class="text-xs text-slate-600 mt-0.5">可手動修改「實際盤點數 / 儲位」，或直接點右側「Excel 整批覆蓋更新」上傳最新庫存表（直接覆蓋為最新數量，絕不重疊累加）！</p>
                                 </div>
-                                <div class="flex items-center gap-2 shrink-0">
+                                <div class="flex flex-wrap items-center gap-2 shrink-0">
+                                    <button type="button" @click="openInvOverwriteModal" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 rounded-xl text-xs font-extrabold shadow-sm flex items-center gap-1.5 active:scale-95">
+                                        <l-icon name="file-spreadsheet" class="w-4 h-4"></l-icon> 📥 Excel 整批覆蓋最新庫存
+                                    </button>
                                     <span class="text-xs font-black px-3 py-1.5 rounded-xl bg-white border border-sky-200 text-[#0082C3]">
                                         已修改 {{ invStocktakeChangedCount }} 筆
                                     </span>
@@ -4153,6 +4158,146 @@ window.onerror = function(msg, url, line, col, error) {
                     </div>
                     <div v-else class="text-center py-12 text-xs font-bold text-slate-400 bg-slate-50 rounded-2xl border border-dashed border-slate-200">
                         此零件尚無任何進貨或出貨使用紀錄
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 庫存管理：從最新 Excel 庫存表整批覆蓋更新（絕不重疊累加）Modal -->
+        <div v-if="showInvOverwriteModal" class="fixed inset-0 bg-slate-900/55 z-50 flex items-center justify-center p-4 backdrop-blur-sm" @click.self="showInvOverwriteModal = false">
+            <div class="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
+                <div class="px-5 py-4 border-b border-slate-200 bg-gradient-to-r from-[#0F1B44] to-emerald-700 text-white flex items-center justify-between gap-2">
+                    <div>
+                        <h3 class="text-base font-black flex items-center gap-2 flex-wrap">
+                            <l-icon name="file-spreadsheet" class="w-5 h-5"></l-icon>
+                            <span>Excel 整批覆蓋更新最新庫存</span>
+                            <span class="text-xs font-black px-2.5 py-0.5 rounded-full bg-white/20 border border-white/30">
+                                🎯 目標：{{ invActiveOpWarehouse === '北區倉' ? '北區倉（總倉）' : invActiveOpWarehouse }}
+                            </span>
+                        </h3>
+                        <p class="text-[11px] text-emerald-100 font-semibold mt-0.5">
+                            直接覆蓋為最新盤點數量（絕不會累加／重疊），預覽原數量與差異後再一鍵寫入雲端
+                        </p>
+                    </div>
+                    <button type="button" @click="showInvOverwriteModal = false" class="text-white/80 hover:text-white p-1">
+                        <l-icon name="x" class="w-5 h-5"></l-icon>
+                    </button>
+                </div>
+
+                <div class="p-5 overflow-y-auto custom-scrollbar space-y-4 flex-1">
+                    <!-- 步驟 1：上傳 Excel 或貼上資料 -->
+                    <div class="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-3">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <span class="text-xs font-black text-[#0F1B44]">步驟 1：上傳最新庫存 Excel 檔，或直接從 Excel 複製「料號 ＋ 最新數量」貼在下方</span>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <input id="inv-overwrite-file-input" type="file" accept=".xlsx,.xls,.csv" class="hidden" @change="handleInvOverwriteFile" />
+                                <button type="button" @click="downloadInvOverwriteTemplate" class="bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1">
+                                    <l-icon name="download" class="w-3.5 h-3.5"></l-icon> 下載範本
+                                </button>
+                                <button type="button" @click="triggerInvOverwriteFile" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-xs">
+                                    <l-icon name="upload" class="w-3.5 h-3.5"></l-icon> 📂 上傳最新庫存 Excel
+                                </button>
+                            </div>
+                        </div>
+
+                        <textarea
+                            v-model="invOverwriteRaw"
+                            rows="4"
+                            placeholder="也可直接從 Excel 選取「料號」與「最新庫存數量」兩欄 Ctrl+C 複製後貼上，例如：&#10;RA-P-20.02.550P	6&#10;DC-P-A-GR-0020	3"
+                            class="input-style bg-white text-xs font-mono"
+                        ></textarea>
+
+                        <div class="flex flex-wrap items-center justify-between gap-3">
+                            <div class="flex flex-wrap items-center gap-4 text-xs font-bold text-slate-700">
+                                <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                                    <input type="checkbox" v-model="invOverwriteAutoCreate" class="rounded border-slate-300 text-emerald-600" />
+                                    <span>本區尚無此料號時自動建倉</span>
+                                </label>
+                                <label class="inline-flex items-center gap-1.5 cursor-pointer text-rose-700">
+                                    <input type="checkbox" v-model="invOverwriteZeroUnlisted" class="rounded border-slate-300 text-rose-600" />
+                                    <span>未出現在本次清單之本區品項全部歸零（完整總盤點時勾選）</span>
+                                </label>
+                            </div>
+                            <button type="button" @click="parseInvOverwriteRaw" class="bg-[#0F1B44] hover:bg-[#132356] text-white px-4 py-1.5 rounded-xl text-xs font-extrabold">
+                                🔍 解析貼上內容並預覽差異
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- 步驟 2：差異預覽統計與明細表 -->
+                    <div v-if="invOverwriteRows.length > 0" class="space-y-3">
+                        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                            <div class="bg-sky-50 border border-sky-200 rounded-xl p-2.5">
+                                <div class="text-[11px] font-bold text-[#0082C3]">🔄 覆蓋變動品項</div>
+                                <div class="text-lg font-black text-[#0F1B44]">{{ invOverwriteSummary.changedCount }} 項</div>
+                            </div>
+                            <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-2.5">
+                                <div class="text-[11px] font-bold text-emerald-700">✨ 本區自動新建</div>
+                                <div class="text-lg font-black text-emerald-800">{{ invOverwriteSummary.newCount }} 項</div>
+                            </div>
+                            <div class="bg-slate-50 border border-slate-200 rounded-xl p-2.5">
+                                <div class="text-[11px] font-bold text-slate-500">➖ 數量相同無變動</div>
+                                <div class="text-lg font-black text-slate-700">{{ invOverwriteSummary.sameCount }} 項</div>
+                            </div>
+                            <div class="bg-rose-50 border border-rose-200 rounded-xl p-2.5">
+                                <div class="text-[11px] font-bold text-rose-700">0️⃣ 未列名將歸零</div>
+                                <div class="text-lg font-black text-rose-800">{{ invOverwriteSummary.zeroUnlistedCount }} 項</div>
+                            </div>
+                        </div>
+
+                        <div class="overflow-x-auto max-h-[320px] overflow-y-auto custom-scrollbar border border-slate-200 rounded-2xl">
+                            <table class="w-full text-left border-collapse text-xs">
+                                <thead class="sticky top-0 bg-slate-100 text-slate-700 z-10">
+                                    <tr class="border-b border-slate-200">
+                                        <th class="py-2 px-2.5 w-10 text-center">套用</th>
+                                        <th class="py-2 px-2.5">狀態</th>
+                                        <th class="py-2 px-2.5">料號</th>
+                                        <th class="py-2 px-2.5">品名</th>
+                                        <th class="py-2 px-2.5 text-right whitespace-nowrap">原庫存</th>
+                                        <th class="py-2 px-2.5 w-24 text-center whitespace-nowrap">覆蓋新庫存</th>
+                                        <th class="py-2 px-2.5 text-right whitespace-nowrap">差異</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-slate-100">
+                                    <tr v-for="(r, rIdx) in invOverwriteRows" :key="'owr_' + rIdx" :class="!r.selected ? 'opacity-45 bg-slate-50' : (r.status === 'new' ? 'bg-emerald-50/40' : (r.newQty !== r.oldQty ? 'bg-amber-50/50' : ''))">
+                                        <td class="py-1.5 px-2.5 text-center">
+                                            <input type="checkbox" v-model="r.selected" class="rounded border-slate-300" />
+                                        </td>
+                                        <td class="py-1.5 px-2.5 whitespace-nowrap">
+                                            <span v-if="r.status === 'new'" class="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800">✨ 本區新建</span>
+                                            <span v-else-if="r.newQty !== r.oldQty" class="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-800">🔄 覆蓋更新</span>
+                                            <span v-else class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500">無變動</span>
+                                        </td>
+                                        <td class="py-1.5 px-2.5 font-mono font-black text-[#0070C0] whitespace-nowrap">{{ r.code }}</td>
+                                        <td class="py-1.5 px-2.5 font-bold text-slate-700 max-w-[220px] truncate">{{ r.name }}</td>
+                                        <td class="py-1.5 px-2.5 text-right font-mono font-bold text-slate-500">{{ r.status === 'new' ? '-' : r.oldQty }}</td>
+                                        <td class="py-1.5 px-2.5">
+                                            <input type="text" inputmode="numeric" v-model.number="r.newQty" class="input-style py-1 px-2 text-xs text-right font-black bg-white" />
+                                        </td>
+                                        <td class="py-1.5 px-2.5 text-right font-black whitespace-nowrap" :class="(r.newQty - r.oldQty) > 0 ? 'text-emerald-600' : ((r.newQty - r.oldQty) < 0 ? 'text-rose-600' : 'text-slate-400')">
+                                            {{ r.status === 'new' ? ('+' + r.newQty) : ((r.newQty - r.oldQty) > 0 ? '+' + (r.newQty - r.oldQty) : (r.newQty - r.oldQty)) }}
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="px-5 py-3.5 border-t border-slate-200 bg-slate-50 flex items-center justify-between gap-2 flex-wrap">
+                    <span class="text-xs font-bold text-slate-500">
+                        ⚠️ 僅覆蓋 <b>{{ invActiveOpWarehouse }}</b> 的庫存數量，不影響其他區域與歷史進出貨單
+                    </span>
+                    <div class="flex items-center gap-2">
+                        <button type="button" @click="showInvOverwriteModal = false" class="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-200">取消</button>
+                        <button
+                            type="button"
+                            @click="applyInvOverwriteBatch"
+                            :disabled="isInvLoading || (invOverwriteSummary.changedCount + invOverwriteSummary.newCount + invOverwriteSummary.zeroUnlistedCount) === 0"
+                            class="bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white px-5 py-2 rounded-xl text-xs font-extrabold shadow-sm"
+                        >
+                            ✅ 確認覆蓋更新（共 {{ invOverwriteSummary.changedCount + invOverwriteSummary.newCount + invOverwriteSummary.zeroUnlistedCount }} 筆變動）並同步雲端
+                        </button>
                     </div>
                 </div>
             </div>
@@ -9780,6 +9925,12 @@ window.onerror = function(msg, url, line, col, error) {
                     items: [] // [{ itemId, code, name, measure, warehouse, qty }]
                 });
 
+                const showInvOverwriteModal = ref(false);
+                const invOverwriteRaw = ref('');
+                const invOverwriteRows = ref([]);
+                const invOverwriteAutoCreate = ref(true);
+                const invOverwriteZeroUnlisted = ref(false);
+
                 const showInvExcelPasteModal = ref(false);
                 const invExcelPasteMode = ref('out'); // 'in' | 'out'
                 const invExcelPasteRaw = ref('');
@@ -11300,6 +11451,296 @@ window.onerror = function(msg, url, line, col, error) {
                     invNotice.value = `📊 已匯出各區零件使用報表（含彙總 ${sumRows.length} 項、明細 ${detailRows.length} 筆）！`;
                 };
 
+                // Excel 整批覆蓋更新最新庫存量（直接覆蓋為新數量，絕不重疊累加）
+                const openInvOverwriteModal = () => {
+                    invOverwriteRaw.value = '';
+                    invOverwriteRows.value = [];
+                    invOverwriteAutoCreate.value = true;
+                    invOverwriteZeroUnlisted.value = false;
+                    showInvOverwriteModal.value = true;
+                };
+
+                const downloadInvOverwriteTemplate = () => {
+                    if (!window.XLSX) { alert('Excel 元件尚未載入，請稍後再試'); return; }
+                    const sampleRows = [
+                        { '料號': 'RA-P-20.02.550P', '品名': '門墊圈 Door gasket SCC 61', '最新庫存數量': 5, '儲位編號': '' },
+                        { '料號': 'DC-P-A-GR-0020', '品名': 'DC ONE磨豆機設置主機', '最新庫存數量': 2, '儲位編號': '' }
+                    ];
+                    const ws = window.XLSX.utils.json_to_sheet(sampleRows);
+                    ws['!cols'] = [{ wch: 22 }, { wch: 36 }, { wch: 14 }, { wch: 14 }];
+                    const wb = window.XLSX.utils.book_new();
+                    window.XLSX.utils.book_append_sheet(wb, ws, '最新庫存覆蓋');
+                    window.XLSX.writeFile(wb, `${invActiveOpWarehouse.value}_最新庫存覆蓋範本.xlsx`);
+                };
+
+                const triggerInvOverwriteFile = () => {
+                    const el = document.getElementById('inv-overwrite-file-input');
+                    if (el) { el.value = ''; el.click(); }
+                };
+
+                const buildInvOverwritePreviewRows = (entries) => {
+                    const opWh = invActiveOpWarehouse.value;
+                    const regionalItems = invItems.value.filter(p => (p.warehouse || '南區倉') === opWh);
+                    const regByCode = new Map();
+                    const regByCompact = new Map();
+                    const normC = (s) => String(s || '').trim().toUpperCase().replace(/[\s\-_.\/]/g, '');
+                    regionalItems.forEach(p => {
+                        const up = String(p.code || '').trim().toUpperCase();
+                        if (up && !regByCode.has(up)) regByCode.set(up, p);
+                        const cc = normC(up);
+                        if (cc && !regByCompact.has(cc)) regByCompact.set(cc, p);
+                    });
+
+                    const catByCode = new Map();
+                    (invCatalog.value || []).forEach(c => {
+                        const up = String(c.code || '').trim().toUpperCase();
+                        if (up && !catByCode.has(up)) catByCode.set(up, c);
+                    });
+                    const anyByCode = new Map();
+                    (invItems.value || []).forEach(p => {
+                        const up = String(p.code || '').trim().toUpperCase();
+                        if (up && !anyByCode.has(up)) anyByCode.set(up, p);
+                    });
+
+                    // 同料號合併（若 Excel 重複列同一料號，取最後一筆或覆蓋）
+                    const dedupMap = new Map();
+                    entries.forEach(ent => {
+                        const codeRaw = String(ent.code || '').trim();
+                        if (!codeRaw) return;
+                        const up = codeRaw.toUpperCase();
+                        const qtyNum = Math.max(0, Math.round(Number(ent.qty) || 0));
+                        const locStr = String(ent.location || '').trim();
+                        const nameStr = String(ent.name || '').trim();
+
+                        let existing = regByCode.get(up) || regByCompact.get(normC(up)) || null;
+                        if (existing) {
+                            const key = String(existing.id);
+                            dedupMap.set(key, {
+                                status: 'existing',
+                                itemId: String(existing.id),
+                                code: existing.code,
+                                name: existing.name || nameStr || existing.code,
+                                oldQty: Number(existing.quantity) || 0,
+                                newQty: qtyNum,
+                                location: locStr || existing.location || '',
+                                measure: existing.measure || '件',
+                                selected: true
+                            });
+                        } else {
+                            const cat = catByCode.get(up) || anyByCode.get(up) || null;
+                            const finalCode = (cat && cat.code) || codeRaw;
+                            const finalName = nameStr || (cat && cat.name) || finalCode;
+                            dedupMap.set('NEW::' + up, {
+                                status: 'new',
+                                itemId: '',
+                                code: finalCode,
+                                name: finalName,
+                                category: inferInvBrandCategory(finalCode, cat && cat.category),
+                                oldQty: 0,
+                                newQty: qtyNum,
+                                location: locStr,
+                                measure: (cat && cat.measure) || '件',
+                                selected: true
+                            });
+                        }
+                    });
+
+                    const rows = Array.from(dedupMap.values());
+                    rows.sort((a, b) => {
+                        const rank = (r) => r.status === 'new' ? 1 : (r.newQty !== r.oldQty ? 0 : 2);
+                        return rank(a) - rank(b) || String(a.code).localeCompare(String(b.code), 'en', { numeric: true });
+                    });
+                    invOverwriteRows.value = rows;
+                };
+
+                const handleInvOverwriteFile = async (event) => {
+                    const file = event.target.files && event.target.files[0];
+                    if (!file) return;
+                    if (!window.XLSX) { alert('Excel 元件尚未載入'); return; }
+                    try {
+                        const buf = await file.arrayBuffer();
+                        const wb = window.XLSX.read(buf, { type: 'array' });
+                        const ws = wb.Sheets[wb.SheetNames[0]];
+                        const jsonRows = window.XLSX.utils.sheet_to_json(ws, { defval: '', raw: false });
+                        const entries = [];
+                        jsonRows.forEach(r => {
+                            const code = String(r['料號'] || r['產品料號'] || r['品號'] || r['貨號'] || r['SKU'] || r['code'] || '').trim();
+                            const name = String(r['品名'] || r['名稱'] || r['品名描述'] || r['name'] || '').trim();
+                            const qtyRaw = String(r['最新庫存數量'] ?? r['實際盤點數'] ?? r['盤點數量'] ?? r['現有庫存'] ?? r['庫存數量'] ?? r['庫存'] ?? r['數量'] ?? r['qty'] ?? r['quantity'] ?? '').replace(/,/g, '').trim();
+                            const location = String(r['儲位編號'] || r['儲位'] || r['location'] || '').trim();
+                            if (!code || qtyRaw === '' || isNaN(Number(qtyRaw))) return;
+                            entries.push({ code, name, qty: Number(qtyRaw), location });
+                        });
+                        if (!entries.length) {
+                            invError.value = 'Excel 中找不到有效資料列！請確認欄位標題包含「料號」與「數量／庫存／最新庫存數量」。';
+                            return;
+                        }
+                        buildInvOverwritePreviewRows(entries);
+                        invNotice.value = `📂 已解析 Excel 共 ${entries.length} 筆，請核對下方「原庫存 → 覆蓋新庫存」後再按確認！`;
+                    } catch (err) {
+                        invError.value = 'Excel 解析失敗：' + (err.message || err);
+                    }
+                };
+
+                const parseInvOverwriteRaw = () => {
+                    const lines = String(invOverwriteRaw.value || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+                    if (!lines.length) { invOverwriteRows.value = []; return; }
+                    const entries = [];
+                    const headerRe = /^(序號|項次|料號|產品料號|品號|品名|名稱|數量|庫存|現有庫存|最新庫存數量|儲位|sku|code|qty)$/i;
+                    lines.forEach(line => {
+                        let cols = line.split('\t').map(c => c.trim());
+                        if (cols.length === 1) {
+                            if (line.includes(',')) cols = line.split(',').map(c => c.trim());
+                            else if (/\s{2,}/.test(line)) cols = line.split(/\s{2,}/).map(c => c.trim());
+                            else {
+                                const parts = line.split(/\s+/).filter(Boolean);
+                                if (parts.length >= 2) cols = [parts[0], parts.slice(1, -1).join(' '), parts[parts.length - 1]].filter(Boolean);
+                            }
+                        }
+                        cols = cols.filter(c => c !== '');
+                        if (cols.length < 2) return;
+                        if (cols.some(c => headerRe.test(c)) && isNaN(Number(cols[cols.length - 1].replace(/,/g, '')))) return;
+                        const code = cols[0];
+                        let qtyVal = null;
+                        for (let i = cols.length - 1; i >= 1; i--) {
+                            const cleaned = cols[i].replace(/,/g, '').replace(/(件|個|條|組|顆|支|片|套|盒|pcs)$/i, '').trim();
+                            if (/^\d+(\.\d+)?$/.test(cleaned)) {
+                                qtyVal = Number(cleaned);
+                                break;
+                            }
+                        }
+                        if (qtyVal === null) return;
+                        const name = cols.length >= 3 ? cols[1] : '';
+                        entries.push({ code, name, qty: qtyVal, location: '' });
+                    });
+                    buildInvOverwritePreviewRows(entries);
+                };
+
+                const invOverwriteSummary = computed(() => {
+                    let changedCount = 0;
+                    let newCount = 0;
+                    let sameCount = 0;
+                    const listedIds = new Set();
+                    invOverwriteRows.value.forEach(r => {
+                        if (!r.selected) return;
+                        if (r.status === 'new') {
+                            if (invOverwriteAutoCreate.value) newCount++;
+                        } else {
+                            listedIds.add(String(r.itemId));
+                            const nq = Math.max(0, Math.round(Number(r.newQty) || 0));
+                            if (nq !== r.oldQty) changedCount++;
+                            else sameCount++;
+                        }
+                    });
+                    let zeroUnlistedCount = 0;
+                    if (invOverwriteZeroUnlisted.value && invOverwriteRows.value.length > 0) {
+                        const opWh = invActiveOpWarehouse.value;
+                        invItems.value.forEach(p => {
+                            if ((p.warehouse || '南區倉') === opWh && !listedIds.has(String(p.id)) && (Number(p.quantity) || 0) > 0) {
+                                zeroUnlistedCount++;
+                            }
+                        });
+                    }
+                    return { changedCount, newCount, sameCount, zeroUnlistedCount };
+                });
+
+                const applyInvOverwriteBatch = async () => {
+                    const opWh = invActiveOpWarehouse.value;
+                    isInvLoading.value = true;
+                    invError.value = '';
+                    try {
+                        const nowStr = invNowStr();
+                        const logsToAppend = [];
+                        const listedIds = new Set();
+                        let updatedCnt = 0;
+                        let createdCnt = 0;
+                        let zeroedCnt = 0;
+
+                        invOverwriteRows.value.forEach((r, idx) => {
+                            if (!r.selected) return;
+                            const newQty = Math.max(0, Math.round(Number(r.newQty) || 0));
+                            if (r.status === 'new') {
+                                if (!invOverwriteAutoCreate.value) return;
+                                const newItem = {
+                                    id: `INV-${Date.now()}-${idx}-${Math.floor(100 + Math.random() * 900)}`,
+                                    code: r.code,
+                                    name: r.name || r.code,
+                                    category: r.category || inferInvBrandCategory(r.code, ''),
+                                    warehouse: opWh,
+                                    location: r.location || '',
+                                    quantity: newQty,
+                                    min_stock: 1,
+                                    measure: r.measure || '件',
+                                    price_in: 0,
+                                    price_out: 0,
+                                    barcode: '',
+                                    image_url: invSharedImageMap.value.get(String(r.code || '').trim().toUpperCase()) || '',
+                                    updated_at: nowStr
+                                };
+                                invItems.value.unshift(newItem);
+                                listedIds.add(String(newItem.id));
+                                createdCnt++;
+                                const lg = {
+                                    time: nowStr, type: '盤點覆蓋', warehouse: opWh,
+                                    code: newItem.code, name: newItem.name, delta: newQty, afterQty: newQty,
+                                    ticketId: '', operator: 'Excel整批覆蓋', note: `本區新建並設為 ${newQty}`
+                                };
+                                logsToAppend.push(lg);
+                                invLogs.value.unshift(lg);
+                            } else {
+                                listedIds.add(String(r.itemId));
+                                const p = invItems.value.find(x => String(x.id) === String(r.itemId));
+                                if (!p) return;
+                                const oldQty = Number(p.quantity) || 0;
+                                const newLoc = String(r.location || '').trim();
+                                if (newQty !== oldQty || (newLoc && newLoc !== String(p.location || '').trim())) {
+                                    p.quantity = newQty;
+                                    if (newLoc) p.location = newLoc;
+                                    p.updated_at = nowStr;
+                                    updatedCnt++;
+                                    const lg = {
+                                        time: nowStr, type: '盤點覆蓋', warehouse: opWh,
+                                        code: p.code, name: p.name, delta: newQty - oldQty, afterQty: newQty,
+                                        ticketId: '', operator: 'Excel整批覆蓋', note: `原 ${oldQty} → 覆蓋為 ${newQty}`
+                                    };
+                                    logsToAppend.push(lg);
+                                    invLogs.value.unshift(lg);
+                                }
+                            }
+                        });
+
+                        if (invOverwriteZeroUnlisted.value) {
+                            invItems.value.forEach(p => {
+                                if ((p.warehouse || '南區倉') === opWh && !listedIds.has(String(p.id)) && (Number(p.quantity) || 0) > 0) {
+                                    const oldQty = Number(p.quantity) || 0;
+                                    p.quantity = 0;
+                                    p.updated_at = nowStr;
+                                    zeroedCnt++;
+                                    const lg = {
+                                        time: nowStr, type: '盤點覆蓋', warehouse: opWh,
+                                        code: p.code, name: p.name, delta: -oldQty, afterQty: 0,
+                                        ticketId: '', operator: 'Excel整批覆蓋', note: `未列名歸零（原 ${oldQty} → 0）`
+                                    };
+                                    logsToAppend.push(lg);
+                                    invLogs.value.unshift(lg);
+                                }
+                            });
+                        }
+
+                        initInvStocktakeDraft();
+                        persistInvLocal();
+                        showInvOverwriteModal.value = false;
+
+                        await postInventoryAction({ action: 'saveInventoryAll', inventory: invItems.value, logsToAppend });
+                        invCloudSynced.value = true;
+                        invNotice.value = `🎉 已完成【${opWh}】Excel 整批覆蓋更新：覆蓋 ${updatedCnt} 項、新建 ${createdCnt} 項${zeroedCnt ? '、未列名歸零 ' + zeroedCnt + ' 項' : ''}，並已同步雲端！`;
+                    } catch (err) {
+                        invError.value = '本機已完成覆蓋更新，雲端同步提示：' + (err.message || err);
+                    } finally {
+                        isInvLoading.value = false;
+                    }
+                };
+
                 const submitInvStocktakeBatch = () => {
                     const changedCount = invStocktakeChangedCount.value;
                     if (changedCount === 0) return;
@@ -11937,6 +12378,9 @@ window.onerror = function(msg, url, line, col, error) {
                     openInvItemHistory, openInvItemHistoryFromModal,
                     invStocktakeSearch, invStocktakeCat, invStocktakeDraft, invStocktakeRows, invStocktakeChangedCount,
                     openInvStocktakeTab, submitInvStocktakeBatch,
+                    showInvOverwriteModal, invOverwriteRaw, invOverwriteRows, invOverwriteAutoCreate, invOverwriteZeroUnlisted,
+                    invOverwriteSummary, openInvOverwriteModal, downloadInvOverwriteTemplate, triggerInvOverwriteFile,
+                    handleInvOverwriteFile, parseInvOverwriteRaw, applyInvOverwriteBatch,
                     showInvModal, invModalForm, openInvModal, saveInvModalItem, deleteInvItemFromModal,
                     openInventoryPage, fetchInventoryFromCloud, confirmSyncAllInventoryToCloud, exportLowStockExcel,
                     showQuoteInvPickerModal, quoteInvPickerQuery, quoteInvPickerCat, quoteInvPickerResults,
