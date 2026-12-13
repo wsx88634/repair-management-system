@@ -14,6 +14,7 @@ const INVENTORY_ORDERS_SHEET_NAME = "庫存出貨單";
 const INVENTORY_IN_ORDERS_SHEET_NAME = "庫存進貨單";
 const INVENTORY_CATALOG_SHEET_NAME = "零件料號目錄";
 const PRICE_LIST_SHEET_NAME = "零件價格冊";
+const TABLET_CLIENTS_SHEET_NAME = "藥片客戶庫存";
 
 // 全站後端權限驗證設定（僅存於 Google Apps Script 後端，不暴露於前端網頁）
 const ADMIN_LOGIN_PASSWORD = "54839497";
@@ -183,6 +184,26 @@ function getPriceListSheet(existingSs) {
     priceSheet.setFrozenRows(1);
   }
   return { ss, priceSheet };
+}
+
+/**
+ * 取得或建立「藥片客戶庫存」工作表（單筆客戶精準更新，多人不互蓋）
+ */
+function getTabletClientsSheet(existingSs) {
+  const ss = existingSs || getDbSheets().ss;
+  let tabletSheet = ss.getSheetByName(TABLET_CLIENTS_SHEET_NAME);
+  if (!tabletSheet) {
+    tabletSheet = ss.insertSheet(TABLET_CLIENTS_SHEET_NAME);
+    const headers = [
+      "客戶ID (id)", "客戶名稱 (clientName)", "統一編號 (taxId)", "聯絡人 (contactName)",
+      "聯絡電話 (contactPhone)", "縣市 (city)", "行政區 (district)", "詳細地址 (detail)",
+      "設備與藥片紀錄 (machines JSON)", "最後更新時間 (lastUpdate)"
+    ];
+    tabletSheet.appendRow(headers);
+    tabletSheet.getRange(1, 1, 1, headers.length).setFontWeight("bold").setBackground("#0f1b44").setFontColor("#ffffff");
+    tabletSheet.setFrozenRows(1);
+  }
+  return { ss, tabletSheet };
 }
 
 function compareSkuNatural(a, b) {
@@ -502,6 +523,43 @@ function doGet(e) {
       }
       priceList.sort(compareSkuNatural);
       return respondJSON({ status: "success", priceList: priceList });
+    } catch (err) {
+      return respondJSON({ status: "error", message: err.toString() });
+    }
+  }
+
+  if (action === "getTabletClients") {
+    try {
+      const { ss, sysSheet } = getDbSheets();
+      const auth = verifyAuthToken(token, sysSheet);
+      if (!auth.ok) {
+        return respondJSON({ status: "unauthorized", message: "未授權存取，請先登入系統" });
+      }
+      const { tabletSheet } = getTabletClientsSheet(ss);
+      const rows = tabletSheet.getDataRange().getValues();
+      const clients = [];
+      for (let i = 1; i < rows.length; i++) {
+        const r = rows[i];
+        if (!r[0] && !r[1]) continue;
+        let machines = [];
+        try { machines = JSON.parse(String(r[8] || "[]")); } catch (ex) { machines = []; }
+        if (!Array.isArray(machines)) machines = [];
+        clients.push({
+          id: String(r[0] || ("c_" + i)),
+          clientName: String(r[1] || ""),
+          taxId: String(r[2] || ""),
+          contactName: String(r[3] || ""),
+          contactPhone: String(r[4] || ""),
+          address: {
+            city: String(r[5] || ""),
+            district: String(r[6] || ""),
+            detail: String(r[7] || "")
+          },
+          machines: machines,
+          lastUpdate: Number(r[9]) || Date.now()
+        });
+      }
+      return respondJSON({ status: "success", clients: clients });
     } catch (err) {
       return respondJSON({ status: "error", message: err.toString() });
     }
@@ -1060,6 +1118,88 @@ function doPost(e) {
         ]);
       }
       return respondJSON({ status: "success", id: targetId, message: "庫存品項已刪除" });
+    }
+
+    // 0.935 藥片管理：單筆客戶精準新增／更新 (upsertTabletClient，多人操作不互蓋)
+    if (body.action === "upsertTabletClient" && body.client && body.client.id) {
+      const { tabletSheet } = getTabletClientsSheet(ss);
+      const c = body.client;
+      const targetId = String(c.id).trim();
+      const lastRow = tabletSheet.getLastRow();
+      let matchedRow = -1;
+      if (lastRow > 1) {
+        const ids = tabletSheet.getRange(2, 1, lastRow - 1, 1).getValues();
+        for (let i = 0; i < ids.length; i++) {
+          if (String(ids[i][0] || "").trim() === targetId) {
+            matchedRow = i + 2;
+            break;
+          }
+        }
+      }
+      const addr = c.address || {};
+      const rowData = [
+        targetId,
+        String(c.clientName || "").trim(),
+        String(c.taxId || "").trim(),
+        String(c.contactName || "").trim(),
+        String(c.contactPhone || "").trim(),
+        String(addr.city || "").trim(),
+        String(addr.district || "").trim(),
+        String(addr.detail || "").trim(),
+        JSON.stringify(Array.isArray(c.machines) ? c.machines : []),
+        Number(c.lastUpdate) || Date.now()
+      ];
+      if (matchedRow > 0) {
+        tabletSheet.getRange(matchedRow, 1, 1, 10).setValues([rowData]);
+      } else {
+        tabletSheet.appendRow(rowData);
+      }
+      return respondJSON({ status: "success", id: targetId, message: "藥片客戶資料已同步" });
+    }
+
+    // 0.936 藥片管理：刪除單筆客戶 (deleteTabletClient)
+    if (body.action === "deleteTabletClient" && body.id) {
+      const { tabletSheet } = getTabletClientsSheet(ss);
+      const targetId = String(body.id).trim();
+      const lastRow = tabletSheet.getLastRow();
+      if (lastRow > 1) {
+        const ids = tabletSheet.getRange(2, 1, lastRow - 1, 1).getValues();
+        for (let i = ids.length - 1; i >= 0; i--) {
+          if (String(ids[i][0] || "").trim() === targetId) {
+            tabletSheet.deleteRow(i + 2);
+            break;
+          }
+        }
+      }
+      return respondJSON({ status: "success", id: targetId, message: "已刪除藥片客戶資料" });
+    }
+
+    // 0.937 藥片管理：全量匯入／還原藥片客戶資料 (saveTabletClientsAll)
+    if (body.action === "saveTabletClientsAll" && Array.isArray(body.clients)) {
+      const { tabletSheet } = getTabletClientsSheet(ss);
+      const lastRow = tabletSheet.getLastRow();
+      if (lastRow > 1) {
+        tabletSheet.getRange(2, 1, lastRow - 1, 10).clearContent();
+      }
+      const rows = body.clients.filter(c => c && c.id).map(c => {
+        const addr = c.address || {};
+        return [
+          String(c.id).trim(),
+          String(c.clientName || "").trim(),
+          String(c.taxId || "").trim(),
+          String(c.contactName || "").trim(),
+          String(c.contactPhone || "").trim(),
+          String(addr.city || "").trim(),
+          String(addr.district || "").trim(),
+          String(addr.detail || "").trim(),
+          JSON.stringify(Array.isArray(c.machines) ? c.machines : []),
+          Number(c.lastUpdate) || Date.now()
+        ];
+      });
+      if (rows.length > 0) {
+        tabletSheet.getRange(2, 1, rows.length, 10).setValues(rows);
+      }
+      return respondJSON({ status: "success", count: rows.length, message: "藥片客戶全量同步成功" });
     }
 
     // 0.94 庫存管理：儲存標準零件料號目錄 (saveInventoryCatalog，723 筆 RA-P- 蒸烤箱目錄，不污染各區常備庫存)

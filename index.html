@@ -271,6 +271,20 @@ window.onerror = function(msg, url, line, col, error) {
                         </span>
                     </button>
 
+                    <button @click="openTabletsPage(); isSidebarOpen = false" class="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-bold transition-all active:scale-[0.99] group" :class="activeView === 'tablets' ? 'bg-[#0082C3] text-white shadow-md shadow-sky-600/25 ring-2 ring-sky-200' : 'bg-sky-50/75 hover:bg-sky-100/90 text-[#0F1B44] border border-sky-200/80'">
+                        <span class="flex items-center gap-2 whitespace-nowrap">
+                            <l-icon name="pill" class="w-4 h-4 shrink-0" :class="activeView === 'tablets' ? 'text-white' : 'text-[#0082C3]'"></l-icon>
+                            <span>藥片管理</span>
+                        </span>
+                        <span v-if="activeView === 'tablets'" class="text-[10px] font-extrabold bg-white/20 px-2 py-0.5 rounded-full shrink-0">目前頁面</span>
+                        <span v-else-if="tabletDashboardStats.urgentCount > 0" class="text-[11px] font-extrabold px-2 py-0.5 rounded-full bg-rose-500 text-white shrink-0 animate-pulse">
+                            {{ tabletDashboardStats.urgentCount }} 告警
+                        </span>
+                        <span v-else class="text-[11px] font-extrabold px-2 py-0.5 rounded-full bg-sky-200/70 text-[#0F1B44] shrink-0">
+                            {{ tabletClients.length }} 家
+                        </span>
+                    </button>
+
                     <button @click="openHistoryPage(); isSidebarOpen = false" class="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-bold transition-all active:scale-[0.99] group" :class="activeView === 'history' ? 'bg-[#0082C3] text-white shadow-md shadow-sky-600/25 ring-2 ring-sky-200' : 'bg-sky-50/75 hover:bg-sky-100/90 text-[#0F1B44] border border-sky-200/80'">
                         <span class="flex items-center gap-2 whitespace-nowrap">
                             <l-icon name="search" class="w-4 h-4 shrink-0" :class="activeView === 'history' ? 'text-white' : 'text-[#0082C3]'"></l-icon>
@@ -3927,6 +3941,570 @@ window.onerror = function(msg, url, line, col, error) {
                 </div>
             </template>
 
+            <!-- ========================================================================= -->
+            <!-- 藥片管理中心（客戶紅/綠/藍藥片耗量預測、緊急補貨提醒、一鍵建叫修單與藥片報價單） -->
+            <!-- ========================================================================= -->
+            <template v-else-if="activeView === 'tablets'">
+                <div class="space-y-5">
+                    <!-- 頂部標題與工具列 -->
+                    <div class="bg-white rounded-3xl shadow-sm border border-slate-200/80 p-5 md:p-6 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+                        <div class="flex items-center gap-3.5">
+                            <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-rose-500 via-emerald-500 to-[#0082C3] text-white flex items-center justify-center shadow-md shrink-0">
+                                <l-icon name="pill" class="w-6 h-6"></l-icon>
+                            </div>
+                            <div>
+                                <h2 class="text-xl font-black text-[#0F1B44] flex items-center gap-2 flex-wrap">
+                                    <span>藥片庫存管理中心</span>
+                                    <span class="text-xs font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-0.5 rounded-full">紅 100 / 綠 150 / 藍 150 片·桶</span>
+                                </h2>
+                                <p class="text-xs text-slate-500 font-semibold mt-0.5">
+                                    自動依每日消耗推算預計用罄日與 7 天／20 片補貨告警 · 支援一鍵複製 LINE 提醒話術、建立叫修單與製作藥片報價單
+                                </p>
+                            </div>
+                        </div>
+
+                        <div class="flex flex-wrap items-center gap-2">
+                            <input id="tablet-json-import-input" type="file" accept=".json" class="hidden" @change="handleTabletJsonImport" />
+                            <button type="button" @click="importFromOldTabletGas" :disabled="isTabletLoading" class="bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 px-3 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5" title="從舊版獨立藥片系統雲端一鍵搬移現有客戶資料至主系統">
+                                <l-icon name="cloud-download" class="w-3.5 h-3.5"></l-icon> 匯入舊雲端資料
+                            </button>
+                            <button type="button" @click="triggerTabletJsonImport" class="bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5" title="從 JSON 備份檔還原">
+                                <l-icon name="upload" class="w-3.5 h-3.5"></l-icon> 還原
+                            </button>
+                            <button type="button" @click="exportTabletJsonBackup" class="bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5" title="下載 JSON 備份檔">
+                                <l-icon name="download" class="w-3.5 h-3.5"></l-icon> 備份
+                            </button>
+                            <button type="button" @click="fetchTabletClientsFromCloud(false)" :disabled="isTabletLoading" class="bg-sky-50 hover:bg-sky-100 text-[#0082C3] border border-sky-200 px-3 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5">
+                                <l-icon name="refresh-cw" class="w-3.5 h-3.5" :class="isTabletLoading ? 'animate-spin' : ''"></l-icon> 雲端同步
+                            </button>
+                            <button type="button" @click="exportTabletExcelReport" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-sm">
+                                <l-icon name="file-spreadsheet" class="w-3.5 h-3.5"></l-icon> 匯出報表
+                            </button>
+                            <button type="button" @click="openTabletClientModal('create', null)" class="bg-gradient-to-r from-[#132356] to-[#009CE0] hover:from-[#0F1B44] hover:to-[#0284C7] text-white px-4 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-md active:scale-95">
+                                <l-icon name="plus" class="w-4 h-4"></l-icon> 新增客戶
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- 提示與錯誤訊息 -->
+                    <div v-if="tabletNotice" class="bg-emerald-50 border border-emerald-200 text-emerald-800 px-4 py-3 rounded-2xl text-xs font-bold flex items-center justify-between gap-2">
+                        <span>{{ tabletNotice }}</span>
+                        <button type="button" @click="tabletNotice = ''" class="text-emerald-600 hover:text-emerald-900">✕</button>
+                    </div>
+                    <div v-if="tabletError" class="bg-rose-50 border border-rose-200 text-rose-700 px-4 py-3 rounded-2xl text-xs font-bold flex items-center justify-between gap-2">
+                        <span>{{ tabletError }}</span>
+                        <button type="button" @click="tabletError = ''" class="text-rose-500 hover:text-rose-800">✕</button>
+                    </div>
+
+                    <!-- 雙視圖切換列 -->
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button type="button" @click="tabletSubTab = 'dashboard'" class="px-5 py-2.5 rounded-2xl text-sm font-black flex items-center gap-2 transition-all border-2" :class="tabletSubTab === 'dashboard' ? 'bg-[#0F1B44] text-white border-[#0F1B44] shadow-md' : 'bg-white text-slate-600 border-slate-200 hover:border-sky-300'">
+                            <l-icon name="layout-dashboard" class="w-4 h-4"></l-icon> 儀表板首頁
+                        </button>
+                        <button type="button" @click="tabletSubTab = 'clients'" class="px-5 py-2.5 rounded-2xl text-sm font-black flex items-center gap-2 transition-all border-2" :class="tabletSubTab === 'clients' ? 'bg-[#0082C3] text-white border-[#0082C3] shadow-md' : 'bg-white text-slate-600 border-slate-200 hover:border-sky-300'">
+                            <l-icon name="users" class="w-4 h-4"></l-icon> 客戶庫存管理 ({{ tabletClients.length }})
+                        </button>
+                    </div>
+
+                    <!-- 視圖 1：儀表板首頁 -->
+                    <div v-if="tabletSubTab === 'dashboard'" class="space-y-5">
+                        <!-- 4 大 KPI 卡片 -->
+                        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+                            <div @click="tabletSubTab = 'clients'; tabletLowOnly = false" class="bg-white border border-slate-200/80 p-4 rounded-2xl shadow-sm cursor-pointer hover:border-sky-300 transition-all">
+                                <div class="text-xs font-bold text-slate-500">系統客戶總數</div>
+                                <div class="text-2xl font-black text-[#0F1B44] mt-1">{{ tabletDashboardStats.totalClients }} <span class="text-xs font-bold text-slate-400">家</span></div>
+                            </div>
+                            <div @click="tabletSubTab = 'clients'; tabletLowOnly = false" class="bg-white border border-slate-200/80 p-4 rounded-2xl shadow-sm cursor-pointer hover:border-emerald-300 transition-all">
+                                <div class="text-xs font-bold text-slate-500">配置設備總台數</div>
+                                <div class="text-2xl font-black text-emerald-700 mt-1">{{ tabletDashboardStats.totalMachines }} <span class="text-xs font-bold text-slate-400">台</span></div>
+                            </div>
+                            <div @click="tabletSubTab = 'clients'; tabletLowOnly = true" class="border p-4 rounded-2xl shadow-sm cursor-pointer transition-all" :class="tabletDashboardStats.urgentCount > 0 ? 'bg-rose-50/70 border-rose-300 ring-2 ring-rose-100' : 'bg-white border-slate-200/80'">
+                                <div class="text-xs font-bold" :class="tabletDashboardStats.urgentCount > 0 ? 'text-rose-600' : 'text-slate-500'">🚨 急需補貨警示</div>
+                                <div class="text-2xl font-black mt-1" :class="tabletDashboardStats.urgentCount > 0 ? 'text-rose-600' : 'text-slate-700'">{{ tabletDashboardStats.urgentCount }} <span class="text-xs font-bold opacity-70">項告警</span></div>
+                            </div>
+                            <div class="bg-gradient-to-br from-[#EBF5FC] to-white border border-sky-200 p-4 rounded-2xl shadow-sm">
+                                <div class="text-xs font-bold text-[#0082C3]">📦 本月補貨桶數統計</div>
+                                <div class="flex items-center gap-2 mt-1.5 flex-wrap text-xs font-black">
+                                    <span class="bg-rose-50 text-rose-700 border border-rose-200 px-2 py-0.5 rounded-lg">紅 {{ tabletDashboardStats.monthBuckets.red }} 桶</span>
+                                    <span class="bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-lg">綠 {{ tabletDashboardStats.monthBuckets.green }} 桶</span>
+                                    <span class="bg-sky-50 text-blue-700 border border-sky-200 px-2 py-0.5 rounded-lg">藍 {{ tabletDashboardStats.monthBuckets.blue }} 桶</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 儀表板主區：左緊急補貨清單(2/3) + 右區域警示＆近期動態(1/3) -->
+                        <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+                            <div class="lg:col-span-2 bg-white border border-slate-200/80 rounded-3xl p-5 shadow-sm space-y-4">
+                                <div class="flex items-center justify-between gap-2">
+                                    <h3 class="text-base font-black text-[#0F1B44] flex items-center gap-2">
+                                        <l-icon name="bell-ring" class="w-5 h-5 text-rose-500"></l-icon>
+                                        緊急補貨清單（剩餘 &lt;20 片或預計 7 天內用罄）
+                                    </h3>
+                                    <span v-if="tabletDashboardStats.urgentItems.length > 0" class="bg-rose-500 text-white text-[11px] font-black px-2.5 py-0.5 rounded-full animate-pulse">請儘速提醒叫貨</span>
+                                </div>
+
+                                <div v-if="tabletDashboardStats.urgentItems.length === 0" class="py-10 text-center bg-emerald-50/40 border border-dashed border-emerald-200 rounded-2xl space-y-1">
+                                    <div class="text-2xl">✅</div>
+                                    <div class="text-sm font-black text-emerald-800">目前所有客戶藥片庫存皆在安全水位！</div>
+                                    <div class="text-xs text-slate-500">沒有任何設備需要在 7 天內緊急補貨。</div>
+                                </div>
+
+                                <div v-else class="overflow-x-auto">
+                                    <table class="w-full text-left border-collapse text-xs">
+                                        <thead>
+                                            <tr class="bg-slate-100 text-slate-600 border-y border-slate-200">
+                                                <th class="py-2.5 px-3">客戶 / 縣市</th>
+                                                <th class="py-2.5 px-3">設備機型 / SN</th>
+                                                <th class="py-2.5 px-3">緊缺藥片</th>
+                                                <th class="py-2.5 px-3 text-right">推估剩餘</th>
+                                                <th class="py-2.5 px-3">狀態預估</th>
+                                                <th class="py-2.5 px-3 text-right">快捷操作</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody class="divide-y divide-slate-100">
+                                            <tr v-for="(u, uIdx) in tabletDashboardStats.urgentItems" :key="'tu_' + uIdx" class="hover:bg-rose-50/30">
+                                                <td class="py-2.5 px-3">
+                                                    <div class="font-black text-[#0F1B44]">{{ u.clientName }}</div>
+                                                    <div class="text-[10px] font-bold text-slate-400">{{ u.city }}</div>
+                                                </td>
+                                                <td class="py-2.5 px-3">
+                                                    <div class="font-extrabold text-slate-700">{{ u.model }} {{ u.spec }}</div>
+                                                    <div class="font-mono text-[10px] text-slate-400">{{ u.sn || '未填序號' }}</div>
+                                                </td>
+                                                <td class="py-2.5 px-3">
+                                                    <span class="px-2 py-0.5 rounded-full text-[11px] font-black border" :class="u.color === '紅色' ? 'bg-rose-50 text-rose-700 border-rose-200' : (u.color === '綠色' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-sky-50 text-blue-700 border-sky-200')">{{ u.color }}</span>
+                                                </td>
+                                                <td class="py-2.5 px-3 text-right font-black text-rose-600">{{ u.remaining }} 片</td>
+                                                <td class="py-2.5 px-3">
+                                                    <span class="px-2 py-0.5 rounded-lg text-[10px] font-black text-white" :class="u.remaining <= 0 || u.daysLeft <= 0 ? 'bg-rose-600' : (u.daysLeft <= 3 ? 'bg-amber-500' : 'bg-[#0082C3]')">{{ u.urgencyDesc }}</span>
+                                                </td>
+                                                <td class="py-2.5 px-3 text-right whitespace-nowrap">
+                                                    <div class="inline-flex items-center gap-1.5">
+                                                        <button type="button" @click="copyTabletLineReminder(u)" class="bg-emerald-50 hover:bg-emerald-600 hover:text-white text-emerald-700 border border-emerald-200 px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition-colors" title="複製禮貌提醒補貨訊息貼給客戶 LINE 群組">
+                                                            💬 複製提醒
+                                                        </button>
+                                                        <button type="button" @click="openTabletRefillModal(u.clientId, u.machineIdx, -1)" class="bg-sky-50 hover:bg-[#0082C3] hover:text-white text-[#0082C3] border border-sky-200 px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition-colors">
+                                                            📦 補貨
+                                                        </button>
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+
+                            <!-- 右側：可點擊區域警示分佈 + 近期補貨動態 -->
+                            <div class="space-y-5">
+                                <div class="bg-white border border-slate-200/80 rounded-3xl p-5 shadow-sm space-y-3">
+                                    <h3 class="text-sm font-black text-[#0F1B44] flex items-center gap-1.5">
+                                        <l-icon name="map-pin" class="w-4 h-4 text-[#0082C3]"></l-icon>
+                                        區域警示分佈（點擊直接篩選該縣市）
+                                    </h3>
+                                    <div v-if="tabletDashboardStats.cityAlerts.length === 0" class="py-6 text-center text-xs font-bold text-slate-400 bg-slate-50 rounded-2xl">
+                                        所有地區庫存健康
+                                    </div>
+                                    <div v-else class="space-y-2">
+                                        <button
+                                            v-for="ca in tabletDashboardStats.cityAlerts"
+                                            :key="'tca_' + ca.city"
+                                            type="button"
+                                            @click="jumpToTabletCity(ca.city)"
+                                            class="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-rose-50/50 hover:bg-rose-100/70 border border-rose-200/80 transition-all text-left"
+                                        >
+                                            <span class="font-black text-xs text-[#0F1B44] flex items-center gap-2">
+                                                <span class="w-2 h-2 rounded-full bg-rose-500 animate-pulse"></span>
+                                                {{ ca.city }}
+                                            </span>
+                                            <span class="text-xs font-black text-rose-600">{{ ca.count }} 台告警 →</span>
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div class="bg-white border border-slate-200/80 rounded-3xl p-5 shadow-sm space-y-3">
+                                    <h3 class="text-sm font-black text-[#0F1B44] flex items-center gap-1.5">
+                                        <l-icon name="history" class="w-4 h-4 text-slate-500"></l-icon>
+                                        近期補貨動態（最新 8 筆）
+                                    </h3>
+                                    <div v-if="tabletDashboardStats.recentRefills.length === 0" class="py-6 text-center text-xs font-bold text-slate-400 bg-slate-50 rounded-2xl">
+                                        尚無補貨紀錄
+                                    </div>
+                                    <div v-else class="space-y-2.5 max-h-[340px] overflow-y-auto custom-scrollbar pr-1">
+                                        <div v-for="(rf, rIdx) in tabletDashboardStats.recentRefills" :key="'trf_' + rIdx" class="p-3 rounded-xl bg-slate-50 border border-slate-200/70 space-y-1 text-xs">
+                                            <div class="flex items-center justify-between gap-2">
+                                                <span class="font-black text-[#0F1B44]">{{ rf.clientName }}</span>
+                                                <span class="font-mono text-[10px] font-bold text-slate-400">{{ rf.date }}</span>
+                                            </div>
+                                            <div class="text-[11px] font-bold text-slate-500">{{ rf.model }} {{ rf.spec }} <span v-if="rf.sn" class="font-mono">({{ rf.sn }})</span></div>
+                                            <div class="font-black text-[#0082C3]">{{ rf.details }}</div>
+                                            <div class="flex items-center gap-2 flex-wrap text-[10px] font-bold text-slate-500">
+                                                <span v-if="rf.personnel">👤 {{ rf.personnel }}</span>
+                                                <span v-if="rf.deliveryMethod" class="bg-white border border-slate-200 px-1.5 py-0.5 rounded">{{ rf.deliveryMethod }}</span>
+                                                <span v-if="rf.note" class="text-slate-400">· {{ rf.note }}</span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 視圖 2：客戶庫存管理 -->
+                    <div v-else class="space-y-4">
+                        <!-- 搜尋與縣市篩選 -->
+                        <div class="bg-white border border-slate-200/80 rounded-3xl p-4 space-y-3 shadow-sm">
+                            <div class="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center">
+                                <div class="relative flex-1">
+                                    <input type="text" v-model="tabletSearchQuery" placeholder="搜尋客戶名稱、統一編號、聯絡人、電話或設備序號 (SN)..." class="input-style !pl-10 py-2.5 text-xs font-bold" />
+                                    <l-icon name="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-3"></l-icon>
+                                </div>
+                                <button type="button" @click="tabletLowOnly = !tabletLowOnly" class="px-3.5 py-2.5 rounded-xl text-xs font-extrabold border whitespace-nowrap transition-all" :class="tabletLowOnly ? 'bg-rose-600 text-white border-rose-600 shadow-xs' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-rose-50'">
+                                    {{ tabletLowOnly ? '🚨 僅看低庫存警示中' : '篩選：僅看低庫存警示' }}
+                                </button>
+                            </div>
+                            <div class="flex items-center gap-1.5 overflow-x-auto pb-1 custom-scrollbar">
+                                <button type="button" @click="tabletCityTab = '全部'" class="px-3.5 py-1.5 rounded-full text-xs font-extrabold whitespace-nowrap border" :class="tabletCityTab === '全部' ? 'bg-[#0F1B44] text-white border-[#0F1B44]' : 'bg-white text-slate-600 border-slate-200'">
+                                    全部 ({{ tabletCitySummary.total }})
+                                </button>
+                                <button v-for="cs in tabletCitySummary.cities" :key="'tc_' + cs.city" type="button" @click="tabletCityTab = cs.city" class="px-3.5 py-1.5 rounded-full text-xs font-extrabold whitespace-nowrap border" :class="tabletCityTab === cs.city ? 'bg-[#0082C3] text-white border-[#0082C3]' : 'bg-white text-slate-600 border-slate-200'">
+                                    {{ cs.city }} ({{ cs.count }})
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- 空狀態 -->
+                        <div v-if="tabletFilteredClients.length === 0" class="bg-white border border-dashed border-slate-300 rounded-3xl p-12 text-center space-y-2">
+                            <div class="text-3xl">💊</div>
+                            <div class="text-sm font-black text-slate-500">{{ tabletClients.length === 0 ? '尚無藥片客戶資料，可點右上角「匯入舊雲端資料」或「新增客戶」' : '查無符合條件的客戶' }}</div>
+                        </div>
+
+                        <!-- 客戶卡片列表 -->
+                        <div v-else class="space-y-3.5">
+                            <div
+                                v-for="client in tabletFilteredClients"
+                                :key="client.id"
+                                class="rounded-3xl border-2 transition-all overflow-hidden bg-white shadow-sm"
+                                :class="isTabletClientLow(client) ? 'border-rose-300 bg-rose-50/15' : 'border-slate-200/90 hover:border-sky-300'"
+                            >
+                                <!-- 客戶表頭（點擊可展開／收合） -->
+                                <div @click="toggleTabletClientExpand(client.id)" class="p-4 md:p-5 cursor-pointer flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                                    <div class="space-y-1.5 min-w-0">
+                                        <div class="flex items-center gap-2 flex-wrap">
+                                            <span v-if="isTabletClientLow(client)" class="text-xs font-black bg-rose-500 text-white px-2 py-0.5 rounded-full animate-pulse">🚨 需補貨</span>
+                                            <h3 class="text-lg font-black text-[#0F1B44]">{{ client.clientName }}</h3>
+                                            <span v-if="client.taxId" class="text-[11px] font-bold bg-slate-100 text-slate-600 px-2 py-0.5 rounded-lg border border-slate-200">統編 {{ client.taxId }}</span>
+                                            <span class="text-[11px] font-bold bg-sky-50 text-[#0082C3] px-2 py-0.5 rounded-lg border border-sky-200">{{ getTabletClientCity(client) }}</span>
+                                        </div>
+                                        <div class="flex items-center gap-3 flex-wrap text-xs font-semibold text-slate-500">
+                                            <span v-if="client.contactName">👤 {{ client.contactName }}</span>
+                                            <span v-if="client.contactPhone">📞 {{ client.contactPhone }}</span>
+                                            <span v-if="formatTabletAddress(client)">📍 {{ formatTabletAddress(client) }}</span>
+                                        </div>
+                                    </div>
+                                    <div class="flex items-center gap-1.5 flex-wrap shrink-0" @click.stop>
+                                        <button type="button" @click="createRepairTicketFromTablet(client, (client.machines || [])[0])" class="bg-sky-50 hover:bg-[#0082C3] hover:text-white text-[#0082C3] border border-sky-200 px-2.5 py-1.5 rounded-xl text-xs font-extrabold transition-colors" title="帶入客戶、機型與 SN 序號直接建立叫修單">
+                                            🔧 建叫修單
+                                        </button>
+                                        <button type="button" @click="createTabletQuoteFromClient(client, (client.machines || [])[0])" class="bg-amber-50 hover:bg-amber-500 hover:text-white text-amber-800 border border-amber-200 px-2.5 py-1.5 rounded-xl text-xs font-extrabold transition-colors" title="帶入客戶與設備直接製作藥片報價單">
+                                            📄 藥片報價單
+                                        </button>
+                                        <button type="button" @click="openTabletClientModal('edit', client)" class="bg-slate-100 hover:bg-slate-200 text-slate-700 px-2.5 py-1.5 rounded-xl text-xs font-bold">✏️ 編輯</button>
+                                        <button type="button" @click="openTabletMachineModal(client.id, -1)" class="bg-[#0F1B44] hover:bg-[#132356] text-white px-2.5 py-1.5 rounded-xl text-xs font-extrabold">➕ 設備</button>
+                                        <button type="button" @click="confirmDeleteTabletClient(client)" class="bg-rose-50 hover:bg-rose-600 hover:text-white text-rose-600 px-2 py-1.5 rounded-xl text-xs font-bold" title="刪除此客戶">🗑️</button>
+                                        <button type="button" @click="toggleTabletClientExpand(client.id)" class="p-1.5 text-slate-400 hover:text-[#0F1B44]">
+                                            <l-icon :name="isTabletClientExpanded(client.id) ? 'chevron-up' : 'chevron-down'" class="w-5 h-5"></l-icon>
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <!-- 收合時：精簡設備藥片速覽列 -->
+                                <div v-if="!isTabletClientExpanded(client.id)" @click="toggleTabletClientExpand(client.id)" class="px-4 md:px-5 pb-4 space-y-2 cursor-pointer">
+                                    <div v-for="(m, mIdx) in (client.machines || [])" :key="'cm_' + client.id + '_' + mIdx" class="flex flex-wrap items-center gap-x-4 gap-y-1.5 bg-slate-50 border border-slate-200/70 rounded-xl px-3.5 py-2 text-xs">
+                                        <span class="font-black text-[#0F1B44]">{{ m.model }} {{ m.spec }}</span>
+                                        <span v-if="m.sn" class="font-mono text-[11px] text-[#0082C3] font-bold">SN: {{ m.sn }}</span>
+                                        <div class="flex items-center gap-3 font-black">
+                                            <span :class="(m.disabledPills && m.disabledPills['紅色']) ? 'text-slate-400 line-through' : (calcLiveTabletQty(m, '紅色') < 20 ? 'text-rose-600 animate-pulse' : 'text-rose-600')">
+                                                紅: {{ (m.disabledPills && m.disabledPills['紅色']) ? '停用' : (calcLiveTabletQty(m, '紅色') + '片') }}
+                                            </span>
+                                            <span :class="(m.disabledPills && m.disabledPills['綠色']) ? 'text-slate-400 line-through' : (calcLiveTabletQty(m, '綠色') < 20 ? 'text-rose-600 animate-pulse' : 'text-emerald-600')">
+                                                綠: {{ (m.disabledPills && m.disabledPills['綠色']) ? '停用' : (calcLiveTabletQty(m, '綠色') + '片') }}
+                                            </span>
+                                            <span :class="(m.disabledPills && m.disabledPills['藍色']) ? 'text-slate-400 line-through' : (calcLiveTabletQty(m, '藍色') < 20 ? 'text-rose-600 animate-pulse' : 'text-blue-600')">
+                                                藍: {{ (m.disabledPills && m.disabledPills['藍色']) ? '停用' : (calcLiveTabletQty(m, '藍色') + '片') }}
+                                            </span>
+                                        </div>
+                                        <span v-if="m.note" class="text-slate-400 font-semibold ml-auto truncate max-w-[240px]">📝 {{ m.note }}</span>
+                                    </div>
+                                </div>
+
+                                <!-- 展開時：完整設備 3 色藥片即時卡片＋補貨紀錄 -->
+                                <div v-else class="px-4 md:px-5 pb-5 pt-2 border-t border-slate-100 bg-slate-50/50 space-y-4">
+                                    <div v-for="(m, mIdx) in (client.machines || [])" :key="'fm_' + client.id + '_' + mIdx" class="bg-white border border-slate-200 rounded-2xl p-4 space-y-3.5 shadow-2xs">
+                                        <div class="flex flex-wrap items-center justify-between gap-2">
+                                            <button type="button" @click="openTabletMachineModal(client.id, mIdx)" class="flex items-center gap-3 flex-wrap hover:bg-slate-50 px-2 py-1 rounded-xl transition-colors text-left" title="點擊修改設備機型或序號">
+                                                <span class="text-base font-black text-[#0F1B44]">{{ m.model }} {{ m.spec }}</span>
+                                                <span class="font-mono text-xs font-black text-[#0082C3] bg-sky-50 border border-sky-200 px-2.5 py-0.5 rounded-lg">SN: {{ m.sn || '未填序號' }}</span>
+                                                <span class="text-[11px] font-bold text-slate-400">✏️ 改機型/序號</span>
+                                            </button>
+                                            <div class="flex items-center gap-1.5 flex-wrap">
+                                                <button type="button" @click="openTabletRefillModal(client.id, mIdx, -1)" class="bg-[#0082C3] hover:bg-[#0069A0] text-white px-3.5 py-1.5 rounded-xl text-xs font-extrabold shadow-xs">📦 快速補貨</button>
+                                                <button type="button" @click="createRepairTicketFromTablet(client, m)" class="bg-slate-100 hover:bg-sky-100 text-[#0F1B44] px-2.5 py-1.5 rounded-xl text-xs font-bold">🔧 此機叫修</button>
+                                                <button type="button" @click="confirmDeleteTabletMachine(client.id, mIdx)" class="text-slate-400 hover:text-rose-600 p-1.5 rounded-lg hover:bg-rose-50" title="刪除此設備"><l-icon name="trash-2" class="w-4 h-4"></l-icon></button>
+                                            </div>
+                                        </div>
+
+                                        <!-- 紅 / 綠 / 藍 3 色藥片狀態卡 -->
+                                        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                                            <div
+                                                v-for="pill in getTabletMachinePillCards(m)"
+                                                :key="pill.color"
+                                                class="rounded-2xl border-2 p-4 space-y-3 transition-all"
+                                                :class="pill.isDis ? 'bg-slate-100 border-slate-200 opacity-60' : (pill.color === '紅色' ? (pill.inv < 20 ? 'bg-rose-50 border-rose-400' : 'bg-rose-50/50 border-rose-200') : (pill.color === '綠色' ? (pill.inv < 20 ? 'bg-rose-50 border-rose-400' : 'bg-emerald-50/50 border-emerald-200') : (pill.inv < 20 ? 'bg-rose-50 border-rose-400' : 'bg-sky-50/50 border-sky-200')))"
+                                            >
+                                                <div class="flex items-center justify-between gap-2">
+                                                    <span class="text-sm font-black" :class="pill.isDis ? 'text-slate-400 line-through' : (pill.color === '紅色' ? 'text-rose-700' : (pill.color === '綠色' ? 'text-emerald-700' : 'text-blue-700'))">{{ pill.label }}</span>
+                                                    <div class="flex items-center gap-1">
+                                                        <button type="button" @click="toggleTabletPillDisabled(client.id, mIdx, pill.color)" class="px-2 py-1 rounded-lg bg-white border border-slate-200 text-[10px] font-extrabold" :class="pill.isDis ? 'text-slate-500' : 'text-emerald-700'">
+                                                            {{ pill.isDis ? '啟用' : '監控中' }}
+                                                        </button>
+                                                        <button v-if="!pill.isDis" type="button" @click="openTabletEditPillModal(client.id, mIdx, pill.color, pill.inv, pill.rate)" class="px-2 py-1 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-[10px] font-extrabold text-slate-600">
+                                                            ⚙️ 校正
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                                <div v-if="pill.isDis" class="text-lg font-black text-slate-400 py-1">已停用監控</div>
+                                                <div v-else class="space-y-2">
+                                                    <div class="text-2xl font-black" :class="pill.inv <= 0 ? 'text-rose-600' : 'text-[#0F1B44]'">
+                                                        {{ formatTabletBucketsText(pill.inv, pill.size) }}
+                                                        <span class="text-xs font-bold text-slate-400">（共 {{ pill.inv }} 片）</span>
+                                                    </div>
+                                                    <div class="flex items-center justify-between text-[11px] font-bold text-slate-600 pt-2 border-t border-slate-200/70">
+                                                        <span>日耗：<b>{{ pill.rate }}</b> 片/天</span>
+                                                        <span class="bg-white px-2 py-0.5 rounded-lg border border-slate-200 text-[#0082C3] font-black">預計用罄：{{ calcTabletExpiry(pill.inv, pill.rate) }}</span>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <!-- 設備特別備註 -->
+                                        <input
+                                            type="text"
+                                            :value="m.note || ''"
+                                            @blur="updateTabletMachineNote(client.id, mIdx, $event.target.value)"
+                                            placeholder="輸入此設備的特別備註（離開輸入框自動同步雲端）..."
+                                            class="input-style py-2 text-xs bg-slate-50"
+                                        />
+
+                                        <!-- 歷史補貨紀錄 -->
+                                        <div class="bg-slate-50 rounded-xl border border-slate-200/80 p-3 space-y-2">
+                                            <div class="text-xs font-black text-slate-600">📜 歷史補貨紀錄（共 {{ (m.history || []).length }} 筆）</div>
+                                            <div v-if="!m.history || m.history.length === 0" class="text-[11px] text-slate-400 font-bold">尚無補貨紀錄</div>
+                                            <div v-else class="divide-y divide-slate-200/60 max-h-40 overflow-y-auto custom-scrollbar">
+                                                <div v-for="(h, hIdx) in m.history.slice().reverse()" :key="'th_' + hIdx" class="py-1.5 flex items-center justify-between gap-2 text-xs flex-wrap">
+                                                    <div class="flex items-center gap-2 flex-wrap">
+                                                        <span class="font-mono text-[11px] font-bold bg-white border border-slate-200 px-2 py-0.5 rounded text-slate-600">{{ formatTabletDateStr(h.date) }}</span>
+                                                        <span v-if="h.items && h.items.red > 0" class="bg-rose-50 text-rose-700 border border-rose-200 px-2 py-0.5 rounded-full text-[11px] font-black">紅 {{ h.items.red }}桶</span>
+                                                        <span v-if="h.items && h.items.green > 0" class="bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-full text-[11px] font-black">綠 {{ h.items.green }}桶</span>
+                                                        <span v-if="h.items && h.items.blue > 0" class="bg-sky-50 text-blue-700 border border-sky-200 px-2 py-0.5 rounded-full text-[11px] font-black">藍 {{ h.items.blue }}桶</span>
+                                                        <span v-if="h.personnel" class="text-[11px] font-bold text-slate-500">👤 {{ h.personnel }}</span>
+                                                        <span v-if="h.deliveryMethod" class="text-[10px] font-bold bg-white border border-slate-200 px-1.5 py-0.5 rounded">{{ h.deliveryMethod }}</span>
+                                                        <span v-if="h.note" class="text-[11px] text-slate-500">{{ h.note }}</span>
+                                                    </div>
+                                                    <button type="button" @click="openTabletRefillModal(client.id, mIdx, m.history.length - 1 - hIdx)" class="text-[11px] font-bold text-slate-400 hover:text-[#0082C3]">✏️ 修改</button>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </template>
+
+        </div>
+
+        <!-- 藥片管理 Modal 1：新增 / 編輯客戶 -->
+        <div v-if="showTabletClientModal" class="fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4 backdrop-blur-sm" @click.self="showTabletClientModal = false">
+            <div class="bg-white w-full max-w-xl rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh]">
+                <div class="px-6 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                    <h3 class="text-base font-black text-[#0F1B44]">{{ tabletClientForm.mode === 'create' ? '➕ 新增藥片管理客戶' : '✏️ 編輯客戶資訊' }}</h3>
+                    <button type="button" @click="showTabletClientModal = false" class="text-slate-400 hover:text-slate-700"><l-icon name="x" class="w-5 h-5"></l-icon></button>
+                </div>
+                <div class="p-6 overflow-y-auto custom-scrollbar space-y-4">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label class="label-style text-blue-600">* 客戶名稱</label>
+                            <input type="text" v-model="tabletClientForm.clientName" placeholder="例：微兜京站" class="input-style font-bold" />
+                        </div>
+                        <div>
+                            <label class="label-style">統一編號</label>
+                            <input type="text" inputmode="numeric" v-model="tabletClientForm.taxId" placeholder="8 碼統編（選填）" class="input-style" />
+                        </div>
+                        <div>
+                            <label class="label-style">聯絡人</label>
+                            <input type="text" v-model="tabletClientForm.contactName" placeholder="例：王店長" class="input-style" />
+                        </div>
+                        <div>
+                            <label class="label-style">聯絡電話</label>
+                            <input type="text" v-model="tabletClientForm.contactPhone" placeholder="市話或手機" class="input-style" />
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                        <div>
+                            <label class="label-style">縣市</label>
+                            <select v-model="tabletClientForm.city" @change="tabletClientForm.district = ''" class="input-style text-xs font-bold">
+                                <option value="">請選擇縣市</option>
+                                <option v-for="c in tabletTaiwanCityNames" :key="'tcopt_' + c" :value="c">{{ c }}</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="label-style">行政區</label>
+                            <select v-model="tabletClientForm.district" class="input-style text-xs font-bold">
+                                <option value="">請選擇行政區</option>
+                                <option v-for="d in tabletCurrentDistricts" :key="'tdopt_' + d" :value="d">{{ d }}</option>
+                            </select>
+                        </div>
+                        <div class="col-span-2 sm:col-span-1">
+                            <label class="label-style">詳細地址</label>
+                            <input type="text" v-model="tabletClientForm.detail" placeholder="路/號/樓" class="input-style text-xs" />
+                        </div>
+                    </div>
+                    <div v-if="tabletClientForm.mode === 'create'" class="bg-sky-50/70 border border-sky-200 rounded-2xl p-4 space-y-3">
+                        <div class="text-xs font-black text-[#0082C3]">🖥️ 初次設備配置</div>
+                        <div class="grid grid-cols-3 gap-2.5">
+                            <div>
+                                <label class="text-[11px] font-bold text-slate-500">機型</label>
+                                <select v-model="tabletClientForm.initModel" class="input-style py-2 text-xs font-bold bg-white">
+                                    <option>ICP</option><option>ICC</option><option>SCC</option><option>SCC WE</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="text-[11px] font-bold text-slate-500">規格</label>
+                                <select v-model="tabletClientForm.initSpec" class="input-style py-2 text-xs font-bold bg-white">
+                                    <option>XS</option><option>61</option><option>62</option><option>101</option><option>102</option><option>201</option><option>202</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="text-[11px] font-bold text-slate-500">SN 序號</label>
+                                <input type="text" v-model="tabletClientForm.initSn" placeholder="設備序號" class="input-style py-2 text-xs font-mono bg-white" />
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex justify-end gap-2">
+                    <button type="button" @click="showTabletClientModal = false" class="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-200">取消</button>
+                    <button type="button" @click="saveTabletClientModal" :disabled="isTabletLoading" class="px-5 py-2 rounded-xl text-xs font-extrabold bg-[#0082C3] hover:bg-[#0069A0] text-white shadow-sm">儲存並同步雲端</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 藥片管理 Modal 2：追加 / 編輯設備 -->
+        <div v-if="showTabletMachineModal" class="fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4 backdrop-blur-sm" @click.self="showTabletMachineModal = false">
+            <div class="bg-white w-full max-w-md rounded-3xl shadow-2xl border border-slate-200 p-6 space-y-4">
+                <h3 class="text-base font-black text-[#0F1B44]">{{ tabletMachineForm.machineIdx >= 0 ? '✏️ 修改設備資訊' : '➕ 追加新設備' }}</h3>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="label-style">機型</label>
+                        <select v-model="tabletMachineForm.model" class="input-style font-bold">
+                            <option>ICP</option><option>ICC</option><option>SCC</option><option>SCC WE</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="label-style">規格</label>
+                        <select v-model="tabletMachineForm.spec" class="input-style font-bold">
+                            <option>XS</option><option>61</option><option>62</option><option>101</option><option>102</option><option>201</option><option>202</option>
+                        </select>
+                    </div>
+                </div>
+                <div>
+                    <label class="label-style">SN 序號</label>
+                    <input type="text" v-model="tabletMachineForm.sn" placeholder="輸入設備序號" class="input-style font-mono font-bold" />
+                </div>
+                <div class="flex justify-end gap-2 pt-2">
+                    <button type="button" @click="showTabletMachineModal = false" class="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100">取消</button>
+                    <button type="button" @click="saveTabletMachineModal" :disabled="isTabletLoading" class="px-5 py-2 rounded-xl text-xs font-extrabold bg-[#0F1B44] text-white">儲存設備</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 藥片管理 Modal 3：快速補貨 / 修改補貨紀錄 -->
+        <div v-if="showTabletRefillModal" class="fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4 backdrop-blur-sm" @click.self="showTabletRefillModal = false">
+            <div class="bg-white w-full max-w-md rounded-3xl shadow-2xl border border-slate-200 p-6 space-y-4">
+                <h3 class="text-base font-black text-[#0F1B44]">{{ tabletRefillForm.historyIdx >= 0 ? '✏️ 修改補貨紀錄' : '📦 藥片補貨入庫' }}</h3>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="label-style">補貨日期</label>
+                        <input type="date" v-model="tabletRefillForm.date" class="input-style text-xs font-bold" />
+                    </div>
+                    <div>
+                        <label class="label-style">配送方式</label>
+                        <select v-model="tabletRefillForm.deliveryMethod" class="input-style text-xs font-bold">
+                            <option value="親送">🚚 工程師親送</option>
+                            <option value="宅配">📦 宅配寄出</option>
+                            <option value="客戶自取">🏢 客戶自取</option>
+                        </select>
+                    </div>
+                </div>
+                <div>
+                    <label class="label-style">經手人</label>
+                    <input type="text" v-model="tabletRefillForm.personnel" list="quote-maker-staff-list" placeholder="例：劉明忠 / 業務" class="input-style text-xs font-bold" />
+                </div>
+                <div class="space-y-2">
+                    <label class="label-style">補貨數量（桶）</label>
+                    <div class="flex items-center justify-between bg-rose-50/70 border border-rose-200 rounded-xl px-3.5 py-2.5">
+                        <span class="text-xs font-black text-rose-700">紅藥片（100片/桶）</span>
+                        <div class="flex items-center gap-1.5">
+                            <button type="button" @click="tabletRefillForm.red = Math.max(0, (Number(tabletRefillForm.red) || 0) - 1)" class="w-7 h-7 rounded-lg bg-white border border-rose-200 font-black text-rose-700">−</button>
+                            <input type="text" inputmode="numeric" v-model.number="tabletRefillForm.red" class="w-12 text-center font-black text-sm bg-white border border-rose-200 rounded-lg py-1" />
+                            <button type="button" @click="tabletRefillForm.red = (Number(tabletRefillForm.red) || 0) + 1" class="w-7 h-7 rounded-lg bg-white border border-rose-200 font-black text-rose-700">+</button>
+                        </div>
+                    </div>
+                    <div class="flex items-center justify-between bg-emerald-50/70 border border-emerald-200 rounded-xl px-3.5 py-2.5">
+                        <span class="text-xs font-black text-emerald-700">綠藥片（150片/桶）</span>
+                        <div class="flex items-center gap-1.5">
+                            <button type="button" @click="tabletRefillForm.green = Math.max(0, (Number(tabletRefillForm.green) || 0) - 1)" class="w-7 h-7 rounded-lg bg-white border border-emerald-200 font-black text-emerald-700">−</button>
+                            <input type="text" inputmode="numeric" v-model.number="tabletRefillForm.green" class="w-12 text-center font-black text-sm bg-white border border-emerald-200 rounded-lg py-1" />
+                            <button type="button" @click="tabletRefillForm.green = (Number(tabletRefillForm.green) || 0) + 1" class="w-7 h-7 rounded-lg bg-white border border-emerald-200 font-black text-emerald-700">+</button>
+                        </div>
+                    </div>
+                    <div class="flex items-center justify-between bg-sky-50/70 border border-sky-200 rounded-xl px-3.5 py-2.5">
+                        <span class="text-xs font-black text-blue-700">藍藥片（150片/桶）</span>
+                        <div class="flex items-center gap-1.5">
+                            <button type="button" @click="tabletRefillForm.blue = Math.max(0, (Number(tabletRefillForm.blue) || 0) - 1)" class="w-7 h-7 rounded-lg bg-white border border-sky-200 font-black text-blue-700">−</button>
+                            <input type="text" inputmode="numeric" v-model.number="tabletRefillForm.blue" class="w-12 text-center font-black text-sm bg-white border border-sky-200 rounded-lg py-1" />
+                            <button type="button" @click="tabletRefillForm.blue = (Number(tabletRefillForm.blue) || 0) + 1" class="w-7 h-7 rounded-lg bg-white border border-sky-200 font-black text-blue-700">+</button>
+                        </div>
+                    </div>
+                </div>
+                <div>
+                    <label class="label-style">紀錄備註</label>
+                    <input type="text" v-model="tabletRefillForm.note" placeholder="例：例行保養補貨、客戶加購" class="input-style text-xs" />
+                </div>
+                <div class="flex justify-end gap-2 pt-2">
+                    <button type="button" @click="showTabletRefillModal = false" class="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100">取消</button>
+                    <button type="button" @click="saveTabletRefillModal" :disabled="isTabletLoading" class="px-5 py-2 rounded-xl text-xs font-extrabold bg-[#0082C3] hover:bg-[#0069A0] text-white">確認儲存補貨</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 藥片管理 Modal 4：校正當前數量與每日消耗 -->
+        <div v-if="showTabletEditPillModal" class="fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4 backdrop-blur-sm" @click.self="showTabletEditPillModal = false">
+            <div class="bg-white w-full max-w-sm rounded-3xl shadow-2xl border border-slate-200 p-6 space-y-4">
+                <h3 class="text-base font-black text-[#0F1B44]">⚙️ 校正「{{ tabletPillForm.color }}藥片」數據</h3>
+                <div>
+                    <label class="label-style">當前剩餘數量（片）</label>
+                    <input type="text" inputmode="numeric" v-model="tabletPillForm.inventory" class="input-style text-center text-xl font-black" />
+                </div>
+                <div>
+                    <label class="label-style">每日平均消耗（片 / 天，可填小數如 1.5）</label>
+                    <input type="text" inputmode="decimal" v-model="tabletPillForm.rate" class="input-style text-center text-xl font-black" />
+                </div>
+                <div class="flex justify-end gap-2 pt-2">
+                    <button type="button" @click="showTabletEditPillModal = false" class="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100">取消</button>
+                    <button type="button" @click="saveTabletEditPillModal" :disabled="isTabletLoading" class="px-5 py-2 rounded-xl text-xs font-extrabold bg-[#0F1B44] text-white">儲存更正</button>
+                </div>
+            </div>
         </div>
 
         <!-- 新增 / 編輯零件售價 Modal（含取代料號，儲存後自動依料號編碼排序放入正確位置） -->
@@ -5395,7 +5973,7 @@ window.onerror = function(msg, url, line, col, error) {
                 const clearSensitiveLocalCache = () => {
                     ['local_repair_tickets_v2', 'local_repair_engineers_v2', 'local_repair_engineer_accounts_v1',
                      'local_repair_inventory_v1', 'local_repair_inventory_logs_v1', 'local_repair_inventory_orders_v1',
-                     'local_repair_inventory_in_orders_v1', 'local_repair_inv_catalog_v1', 'local_repair_price_list_v1'].forEach(k => {
+                     'local_repair_inventory_in_orders_v1', 'local_repair_inv_catalog_v1', 'local_repair_tablet_clients_v1', 'local_repair_price_list_v1'].forEach(k => {
                         try { localStorage.removeItem(k); } catch (e) {}
                     });
                 };
@@ -12495,6 +13073,813 @@ window.onerror = function(msg, url, line, col, error) {
                     XLSX.writeFile(wb, `零件價格冊_未稅_${getTodayIso()}.xlsx`);
                 };
 
+                // =========================================================================
+                // 藥片管理中心（紅100/綠150/藍150 片自動日耗預測、緊急提醒、建叫修單與藥片報價單）
+                // =========================================================================
+                const TABLET_CLIENTS_LOCAL_KEY = 'local_repair_tablet_clients_v1';
+                const OLD_TABLET_GAS_URL = 'https://script.google.com/macros/s/AKfycbwGoWGvyIc2qlZllRQLNDyALW1EUywz4pDTC7NPcat2NSxaMLUYA4MiVMfgUcvDW4nwIA/exec';
+                const TABLET_BUCKET_SIZE = { '紅色': 100, '綠色': 150, '藍色': 150 };
+                const TABLET_TAIWAN_DATA = {
+                    '台北市': ['中正區', '大同區', '中山區', '萬華區', '信義區', '松山區', '大安區', '南港區', '北投區', '內湖區', '士林區', '文山區'],
+                    '新北市': ['板橋區', '新莊區', '中和區', '永和區', '土城區', '樹林區', '三峽區', '鶯歌區', '三重區', '蘆洲區', '五股區', '泰山區', '林口區', '八里區', '淡水區', '三芝區', '石門區', '萬里區', '金山區', '瑞芳區', '雙溪區', '貢寮區', '平溪區', '新店區', '坪林區', '烏來區', '深坑區', '石碇區', '汐止區'],
+                    '基隆市': ['仁愛區', '中正區', '信義區', '中山區', '安樂區', '暖暖區', '七堵區'],
+                    '桃園市': ['桃園區', '中壢區', '平鎮區', '八德區', '楊梅區', '蘆竹區', '龜山區', '龍潭區', '大溪區', '大園區', '觀音區', '新屋區', '復興區'],
+                    '新竹市': ['東區', '北區', '香山區'],
+                    '新竹縣': ['竹北市', '竹東鎮', '新埔鎮', '關西鎮', '湖口鄉', '新豐鄉', '峨眉鄉', '寶山鄉', '北埔鄉', '橫山鄉', '芎林鄉', '尖石鄉', '五峰鄉'],
+                    '苗栗縣': ['苗栗市', '頭份市', '竹南鎮', '後龍鎮', '通霄鎮', '苑裡鎮', '卓蘭鎮', '造橋鄉', '西湖鄉', '頭屋鄉', '公館鄉', '銅鑼鄉', '三義鄉', '大湖鄉', '獅潭鄉', '三灣鄉', '南庄鄉', '泰安鄉'],
+                    '台中市': ['中區', '東區', '南區', '西區', '北區', '北屯區', '西屯區', '南屯區', '太平區', '大里區', '霧峰區', '烏日區', '豐原區', '後里區', '石岡區', '東勢區', '和平區', '新社區', '潭子區', '大雅區', '神岡區', '大肚區', '沙鹿區', '龍井區', '梧棲區', '清水區', '大甲區', '外埔區', '大安區'],
+                    '彰化縣': ['彰化市', '員林市', '和美鎮', '鹿港鎮', '溪湖鎮', '二林鎮', '田中鎮', '北斗鎮', '花壇鄉', '芬園鄉', '大村鄉', '永靖鄉', '伸港鄉', '線西鄉', '福興鄉', '秀水鄉', '竹塘鄉', '埤頭鄉', '二水鄉', '溪州鄉', '田尾鄉', '芳苑鄉', '大城鄉', '埔心鄉', '埔鹽鄉', '社頭鄉'],
+                    '南投縣': ['南投市', '埔里鎮', '草屯鎮', '竹山鎮', '集集鎮', '名間鄉', '鹿谷鄉', '中寮鄉', '魚池鄉', '國姓鄉', '水里鄉', '信義鄉', '仁愛鄉'],
+                    '雲林縣': ['斗六市', '斗南鎮', '虎尾鎮', '西螺鎮', '土庫鎮', '北港鎮', '古坑鄉', '大埤鄉', '莿桐鄉', '林內鄉', '二崙鄉', '崙背鄉', '麥寮鄉', '東勢鄉', '褒忠鄉', '台西鄉', '元長鄉', '四湖鄉', '口湖鄉', '水林鄉'],
+                    '嘉義市': ['東區', '西區'],
+                    '嘉義縣': ['太保市', '朴子市', '布袋鎮', '大林鎮', '民雄鄉', '溪口鄉', '新港鄉', '六腳鄉', '東石鄉', '義竹鄉', '鹿草鄉', '水上鄉', '中埔鄉', '竹崎鄉', '梅山鄉', '番路鄉', '大埔鄉', '阿里山鄉'],
+                    '台南市': ['中西區', '東區', '南區', '北區', '安平區', '安南區', '永康區', '歸仁區', '新化區', '左鎮區', '玉井區', '楠西區', '南化區', '仁德區', '關廟區', '龍崎區', '官田區', '麻豆區', '佳里區', '西港區', '七股區', '將軍區', '學甲區', '北門區', '新營區', '後壁區', '白河區', '東山區', '六甲區', '下營區', '柳營區', '鹽水區', '善化區', '大內區', '山上區', '新市區', '安定區'],
+                    '高雄市': ['楠梓區', '左營區', '鼓山區', '三民區', '鹽埕區', '前金區', '新興區', '苓雅區', '前鎮區', '旗津區', '小港區', '鳳山區', '大寮區', '鳥松區', '林園區', '仁武區', '大樹區', '大社區', '岡山區', '路竹區', '阿蓮區', '田寮區', '燕巢區', '橋頭區', '梓官區', '彌陀區', '永安區', '湖內區', '旗山區', '美濃區', '六龜區', '甲仙區', '杉林區', '內門區', '茂林區', '桃源區', '那瑪夏區', '茄萣區'],
+                    '屏東縣': ['屏東市', '潮州鎮', '東港鎮', '恆春鎮', '萬丹鄉', '長治鄉', '麟洛鄉', '九如鄉', '里港鄉', '鹽埔鄉', '高樹鄉', '萬巒鄉', '內埔鄉', '竹田鄉', '新埤鄉', '枋寮鄉', '新園鄉', '崁頂鄉', '林邊鄉', '南州鄉', '佳冬鄉', '琉球鄉', '車城鄉', '滿州鄉', '枋山鄉', '三地門鄉', '霧台鄉', '瑪家鄉', '泰武鄉', '來義鄉', '春日鄉', '獅子鄉', '牡丹鄉'],
+                    '宜蘭縣': ['宜蘭市', '羅東鎮', '蘇澳鎮', '頭城鎮', '礁溪鄉', '壯圍鄉', '員山鄉', '冬山鄉', '五結鄉', '三星鄉', '大同鄉', '南澳鄉'],
+                    '花蓮縣': ['花蓮市', '鳳林鎮', '玉里鎮', '新城鄉', '吉安鄉', '壽豐鄉', '光復鄉', '豐濱鄉', '瑞穗鄉', '富里鄉', '秀林鄉', '萬榮鄉', '卓溪鄉'],
+                    '台東縣': ['台東市', '成功鎮', '關山鎮', '卑南鄉', '鹿野鄉', '池上鄉', '東河鄉', '長濱鄉', '太麻里鄉', '大武鄉', '綠島鄉', '海端鄉', '延平鄉', '金峰鄉', '達仁鄉', '蘭嶼鄉'],
+                    '澎湖縣': ['馬公市', '湖西鄉', '白沙鄉', '西嶼鄉', '望安鄉', '七美鄉'],
+                    '金門縣': ['金城鎮', '金湖鎮', '金沙鎮', '金寧鄉', '烈嶼鄉', '烏坵鄉'],
+                    '連江縣': ['南竿鄉', '北竿鄉', '莒光鄉', '東引鄉']
+                };
+
+                const loadInitialTabletClients = () => {
+                    try {
+                        const raw = localStorage.getItem(TABLET_CLIENTS_LOCAL_KEY);
+                        if (raw) {
+                            const arr = JSON.parse(raw);
+                            if (Array.isArray(arr)) return arr;
+                        }
+                    } catch (e) {}
+                    return [];
+                };
+
+                const tabletClients = ref(loadInitialTabletClients());
+                const isTabletLoading = ref(false);
+                const tabletNotice = ref('');
+                const tabletError = ref('');
+                const tabletSubTab = ref('dashboard'); // 'dashboard' | 'clients'
+                const tabletSearchQuery = ref('');
+                const tabletCityTab = ref('全部');
+                const tabletLowOnly = ref(false);
+                const tabletExpandedSet = ref(new Set());
+
+                const showTabletClientModal = ref(false);
+                const tabletClientForm = reactive({
+                    mode: 'create', id: '', clientName: '', taxId: '', contactName: '', contactPhone: '',
+                    city: '', district: '', detail: '', initModel: 'ICP', initSpec: '101', initSn: ''
+                });
+
+                const showTabletMachineModal = ref(false);
+                const tabletMachineForm = reactive({ clientId: '', machineIdx: -1, model: 'ICP', spec: '101', sn: '' });
+
+                const showTabletRefillModal = ref(false);
+                const tabletRefillForm = reactive({
+                    clientId: '', machineIdx: -1, historyIdx: -1, date: getTodayIso(),
+                    red: 0, green: 0, blue: 0, personnel: '', deliveryMethod: '親送', note: ''
+                });
+
+                const showTabletEditPillModal = ref(false);
+                const tabletPillForm = reactive({ clientId: '', machineIdx: -1, color: '紅色', inventory: '0', rate: '1' });
+
+                const tabletTaiwanCityNames = Object.keys(TABLET_TAIWAN_DATA);
+                const tabletCurrentDistricts = computed(() => TABLET_TAIWAN_DATA[tabletClientForm.city] || []);
+
+                const persistTabletClientsLocal = () => {
+                    try { localStorage.setItem(TABLET_CLIENTS_LOCAL_KEY, JSON.stringify(tabletClients.value)); } catch (e) {}
+                };
+
+                const calcLiveTabletQty = (m, color) => {
+                    if (!m || !m.inventory) return 0;
+                    const base = Number(m.inventory[color]) || 0;
+                    const rate = Number((m.rates && m.rates[color]) || 0);
+                    const last = Number(m.lastUpdate) || Date.now();
+                    const elapsedDays = Math.max(0, (Date.now() - last) / (1000 * 60 * 60 * 24));
+                    return Math.max(0, Math.floor(base - elapsedDays * rate));
+                };
+
+                const calcTabletExpiry = (remaining, rate) => {
+                    const r = Number(rate) || 0;
+                    if (r <= 0) return '穩定長期';
+                    const days = Math.floor(remaining / r);
+                    if (remaining <= 0 || days <= 0) return '已耗罄';
+                    const d = new Date();
+                    d.setDate(d.getDate() + days);
+                    return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
+                };
+
+                const formatTabletBucketsText = (pieces, bucketSize) => {
+                    const val = Math.max(0, Math.floor(Number(pieces) || 0));
+                    if (val <= 0) return '已耗罄';
+                    const b = Math.floor(val / bucketSize);
+                    const rem = val % bucketSize;
+                    if (b > 0 && rem > 0) return `${b} 桶 ${rem} 片`;
+                    if (b > 0) return `${b} 桶`;
+                    return `${rem} 片`;
+                };
+
+                const formatTabletDateStr = (d) => {
+                    if (!d) return '';
+                    const dt = new Date(d);
+                    if (isNaN(dt.getTime())) return String(d).slice(0, 10);
+                    return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+                };
+
+                const getTabletClientCity = (c) => {
+                    let city = c && c.address && c.address.city && c.address.city !== '請選擇縣市' ? String(c.address.city).trim() : '未分類';
+                    if (city === '嘉義市' || city === '嘉義縣') city = '嘉義縣市';
+                    return city || '未分類';
+                };
+
+                const formatTabletAddress = (c) => {
+                    if (!c || !c.address) return '';
+                    const city = c.address.city && c.address.city !== '請選擇縣市' ? c.address.city : '';
+                    return `${city}${c.address.district || ''}${c.address.detail || ''}`.trim();
+                };
+
+                const isTabletClientLow = (c) => {
+                    return (c.machines || []).some(m => {
+                        const dis = m.disabledPills || {};
+                        return ['紅色', '綠色', '藍色'].some(col => {
+                            if (dis[col]) return false;
+                            const rem = calcLiveTabletQty(m, col);
+                            const rate = Number((m.rates && m.rates[col]) || 0);
+                            const daysLeft = rate > 0 ? rem / rate : Infinity;
+                            return rem < 20 || daysLeft <= 7;
+                        });
+                    });
+                };
+
+                const getTabletMachinePillCards = (m) => {
+                    const dis = m.disabledPills || {};
+                    return [
+                        { label: '紅藥片（清潔）', color: '紅色', size: 100, inv: calcLiveTabletQty(m, '紅色'), rate: Number((m.rates && m.rates['紅色']) || 0), isDis: Boolean(dis['紅色']) },
+                        { label: '綠藥片（清潔）', color: '綠色', size: 150, inv: calcLiveTabletQty(m, '綠色'), rate: Number((m.rates && m.rates['綠色']) || 0), isDis: Boolean(dis['綠色']) },
+                        { label: '藍藥片（保養）', color: '藍色', size: 150, inv: calcLiveTabletQty(m, '藍色'), rate: Number((m.rates && m.rates['藍色']) || 0), isDis: Boolean(dis['藍色']) }
+                    ];
+                };
+
+                const tabletDashboardStats = computed(() => {
+                    let totalMachines = 0;
+                    const urgentItems = [];
+                    const recentRefills = [];
+                    const cityLowMap = {};
+                    const monthBuckets = { red: 0, green: 0, blue: 0 };
+                    const curYm = getTodayIso().slice(0, 7);
+
+                    tabletClients.value.forEach(c => {
+                        const city = getTabletClientCity(c);
+                        (c.machines || []).forEach((m, mIdx) => {
+                            totalMachines++;
+                            const dis = m.disabledPills || {};
+                            let machineLow = false;
+                            ['紅色', '綠色', '藍色'].forEach(col => {
+                                if (dis[col]) return;
+                                const rem = calcLiveTabletQty(m, col);
+                                const rate = Number((m.rates && m.rates[col]) || 0);
+                                const daysLeft = rate > 0 ? rem / rate : Infinity;
+                                if (rem < 20 || daysLeft <= 7) {
+                                    machineLow = true;
+                                    let urgencyDesc = '庫存偏低';
+                                    if (rem <= 0 || daysLeft <= 0) urgencyDesc = '已耗罄';
+                                    else if (daysLeft !== Infinity) urgencyDesc = `${Math.floor(daysLeft)} 天後用罄`;
+                                    urgentItems.push({
+                                        clientId: c.id, clientName: c.clientName, city,
+                                        model: m.model, spec: m.spec, sn: m.sn || '', machineIdx: mIdx,
+                                        color: col, remaining: rem, daysLeft, urgencyDesc
+                                    });
+                                }
+                            });
+                            if (machineLow) cityLowMap[city] = (cityLowMap[city] || 0) + 1;
+
+                            (m.history || []).forEach(h => {
+                                const dStr = formatTabletDateStr(h.date);
+                                const rCnt = Number((h.items && h.items.red) || 0);
+                                const gCnt = Number((h.items && h.items.green) || 0);
+                                const bCnt = Number((h.items && h.items.blue) || 0);
+                                if (dStr.startsWith(curYm)) {
+                                    monthBuckets.red += rCnt;
+                                    monthBuckets.green += gCnt;
+                                    monthBuckets.blue += bCnt;
+                                }
+                                const parts = [];
+                                if (rCnt > 0) parts.push(`紅 +${rCnt}桶`);
+                                if (gCnt > 0) parts.push(`綠 +${gCnt}桶`);
+                                if (bCnt > 0) parts.push(`藍 +${bCnt}桶`);
+                                recentRefills.push({
+                                    date: dStr,
+                                    personnel: h.personnel || '',
+                                    deliveryMethod: h.deliveryMethod || '',
+                                    clientName: c.clientName,
+                                    model: m.model || '',
+                                    spec: m.spec || '',
+                                    sn: m.sn || '',
+                                    details: parts.join('、') || '無數量',
+                                    note: h.note || ''
+                                });
+                            });
+                        });
+                    });
+
+                    urgentItems.sort((a, b) => a.daysLeft - b.daysLeft || a.remaining - b.remaining);
+                    recentRefills.sort((a, b) => String(b.date).localeCompare(String(a.date)));
+                    const cityAlerts = Object.entries(cityLowMap).map(([city, count]) => ({ city, count })).sort((a, b) => b.count - a.count);
+
+                    return {
+                        totalClients: tabletClients.value.length,
+                        totalMachines,
+                        urgentCount: urgentItems.length,
+                        urgentItems,
+                        cityAlerts,
+                        recentRefills: recentRefills.slice(0, 8),
+                        monthBuckets
+                    };
+                });
+
+                const tabletCitySummary = computed(() => {
+                    const map = {};
+                    tabletClients.value.forEach(c => {
+                        const city = getTabletClientCity(c);
+                        map[city] = (map[city] || 0) + 1;
+                    });
+                    const cities = Object.entries(map)
+                        .map(([city, count]) => ({ city, count }))
+                        .sort((a, b) => (a.city === '未分類' ? 1 : b.city === '未分類' ? -1 : a.city.localeCompare(b.city, 'zh-TW')));
+                    return { total: tabletClients.value.length, cities };
+                });
+
+                const tabletFilteredClients = computed(() => {
+                    const tokens = String(tabletSearchQuery.value || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+                    return tabletClients.value
+                        .filter(c => {
+                            if (tabletCityTab.value !== '全部' && getTabletClientCity(c) !== tabletCityTab.value) return false;
+                            if (tabletLowOnly.value && !isTabletClientLow(c)) return false;
+                            if (tokens.length > 0) {
+                                const snTxt = (c.machines || []).map(m => `${m.model} ${m.spec} ${m.sn || ''} ${m.note || ''}`).join(' ');
+                                const hay = `${c.clientName} ${c.taxId || ''} ${c.contactName || ''} ${c.contactPhone || ''} ${formatTabletAddress(c)} ${snTxt}`.toLowerCase();
+                                if (!tokens.every(tk => hay.includes(tk))) return false;
+                            }
+                            return true;
+                        })
+                        .slice()
+                        .sort((a, b) => (Number(isTabletClientLow(b)) - Number(isTabletClientLow(a))) || ((b.lastUpdate || 0) - (a.lastUpdate || 0)));
+                });
+
+                const toggleTabletClientExpand = (id) => {
+                    const next = new Set(tabletExpandedSet.value);
+                    if (next.has(id)) next.delete(id);
+                    else next.add(id);
+                    tabletExpandedSet.value = next;
+                };
+                const isTabletClientExpanded = (id) => tabletExpandedSet.value.has(id);
+
+                const jumpToTabletCity = (city) => {
+                    tabletCityTab.value = city;
+                    tabletLowOnly.value = true;
+                    tabletSubTab.value = 'clients';
+                };
+
+                const copyTabletLineReminder = async (u) => {
+                    const daysTxt = (u.remaining <= 0 || u.daysLeft <= 0)
+                        ? '目前可能已用罄'
+                        : (u.daysLeft !== Infinity ? `預計約 ${Math.max(1, Math.floor(u.daysLeft))} 天後用罄` : `目前剩餘約 ${u.remaining} 片`);
+                    const msg = `您好，立智傑服務團隊貼心提醒：\n系統追蹤顯示貴司【${u.clientName}】設備 ${u.model} ${u.spec}${u.sn ? '（SN: ' + u.sn + '）' : ''} 的「${u.color}藥片」${daysTxt}。\n為避免影響日常設備清洗保養，請問需要為您安排補貨配送嗎？謝謝！`;
+                    try {
+                        await navigator.clipboard.writeText(msg);
+                        tabletNotice.value = `💬 已複製【${u.clientName}】${u.color}藥片補貨提醒話術，可直接貼至客戶 LINE 群組！`;
+                    } catch (e) {
+                        tabletNotice.value = msg;
+                    }
+                };
+
+                // 聯動 1：從藥片客戶一鍵帶入「建立叫修單」
+                const createRepairTicketFromTablet = (client, machine) => {
+                    if (!client) return;
+                    const addr = formatTabletAddress(client);
+                    formData.customer = client.clientName || '';
+                    formData.model = machine ? `${machine.model || ''} ${machine.spec || ''}`.trim() : '';
+                    formData.serialNumber = (machine && machine.sn) ? String(machine.sn).trim() : '';
+                    const detailLines = [
+                        `聯絡人：${client.contactName || ''}`,
+                        `電話：${client.contactPhone || ''}`,
+                        addr ? `地址：${addr}` : '',
+                        client.taxId ? `統編：${client.taxId}` : ''
+                    ].filter(Boolean);
+                    formData.details = detailLines.join('\n');
+                    formData.issue = '';
+                    formData.isIssueTouched = false;
+                    activeView.value = 'kanban';
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                };
+
+                // 聯動 2：從藥片客戶一鍵帶入「報價單製作」
+                const createTabletQuoteFromClient = (client, machine) => {
+                    if (!client) return;
+                    openQuoteMakerPage(null);
+                    nextTick(() => {
+                        quoteMakerForm.customerName = client.clientName || '';
+                        quoteMakerForm.taxId = client.taxId || '';
+                        quoteMakerForm.contactName = client.contactName || '';
+                        quoteMakerForm.phone = client.contactPhone || '';
+                        quoteMakerForm.address = formatTabletAddress(client);
+                        quoteMakerForm.brand = 'Rational';
+                        quoteMakerForm.equipmentName = machine ? `萬能蒸烤箱 ${machine.model || ''} ${machine.spec || ''}`.trim() : '萬能蒸烤箱';
+                        quoteMakerForm.serialNumber = (machine && machine.sn) ? String(machine.sn).trim() : '';
+                        quoteMakerForm.outputName = `${client.clientName || '客戶'}-藥片報價_${getTodayIso().replace(/-/g, '')}`;
+                        quoteMakerForm.items = [
+                            { name: 'Rational 紅色清潔藥片（100片/桶）', model: '蒸烤箱清潔用', qty: 1, unit: '桶', price: '', manualTotal: '' },
+                            { name: 'Rational 藍色保養藥片（150片/桶）', model: '蒸烤箱除垢保養用', qty: 1, unit: '桶', price: '', manualTotal: '' }
+                        ];
+                        quoteMakerStatusText.value = `💊 已從藥片管理帶入【${client.clientName}】客戶與設備資料，填入桶數與單價即可匯出正式報價單！`;
+                    });
+                };
+
+                const fetchTabletClientsFromCloud = async (silent = true) => {
+                    if (!apiUrl.value || !adminAuthToken.value) return;
+                    if (!silent) isTabletLoading.value = true;
+                    tabletError.value = '';
+                    try {
+                        const res = await fetchWithRetry(`${apiUrl.value}?action=getTabletClients&token=${encodeURIComponent(adminAuthToken.value)}&t=${Date.now()}`, {
+                            method: 'GET', redirect: 'follow', mode: 'cors', credentials: 'omit'
+                        }, 1, 500, 12000);
+                        const txt = await res.text();
+                        if (txt.trim().startsWith('<')) throw new Error('GAS 尚未部署新版藥片管理 API，請更新 Code.gs');
+                        const data = JSON.parse(txt);
+                        if (data.status === 'unauthorized') {
+                            handleAdminUnauthorized(data.message);
+                            return;
+                        }
+                        if (data.status === 'success' && Array.isArray(data.clients)) {
+                            if (data.clients.length > 0 || !silent) {
+                                if (data.clients.length > 0) {
+                                    tabletClients.value = data.clients;
+                                    persistTabletClientsLocal();
+                                }
+                                if (!silent) {
+                                    tabletNotice.value = data.clients.length > 0
+                                        ? `✅ 已從主系統雲端同步 ${data.clients.length} 家藥片客戶資料！`
+                                        : '主系統雲端「藥片客戶庫存」目前為空，可點「匯入舊雲端資料」一鍵搬移原藥片系統資料！';
+                                }
+                            }
+                        }
+                    } catch (err) {
+                        if (!silent) tabletError.value = err.message || '雲端讀取藥片資料失敗';
+                    } finally {
+                        if (!silent) isTabletLoading.value = false;
+                    }
+                };
+
+                const openTabletsPage = () => {
+                    activeView.value = 'tablets';
+                    fetchTabletClientsFromCloud(true);
+                };
+
+                const importFromOldTabletGas = async () => {
+                    isTabletLoading.value = true;
+                    tabletError.value = '';
+                    try {
+                        const res = await fetch(`${OLD_TABLET_GAS_URL}?action=getData`, { method: 'GET', redirect: 'follow', mode: 'cors', credentials: 'omit' });
+                        const data = await res.json();
+                        const arr = Array.isArray(data) ? data : Object.values(data || {});
+                        const valid = arr.filter(c => c && c.clientName).map((c, idx) => ({
+                            id: String(c.id || `c_${Date.now()}_${idx}`),
+                            clientName: String(c.clientName || ''),
+                            taxId: String(c.taxId || ''),
+                            contactName: String(c.contactName || ''),
+                            contactPhone: String(c.contactPhone || ''),
+                            address: c.address || { city: '', district: '', detail: '' },
+                            machines: Array.isArray(c.machines) ? c.machines : [],
+                            lastUpdate: Number(c.lastUpdate) || Date.now()
+                        }));
+                        if (!valid.length) throw new Error('舊版藥片系統雲端查無任何客戶資料');
+                        const map = new Map();
+                        tabletClients.value.forEach(c => map.set(c.id, c));
+                        valid.forEach(c => map.set(c.id, c));
+                        tabletClients.value = Array.from(map.values());
+                        persistTabletClientsLocal();
+                        await postInventoryAction({ action: 'saveTabletClientsAll', clients: tabletClients.value });
+                        tabletNotice.value = `🎉 已從原藥片雲端無縫匯入 ${valid.length} 家客戶並寫入主系統「藥片客戶庫存」工作表！`;
+                    } catch (err) {
+                        tabletError.value = '匯入舊雲端提示：' + (err.message || err);
+                    } finally {
+                        isTabletLoading.value = false;
+                    }
+                };
+
+                const syncSingleTabletClient = async (clientObj) => {
+                    persistTabletClientsLocal();
+                    await postInventoryAction({ action: 'upsertTabletClient', client: clientObj });
+                };
+
+                const openTabletClientModal = (mode, client) => {
+                    tabletClientForm.mode = mode;
+                    if (mode === 'edit' && client) {
+                        tabletClientForm.id = client.id;
+                        tabletClientForm.clientName = client.clientName || '';
+                        tabletClientForm.taxId = client.taxId || '';
+                        tabletClientForm.contactName = client.contactName || '';
+                        tabletClientForm.contactPhone = client.contactPhone || '';
+                        tabletClientForm.city = (client.address && client.address.city !== '請選擇縣市') ? (client.address.city || '') : '';
+                        tabletClientForm.district = (client.address && client.address.district) || '';
+                        tabletClientForm.detail = (client.address && client.address.detail) || '';
+                    } else {
+                        tabletClientForm.id = '';
+                        tabletClientForm.clientName = '';
+                        tabletClientForm.taxId = '';
+                        tabletClientForm.contactName = '';
+                        tabletClientForm.contactPhone = '';
+                        tabletClientForm.city = '';
+                        tabletClientForm.district = '';
+                        tabletClientForm.detail = '';
+                        tabletClientForm.initModel = 'ICP';
+                        tabletClientForm.initSpec = '101';
+                        tabletClientForm.initSn = '';
+                    }
+                    showTabletClientModal.value = true;
+                };
+
+                const saveTabletClientModal = async () => {
+                    if (!tabletClientForm.clientName.trim()) {
+                        tabletError.value = '請填寫客戶名稱！';
+                        return;
+                    }
+                    isTabletLoading.value = true;
+                    tabletError.value = '';
+                    try {
+                        let target = null;
+                        if (tabletClientForm.mode === 'edit') {
+                            target = tabletClients.value.find(c => c.id === tabletClientForm.id);
+                            if (target) {
+                                target.clientName = tabletClientForm.clientName.trim();
+                                target.taxId = tabletClientForm.taxId.trim();
+                                target.contactName = tabletClientForm.contactName.trim();
+                                target.contactPhone = tabletClientForm.contactPhone.trim();
+                                target.address = { city: tabletClientForm.city, district: tabletClientForm.district, detail: tabletClientForm.detail.trim() };
+                                target.lastUpdate = Date.now();
+                            }
+                        } else {
+                            target = {
+                                id: 'c_' + Date.now(),
+                                clientName: tabletClientForm.clientName.trim(),
+                                taxId: tabletClientForm.taxId.trim(),
+                                contactName: tabletClientForm.contactName.trim(),
+                                contactPhone: tabletClientForm.contactPhone.trim(),
+                                address: { city: tabletClientForm.city, district: tabletClientForm.district, detail: tabletClientForm.detail.trim() },
+                                machines: [{
+                                    model: tabletClientForm.initModel,
+                                    spec: tabletClientForm.initSpec,
+                                    sn: tabletClientForm.initSn.trim(),
+                                    inventory: { '紅色': 100, '綠色': 150, '藍色': 150 },
+                                    rates: { '紅色': 2, '綠色': 2, '藍色': 1 },
+                                    disabledPills: { '紅色': false, '綠色': true, '藍色': false },
+                                    note: '',
+                                    history: [],
+                                    lastUpdate: Date.now()
+                                }],
+                                lastUpdate: Date.now()
+                            };
+                            tabletClients.value.unshift(target);
+                        }
+                        showTabletClientModal.value = false;
+                        if (target) await syncSingleTabletClient(target);
+                        tabletNotice.value = `✅ 已儲存客戶「${target.clientName}」並同步雲端！`;
+                    } catch (err) {
+                        tabletError.value = '本機已儲存，雲端同步提示：' + (err.message || err);
+                    } finally {
+                        isTabletLoading.value = false;
+                    }
+                };
+
+                const confirmDeleteTabletClient = (client) => {
+                    confirmDialog.title = '刪除藥片客戶資料';
+                    confirmDialog.message = `確定要刪除「${client.clientName}」及其所有設備與補貨紀錄嗎？`;
+                    confirmDialog.isWarning = true;
+                    confirmDialog.onConfirm = async () => {
+                        confirmDialog.isOpen = false;
+                        isTabletLoading.value = true;
+                        try {
+                            tabletClients.value = tabletClients.value.filter(c => c.id !== client.id);
+                            persistTabletClientsLocal();
+                            await postInventoryAction({ action: 'deleteTabletClient', id: client.id });
+                            tabletNotice.value = `🗑️ 已刪除客戶「${client.clientName}」！`;
+                        } catch (err) {
+                            tabletError.value = '本機已刪除，雲端同步提示：' + (err.message || err);
+                        } finally {
+                            isTabletLoading.value = false;
+                        }
+                    };
+                    confirmDialog.isOpen = true;
+                };
+
+                const openTabletMachineModal = (clientId, machineIdx) => {
+                    tabletMachineForm.clientId = clientId;
+                    tabletMachineForm.machineIdx = machineIdx;
+                    if (machineIdx >= 0) {
+                        const c = tabletClients.value.find(x => x.id === clientId);
+                        const m = c && c.machines && c.machines[machineIdx];
+                        tabletMachineForm.model = (m && m.model) || 'ICP';
+                        tabletMachineForm.spec = (m && m.spec) || '101';
+                        tabletMachineForm.sn = (m && m.sn) || '';
+                    } else {
+                        tabletMachineForm.model = 'ICP';
+                        tabletMachineForm.spec = '101';
+                        tabletMachineForm.sn = '';
+                    }
+                    showTabletMachineModal.value = true;
+                };
+
+                const saveTabletMachineModal = async () => {
+                    const c = tabletClients.value.find(x => x.id === tabletMachineForm.clientId);
+                    if (!c) return;
+                    isTabletLoading.value = true;
+                    try {
+                        if (!Array.isArray(c.machines)) c.machines = [];
+                        if (tabletMachineForm.machineIdx >= 0 && c.machines[tabletMachineForm.machineIdx]) {
+                            const m = c.machines[tabletMachineForm.machineIdx];
+                            m.model = tabletMachineForm.model;
+                            m.spec = tabletMachineForm.spec;
+                            m.sn = tabletMachineForm.sn.trim();
+                        } else {
+                            c.machines.push({
+                                model: tabletMachineForm.model,
+                                spec: tabletMachineForm.spec,
+                                sn: tabletMachineForm.sn.trim(),
+                                inventory: { '紅色': 100, '綠色': 150, '藍色': 150 },
+                                rates: { '紅色': 2, '綠色': 2, '藍色': 1 },
+                                disabledPills: { '紅色': false, '綠色': true, '藍色': false },
+                                note: '',
+                                history: [],
+                                lastUpdate: Date.now()
+                            });
+                        }
+                        c.lastUpdate = Date.now();
+                        showTabletMachineModal.value = false;
+                        await syncSingleTabletClient(c);
+                        tabletNotice.value = `✅ 已更新「${c.clientName}」的設備資訊！`;
+                    } catch (err) {
+                        tabletError.value = '本機已更新，雲端同步提示：' + (err.message || err);
+                    } finally {
+                        isTabletLoading.value = false;
+                    }
+                };
+
+                const confirmDeleteTabletMachine = (clientId, machineIdx) => {
+                    const c = tabletClients.value.find(x => x.id === clientId);
+                    if (!c || !c.machines || !c.machines[machineIdx]) return;
+                    const m = c.machines[machineIdx];
+                    confirmDialog.title = '刪除設備';
+                    confirmDialog.message = `確定刪除「${c.clientName}」的設備 ${m.model} ${m.spec}（SN: ${m.sn || '無'}）嗎？`;
+                    confirmDialog.isWarning = true;
+                    confirmDialog.onConfirm = async () => {
+                        confirmDialog.isOpen = false;
+                        isTabletLoading.value = true;
+                        try {
+                            c.machines.splice(machineIdx, 1);
+                            c.lastUpdate = Date.now();
+                            await syncSingleTabletClient(c);
+                            tabletNotice.value = '🗑️ 已刪除設備並同步雲端！';
+                        } catch (err) {
+                            tabletError.value = '本機已刪除，雲端同步提示：' + (err.message || err);
+                        } finally {
+                            isTabletLoading.value = false;
+                        }
+                    };
+                    confirmDialog.isOpen = true;
+                };
+
+                const toggleTabletPillDisabled = async (clientId, machineIdx, color) => {
+                    const c = tabletClients.value.find(x => x.id === clientId);
+                    const m = c && c.machines && c.machines[machineIdx];
+                    if (!m) return;
+                    if (!m.disabledPills) m.disabledPills = { '紅色': false, '綠色': false, '藍色': false };
+                    m.disabledPills[color] = !m.disabledPills[color];
+                    c.lastUpdate = Date.now();
+                    try { await syncSingleTabletClient(c); } catch (e) {}
+                };
+
+                const openTabletEditPillModal = (clientId, machineIdx, color, inv, rate) => {
+                    tabletPillForm.clientId = clientId;
+                    tabletPillForm.machineIdx = machineIdx;
+                    tabletPillForm.color = color;
+                    tabletPillForm.inventory = String(inv);
+                    tabletPillForm.rate = String(rate);
+                    showTabletEditPillModal.value = true;
+                };
+
+                const saveTabletEditPillModal = async () => {
+                    const c = tabletClients.value.find(x => x.id === tabletPillForm.clientId);
+                    const m = c && c.machines && c.machines[tabletPillForm.machineIdx];
+                    if (!m) return;
+                    isTabletLoading.value = true;
+                    try {
+                        // 先結算三色目前最新推估數，再覆蓋目標色
+                        ['紅色', '綠色', '藍色'].forEach(col => {
+                            m.inventory[col] = calcLiveTabletQty(m, col);
+                        });
+                        m.inventory[tabletPillForm.color] = Math.max(0, Math.round(Number(toHalfWidthNumStr(tabletPillForm.inventory)) || 0));
+                        m.rates[tabletPillForm.color] = Math.max(0, Number(toHalfWidthNumStr(tabletPillForm.rate)) || 0);
+                        m.lastUpdate = Date.now();
+                        c.lastUpdate = Date.now();
+                        showTabletEditPillModal.value = false;
+                        await syncSingleTabletClient(c);
+                        tabletNotice.value = `✅ 已校正「${c.clientName}」${tabletPillForm.color}藥片庫存與日耗！`;
+                    } catch (err) {
+                        tabletError.value = '本機已校正，雲端同步提示：' + (err.message || err);
+                    } finally {
+                        isTabletLoading.value = false;
+                    }
+                };
+
+                const updateTabletMachineNote = async (clientId, machineIdx, val) => {
+                    const c = tabletClients.value.find(x => x.id === clientId);
+                    const m = c && c.machines && c.machines[machineIdx];
+                    if (!m || m.note === val) return;
+                    m.note = val;
+                    c.lastUpdate = Date.now();
+                    try { await syncSingleTabletClient(c); } catch (e) {}
+                };
+
+                const openTabletRefillModal = (clientId, machineIdx, historyIdx = -1) => {
+                    tabletRefillForm.clientId = clientId;
+                    tabletRefillForm.machineIdx = machineIdx;
+                    tabletRefillForm.historyIdx = historyIdx;
+                    if (historyIdx >= 0) {
+                        const c = tabletClients.value.find(x => x.id === clientId);
+                        const h = c && c.machines && c.machines[machineIdx] && c.machines[machineIdx].history && c.machines[machineIdx].history[historyIdx];
+                        tabletRefillForm.date = h ? formatTabletDateStr(h.date) : getTodayIso();
+                        tabletRefillForm.red = (h && h.items && Number(h.items.red)) || 0;
+                        tabletRefillForm.green = (h && h.items && Number(h.items.green)) || 0;
+                        tabletRefillForm.blue = (h && h.items && Number(h.items.blue)) || 0;
+                        tabletRefillForm.personnel = (h && h.personnel) || '';
+                        tabletRefillForm.deliveryMethod = (h && h.deliveryMethod) || '親送';
+                        tabletRefillForm.note = (h && h.note) || '';
+                    } else {
+                        tabletRefillForm.date = getTodayIso();
+                        tabletRefillForm.red = 0;
+                        tabletRefillForm.green = 0;
+                        tabletRefillForm.blue = 0;
+                        tabletRefillForm.personnel = '';
+                        tabletRefillForm.deliveryMethod = '親送';
+                        tabletRefillForm.note = '';
+                    }
+                    showTabletRefillModal.value = true;
+                };
+
+                const saveTabletRefillModal = async () => {
+                    const c = tabletClients.value.find(x => x.id === tabletRefillForm.clientId);
+                    const m = c && c.machines && c.machines[tabletRefillForm.machineIdx];
+                    if (!m) return;
+                    const r = Math.max(0, Math.round(Number(toHalfWidthNumStr(tabletRefillForm.red)) || 0));
+                    const g = Math.max(0, Math.round(Number(toHalfWidthNumStr(tabletRefillForm.green)) || 0));
+                    const b = Math.max(0, Math.round(Number(toHalfWidthNumStr(tabletRefillForm.blue)) || 0));
+                    if (r === 0 && g === 0 && b === 0) {
+                        tabletError.value = '請至少輸入一種藥片的補貨桶數！';
+                        return;
+                    }
+                    isTabletLoading.value = true;
+                    tabletError.value = '';
+                    try {
+                        if (!Array.isArray(m.history)) m.history = [];
+                        // 先結算三色目前實時剩餘量
+                        ['紅色', '綠色', '藍色'].forEach(col => {
+                            m.inventory[col] = calcLiveTabletQty(m, col);
+                        });
+                        const recObj = {
+                            date: tabletRefillForm.date || getTodayIso(),
+                            items: { red: r, green: g, blue: b },
+                            personnel: String(tabletRefillForm.personnel || '').trim(),
+                            deliveryMethod: tabletRefillForm.deliveryMethod || '親送',
+                            note: String(tabletRefillForm.note || '').trim()
+                        };
+                        if (tabletRefillForm.historyIdx >= 0 && m.history[tabletRefillForm.historyIdx]) {
+                            const old = m.history[tabletRefillForm.historyIdx];
+                            const oldR = (old.items && Number(old.items.red)) || 0;
+                            const oldG = (old.items && Number(old.items.green)) || 0;
+                            const oldB = (old.items && Number(old.items.blue)) || 0;
+                            m.inventory['紅色'] = Math.max(0, m.inventory['紅色'] + (r - oldR) * TABLET_BUCKET_SIZE['紅色']);
+                            m.inventory['綠色'] = Math.max(0, m.inventory['綠色'] + (g - oldG) * TABLET_BUCKET_SIZE['綠色']);
+                            m.inventory['藍色'] = Math.max(0, m.inventory['藍色'] + (b - oldB) * TABLET_BUCKET_SIZE['藍色']);
+                            m.history[tabletRefillForm.historyIdx] = recObj;
+                        } else {
+                            m.inventory['紅色'] += r * TABLET_BUCKET_SIZE['紅色'];
+                            m.inventory['綠色'] += g * TABLET_BUCKET_SIZE['綠色'];
+                            m.inventory['藍色'] += b * TABLET_BUCKET_SIZE['藍色'];
+                            m.history.push(recObj);
+                        }
+                        m.lastUpdate = Date.now();
+                        c.lastUpdate = Date.now();
+                        showTabletRefillModal.value = false;
+                        await syncSingleTabletClient(c);
+                        tabletNotice.value = `✅ 已完成【${c.clientName}】補貨入庫（紅 ${r} / 綠 ${g} / 藍 ${b} 桶）並同步雲端！`;
+                    } catch (err) {
+                        tabletError.value = '本機已補貨，雲端同步提示：' + (err.message || err);
+                    } finally {
+                        isTabletLoading.value = false;
+                    }
+                };
+
+                const triggerTabletJsonImport = () => {
+                    const el = document.getElementById('tablet-json-import-input');
+                    if (el) { el.value = ''; el.click(); }
+                };
+
+                const handleTabletJsonImport = async (event) => {
+                    const file = event.target.files && event.target.files[0];
+                    if (!file) return;
+                    isTabletLoading.value = true;
+                    tabletError.value = '';
+                    try {
+                        const txt = await file.text();
+                        const parsed = JSON.parse(txt);
+                        const arr = Array.isArray(parsed) ? parsed : Object.values(parsed || {});
+                        const valid = arr.filter(c => c && c.clientName).map((c, idx) => ({
+                            id: String(c.id || `c_${Date.now()}_${idx}`),
+                            clientName: String(c.clientName || ''),
+                            taxId: String(c.taxId || ''),
+                            contactName: String(c.contactName || ''),
+                            contactPhone: String(c.contactPhone || ''),
+                            address: c.address || { city: '', district: '', detail: '' },
+                            machines: Array.isArray(c.machines) ? c.machines : [],
+                            lastUpdate: Number(c.lastUpdate) || Date.now()
+                        }));
+                        if (!valid.length) throw new Error('JSON 檔案中找不到有效客戶資料');
+                        tabletClients.value = valid;
+                        persistTabletClientsLocal();
+                        await postInventoryAction({ action: 'saveTabletClientsAll', clients: tabletClients.value });
+                        tabletNotice.value = `🎉 已從 JSON 還原 ${valid.length} 家藥片客戶並同步雲端！`;
+                    } catch (err) {
+                        tabletError.value = '還原失敗：' + (err.message || err);
+                    } finally {
+                        isTabletLoading.value = false;
+                    }
+                };
+
+                const exportTabletJsonBackup = () => {
+                    const obj = {};
+                    tabletClients.value.forEach(c => { obj[c.id] = c; });
+                    const blob = new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `藥片庫存備份_${getTodayIso()}.json`;
+                    document.body.appendChild(a);
+                    a.click();
+                    document.body.removeChild(a);
+                    URL.revokeObjectURL(url);
+                };
+
+                const exportTabletExcelReport = () => {
+                    if (!window.XLSX) { alert('Excel 元件尚未載入'); return; }
+                    const totalData = [];
+                    const historyData = [];
+                    tabletClients.value.forEach(c => {
+                        const addr = formatTabletAddress(c);
+                        (c.machines || []).forEach(m => {
+                            const dis = m.disabledPills || {};
+                            const r = calcLiveTabletQty(m, '紅色');
+                            const g = calcLiveTabletQty(m, '綠色');
+                            const b = calcLiveTabletQty(m, '藍色');
+                            totalData.push({
+                                '客戶名稱': c.clientName,
+                                '統一編號': c.taxId || '',
+                                '聯絡人': c.contactName || '',
+                                '聯絡電話': c.contactPhone || '',
+                                '縣市': getTabletClientCity(c),
+                                '詳細地址': addr,
+                                '設備機型': `${m.model || ''} ${m.spec || ''}`.trim(),
+                                'SN序號': m.sn || '',
+                                '紅藥片剩餘(片)': dis['紅色'] ? '停用' : r,
+                                '紅藥片預計用罄': dis['紅色'] ? '-' : calcTabletExpiry(r, m.rates && m.rates['紅色']),
+                                '綠藥片剩餘(片)': dis['綠色'] ? '停用' : g,
+                                '綠藥片預計用罄': dis['綠色'] ? '-' : calcTabletExpiry(g, m.rates && m.rates['綠色']),
+                                '藍藥片剩餘(片)': dis['藍色'] ? '停用' : b,
+                                '藍藥片預計用罄': dis['藍色'] ? '-' : calcTabletExpiry(b, m.rates && m.rates['藍色']),
+                                '設備備註': m.note || ''
+                            });
+                            (m.history || []).forEach(h => {
+                                historyData.push({
+                                    '補貨日期': formatTabletDateStr(h.date),
+                                    '客戶名稱': c.clientName,
+                                    '設備機型': `${m.model || ''} ${m.spec || ''}`.trim(),
+                                    'SN序號': m.sn || '',
+                                    '紅藥片(桶)': (h.items && h.items.red) || 0,
+                                    '綠藥片(桶)': (h.items && h.items.green) || 0,
+                                    '藍藥片(桶)': (h.items && h.items.blue) || 0,
+                                    '經手人': h.personnel || '',
+                                    '配送方式': h.deliveryMethod || '',
+                                    '備註': h.note || ''
+                                });
+                            });
+                        });
+                    });
+                    const wb = window.XLSX.utils.book_new();
+                    window.XLSX.utils.book_append_sheet(wb, window.XLSX.utils.json_to_sheet(totalData.length ? totalData : [{ '提示': '尚無資料' }]), '目前庫存總表');
+                    window.XLSX.utils.book_append_sheet(wb, window.XLSX.utils.json_to_sheet(historyData.length ? historyData : [{ '提示': '尚無補貨紀錄' }]), '歷史補貨紀錄');
+                    window.XLSX.writeFile(wb, `藥片庫存綜合報表_${getTodayIso()}.xlsx`);
+                    tabletNotice.value = `📊 已匯出藥片庫存綜合報表（含 ${totalData.length} 台設備、${historyData.length} 筆補貨紀錄）！`;
+                };
+
                 return {
                     isAdminAuthenticated, adminLoginPwd, showAdminLoginPwd, adminLoginError, isAdminLoggingIn, submitAdminLogin, adminLogout,
                     pwaInstallPrompt, triggerPwaInstall,
@@ -12567,6 +13952,16 @@ window.onerror = function(msg, url, line, col, error) {
                     showPriceModal, priceModalForm, openPriceListPage, fetchPriceListFromCloud,
                     openPriceModal, savePriceModalItem, deletePriceItemFromModal, jumpToPriceCode,
                     sendPriceItemToQuoteMaker, triggerPriceListFileImport, handlePriceListFileImport, exportPriceListExcel,
+                    tabletClients, isTabletLoading, tabletNotice, tabletError, tabletSubTab, tabletSearchQuery, tabletCityTab, tabletLowOnly,
+                    showTabletClientModal, tabletClientForm, showTabletMachineModal, tabletMachineForm, showTabletRefillModal, tabletRefillForm, showTabletEditPillModal, tabletPillForm,
+                    tabletTaiwanCityNames, tabletCurrentDistricts, tabletDashboardStats, tabletCitySummary, tabletFilteredClients,
+                    calcLiveTabletQty, calcTabletExpiry, formatTabletBucketsText, formatTabletDateStr, getTabletClientCity, formatTabletAddress, isTabletClientLow, getTabletMachinePillCards,
+                    toggleTabletClientExpand, isTabletClientExpanded, jumpToTabletCity, copyTabletLineReminder, createRepairTicketFromTablet, createTabletQuoteFromClient,
+                    openTabletsPage, fetchTabletClientsFromCloud, importFromOldTabletGas,
+                    openTabletClientModal, saveTabletClientModal, confirmDeleteTabletClient,
+                    openTabletMachineModal, saveTabletMachineModal, confirmDeleteTabletMachine,
+                    toggleTabletPillDisabled, openTabletEditPillModal, saveTabletEditPillModal, updateTabletMachineNote,
+                    openTabletRefillModal, saveTabletRefillModal, triggerTabletJsonImport, handleTabletJsonImport, exportTabletJsonBackup, exportTabletExcelReport,
                     fetchData, quotingTickets, quoteStats, changeQuoteState,
                     quotePageFilter, quoteSearchQuery, quoteEngineerFilter, filteredQuotingTickets,
                     uploadingQuoteTicketId, triggerQuoteFileUpload, handleDirectQuoteUpload, removeQuoteAttachment,
