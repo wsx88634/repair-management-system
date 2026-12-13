@@ -4055,35 +4055,35 @@ window.onerror = function(msg, url, line, col, error) {
                                             <tr class="bg-slate-100 text-slate-600 border-y border-slate-200">
                                                 <th class="py-2.5 px-3">客戶 / 縣市</th>
                                                 <th class="py-2.5 px-3">設備機型 / SN</th>
-                                                <th class="py-2.5 px-3">緊缺藥片</th>
-                                                <th class="py-2.5 px-3 text-right">推估剩餘</th>
-                                                <th class="py-2.5 px-3">狀態預估</th>
+                                                <th class="py-2.5 px-3">緊缺藥片 / 推估剩餘與狀態</th>
                                                 <th class="py-2.5 px-3 text-right">快捷操作</th>
                                             </tr>
                                         </thead>
                                         <tbody class="divide-y divide-slate-100">
-                                            <tr v-for="(u, uIdx) in tabletDashboardStats.urgentItems" :key="'tu_' + uIdx" class="hover:bg-rose-50/30">
-                                                <td class="py-2.5 px-3">
+                                            <tr v-for="(u, uIdx) in tabletDashboardStats.urgentItems" :key="'tu_' + u.clientId + '_' + u.machineIdx" class="hover:bg-rose-50/30">
+                                                <td class="py-2.5 px-3 align-middle">
                                                     <div class="font-black text-[#0F1B44]">{{ u.clientName }}</div>
                                                     <div class="text-[10px] font-bold text-slate-400">{{ u.city }}</div>
                                                 </td>
-                                                <td class="py-2.5 px-3">
+                                                <td class="py-2.5 px-3 align-middle">
                                                     <div class="font-extrabold text-slate-700">{{ u.model }} {{ u.spec }}</div>
                                                     <div class="font-mono text-[10px] text-slate-400">{{ u.sn || '未填序號' }}</div>
                                                 </td>
-                                                <td class="py-2.5 px-3">
-                                                    <span class="px-2 py-0.5 rounded-full text-[11px] font-black border" :class="u.color === '紅色' ? 'bg-rose-50 text-rose-700 border-rose-200' : (u.color === '綠色' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-sky-50 text-blue-700 border-sky-200')">{{ u.color }}</span>
+                                                <td class="py-2.5 px-3 align-middle">
+                                                    <div class="space-y-1.5">
+                                                        <div v-for="p in u.pills" :key="'tup_' + p.color" class="flex items-center gap-2 flex-wrap">
+                                                            <span class="px-2 py-0.5 rounded-full text-[11px] font-black border" :class="p.color === '紅色' ? 'bg-rose-50 text-rose-700 border-rose-200' : (p.color === '綠色' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-sky-50 text-blue-700 border-sky-200')">{{ p.color }}</span>
+                                                            <span class="font-black text-rose-600 min-w-[40px]">{{ p.remaining }} 片</span>
+                                                            <span class="px-2 py-0.5 rounded-lg text-[10px] font-black text-white" :class="p.remaining <= 0 || p.daysLeft <= 0 ? 'bg-rose-600' : (p.daysLeft <= 3 ? 'bg-amber-500' : 'bg-[#0082C3]')">{{ p.urgencyDesc }}</span>
+                                                        </div>
+                                                    </div>
                                                 </td>
-                                                <td class="py-2.5 px-3 text-right font-black text-rose-600">{{ u.remaining }} 片</td>
-                                                <td class="py-2.5 px-3">
-                                                    <span class="px-2 py-0.5 rounded-lg text-[10px] font-black text-white" :class="u.remaining <= 0 || u.daysLeft <= 0 ? 'bg-rose-600' : (u.daysLeft <= 3 ? 'bg-amber-500' : 'bg-[#0082C3]')">{{ u.urgencyDesc }}</span>
-                                                </td>
-                                                <td class="py-2.5 px-3 text-right whitespace-nowrap">
+                                                <td class="py-2.5 px-3 text-right whitespace-nowrap align-middle">
                                                     <div class="inline-flex items-center gap-1.5">
-                                                        <button type="button" @click="copyTabletLineReminder(u)" class="bg-emerald-50 hover:bg-emerald-600 hover:text-white text-emerald-700 border border-emerald-200 px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition-colors" title="複製禮貌提醒補貨訊息貼給客戶 LINE 群組">
+                                                        <button type="button" @click="copyTabletLineReminder(u)" class="bg-emerald-50 hover:bg-emerald-600 hover:text-white text-emerald-700 border border-emerald-200 px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold transition-colors" title="一次複製此設備所有緊缺藥片之提醒訊息貼給客戶 LINE 群組">
                                                             💬 複製提醒
                                                         </button>
-                                                        <button type="button" @click="openTabletRefillModal(u.clientId, u.machineIdx, -1)" class="bg-sky-50 hover:bg-[#0082C3] hover:text-white text-[#0082C3] border border-sky-200 px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition-colors">
+                                                        <button type="button" @click="openTabletRefillModal(u.clientId, u.machineIdx, -1)" class="bg-sky-50 hover:bg-[#0082C3] hover:text-white text-[#0082C3] border border-sky-200 px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold transition-colors">
                                                             📦 補貨
                                                         </button>
                                                     </div>
@@ -13233,25 +13233,31 @@ window.onerror = function(msg, url, line, col, error) {
                         (c.machines || []).forEach((m, mIdx) => {
                             totalMachines++;
                             const dis = m.disabledPills || {};
-                            let machineLow = false;
+                            const lowPills = [];
                             ['紅色', '綠色', '藍色'].forEach(col => {
                                 if (dis[col]) return;
                                 const rem = calcLiveTabletQty(m, col);
                                 const rate = Number((m.rates && m.rates[col]) || 0);
                                 const daysLeft = rate > 0 ? rem / rate : Infinity;
                                 if (rem < 20 || daysLeft <= 7) {
-                                    machineLow = true;
                                     let urgencyDesc = '庫存偏低';
                                     if (rem <= 0 || daysLeft <= 0) urgencyDesc = '已耗罄';
                                     else if (daysLeft !== Infinity) urgencyDesc = `${Math.floor(daysLeft)} 天後用罄`;
-                                    urgentItems.push({
-                                        clientId: c.id, clientName: c.clientName, city,
-                                        model: m.model, spec: m.spec, sn: m.sn || '', machineIdx: mIdx,
-                                        color: col, remaining: rem, daysLeft, urgencyDesc
-                                    });
+                                    lowPills.push({ color: col, remaining: rem, daysLeft, urgencyDesc });
                                 }
                             });
-                            if (machineLow) cityLowMap[city] = (cityLowMap[city] || 0) + 1;
+                            if (lowPills.length > 0) {
+                                cityLowMap[city] = (cityLowMap[city] || 0) + 1;
+                                const minDaysLeft = Math.min(...lowPills.map(p => p.daysLeft));
+                                const minRemaining = Math.min(...lowPills.map(p => p.remaining));
+                                urgentItems.push({
+                                    clientId: c.id, clientName: c.clientName, city,
+                                    model: m.model, spec: m.spec, sn: m.sn || '', machineIdx: mIdx,
+                                    pills: lowPills,
+                                    daysLeft: minDaysLeft,
+                                    remaining: minRemaining
+                                });
+                            }
 
                             (m.history || []).forEach(h => {
                                 const dStr = formatTabletDateStr(h.date);
@@ -13341,13 +13347,24 @@ window.onerror = function(msg, url, line, col, error) {
                 };
 
                 const copyTabletLineReminder = async (u) => {
-                    const daysTxt = (u.remaining <= 0 || u.daysLeft <= 0)
+                    const pills = Array.isArray(u.pills) && u.pills.length > 0
+                        ? u.pills
+                        : [{ color: u.color, remaining: u.remaining, daysLeft: u.daysLeft }];
+                    const fmtStatus = (p) => (p.remaining <= 0 || p.daysLeft <= 0)
                         ? '目前可能已用罄'
-                        : (u.daysLeft !== Infinity ? `預計約 ${Math.max(1, Math.floor(u.daysLeft))} 天後用罄` : `目前剩餘約 ${u.remaining} 片`);
-                    const msg = `您好，立智傑服務團隊貼心提醒：\n系統追蹤顯示貴司【${u.clientName}】設備 ${u.model} ${u.spec}${u.sn ? '（SN: ' + u.sn + '）' : ''} 的「${u.color}藥片」${daysTxt}。\n為避免影響日常設備清洗保養，請問需要為您安排補貨配送嗎？謝謝！`;
+                        : (p.daysLeft !== Infinity ? `預計約 ${Math.max(1, Math.floor(p.daysLeft))} 天後用罄` : `目前剩餘約 ${p.remaining} 片`);
+                    const snPart = u.sn ? `（SN: ${u.sn}）` : '';
+                    let msg = '';
+                    if (pills.length === 1) {
+                        msg = `您好，立智傑服務團隊貼心提醒：\n系統追蹤顯示貴司【${u.clientName}】設備 ${u.model} ${u.spec}${snPart} 的「${pills[0].color}藥片」${fmtStatus(pills[0])}。\n為避免影響日常設備清洗保養，請問需要為您安排補貨配送嗎？謝謝！`;
+                    } else {
+                        const bulletLines = pills.map(p => `・${p.color}藥片：${fmtStatus(p)}`).join('\n');
+                        msg = `您好，立智傑服務團隊貼心提醒：\n系統追蹤顯示貴司【${u.clientName}】設備 ${u.model} ${u.spec}${snPart} 的以下藥片庫存偏低：\n${bulletLines}\n為避免影響日常設備清洗保養，請問需要為您安排補貨配送嗎？謝謝！`;
+                    }
+                    const colorSummary = pills.map(p => p.color).join('＋');
                     try {
                         await navigator.clipboard.writeText(msg);
-                        tabletNotice.value = `💬 已複製【${u.clientName}】${u.color}藥片補貨提醒話術，可直接貼至客戶 LINE 群組！`;
+                        tabletNotice.value = `💬 已合併複製【${u.clientName}】${colorSummary}藥片補貨提醒話術，可直接貼至客戶 LINE 群組！`;
                     } catch (e) {
                         tabletNotice.value = msg;
                     }
