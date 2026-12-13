@@ -3955,7 +3955,7 @@ window.onerror = function(msg, url, line, col, error) {
                             <div>
                                 <h2 class="text-xl font-black text-[#0F1B44] flex items-center gap-2 flex-wrap">
                                     <span>藥片庫存管理中心</span>
-                                    <span class="text-xs font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-0.5 rounded-full">紅 100 / 綠 150 / 藍 150 片·桶</span>
+                                    <span class="text-xs font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-0.5 rounded-full">紅 130 / 綠 150 / 藍 150 片·桶</span>
                                 </h2>
                                 <p class="text-xs text-slate-500 font-semibold mt-0.5">
                                     自動依每日消耗推算預計用罄日與 7 天／20 片補貨告警 · 支援一鍵複製 LINE 提醒話術、建立叫修單與製作藥片報價單
@@ -4453,7 +4453,7 @@ window.onerror = function(msg, url, line, col, error) {
                 <div class="space-y-2">
                     <label class="label-style">補貨數量（桶）</label>
                     <div class="flex items-center justify-between bg-rose-50/70 border border-rose-200 rounded-xl px-3.5 py-2.5">
-                        <span class="text-xs font-black text-rose-700">紅藥片（100片/桶）</span>
+                        <span class="text-xs font-black text-rose-700">紅藥片（130片/桶）</span>
                         <div class="flex items-center gap-1.5">
                             <button type="button" @click="tabletRefillForm.red = Math.max(0, (Number(tabletRefillForm.red) || 0) - 1)" class="w-7 h-7 rounded-lg bg-white border border-rose-200 font-black text-rose-700">−</button>
                             <input type="text" inputmode="numeric" v-model.number="tabletRefillForm.red" class="w-12 text-center font-black text-sm bg-white border border-rose-200 rounded-lg py-1" />
@@ -13078,7 +13078,7 @@ window.onerror = function(msg, url, line, col, error) {
                 // =========================================================================
                 const TABLET_CLIENTS_LOCAL_KEY = 'local_repair_tablet_clients_v1';
                 const OLD_TABLET_GAS_URL = 'https://script.google.com/macros/s/AKfycbwGoWGvyIc2qlZllRQLNDyALW1EUywz4pDTC7NPcat2NSxaMLUYA4MiVMfgUcvDW4nwIA/exec';
-                const TABLET_BUCKET_SIZE = { '紅色': 100, '綠色': 150, '藍色': 150 };
+                const TABLET_BUCKET_SIZE = { '紅色': 130, '綠色': 150, '藍色': 150 };
                 const TABLET_TAIWAN_DATA = {
                     '台北市': ['中正區', '大同區', '中山區', '萬華區', '信義區', '松山區', '大安區', '南港區', '北投區', '內湖區', '士林區', '文山區'],
                     '新北市': ['板橋區', '新莊區', '中和區', '永和區', '土城區', '樹林區', '三峽區', '鶯歌區', '三重區', '蘆洲區', '五股區', '泰山區', '林口區', '八里區', '淡水區', '三芝區', '石門區', '萬里區', '金山區', '瑞芳區', '雙溪區', '貢寮區', '平溪區', '新店區', '坪林區', '烏來區', '深坑區', '石碇區', '汐止區'],
@@ -13214,7 +13214,7 @@ window.onerror = function(msg, url, line, col, error) {
                 const getTabletMachinePillCards = (m) => {
                     const dis = m.disabledPills || {};
                     return [
-                        { label: '紅藥片（清潔）', color: '紅色', size: 100, inv: calcLiveTabletQty(m, '紅色'), rate: Number((m.rates && m.rates['紅色']) || 0), isDis: Boolean(dis['紅色']) },
+                        { label: '紅藥片（清潔）', color: '紅色', size: 130, inv: calcLiveTabletQty(m, '紅色'), rate: Number((m.rates && m.rates['紅色']) || 0), isDis: Boolean(dis['紅色']) },
                         { label: '綠藥片（清潔）', color: '綠色', size: 150, inv: calcLiveTabletQty(m, '綠色'), rate: Number((m.rates && m.rates['綠色']) || 0), isDis: Boolean(dis['綠色']) },
                         { label: '藍藥片（保養）', color: '藍色', size: 150, inv: calcLiveTabletQty(m, '藍色'), rate: Number((m.rates && m.rates['藍色']) || 0), isDis: Boolean(dis['藍色']) }
                     ];
@@ -13405,7 +13405,7 @@ window.onerror = function(msg, url, line, col, error) {
                         quoteMakerForm.serialNumber = (machine && machine.sn) ? String(machine.sn).trim() : '';
                         quoteMakerForm.outputName = `${client.clientName || '客戶'}-藥片報價_${getTodayIso().replace(/-/g, '')}`;
                         quoteMakerForm.items = [
-                            { name: 'Rational 紅色清潔藥片（100片/桶）', model: '蒸烤箱清潔用', qty: 1, unit: '桶', price: '', manualTotal: '' },
+                            { name: 'Rational 紅色清潔藥片（130片/桶）', model: '蒸烤箱清潔用', qty: 1, unit: '桶', price: '', manualTotal: '' },
                             { name: 'Rational 藍色保養藥片（150片/桶）', model: '蒸烤箱除垢保養用', qty: 1, unit: '桶', price: '', manualTotal: '' }
                         ];
                         quoteMakerStatusText.value = `💊 已從藥片管理帶入【${client.clientName}】客戶與設備資料，填入桶數與單價即可匯出正式報價單！`;
@@ -13547,7 +13547,7 @@ window.onerror = function(msg, url, line, col, error) {
                                     model: tabletClientForm.initModel,
                                     spec: tabletClientForm.initSpec,
                                     sn: tabletClientForm.initSn.trim(),
-                                    inventory: { '紅色': 100, '綠色': 150, '藍色': 150 },
+                                    inventory: { '紅色': 130, '綠色': 150, '藍色': 150 },
                                     rates: { '紅色': 2, '綠色': 2, '藍色': 1 },
                                     disabledPills: { '紅色': false, '綠色': true, '藍色': false },
                                     note: '',
@@ -13622,7 +13622,7 @@ window.onerror = function(msg, url, line, col, error) {
                                 model: tabletMachineForm.model,
                                 spec: tabletMachineForm.spec,
                                 sn: tabletMachineForm.sn.trim(),
-                                inventory: { '紅色': 100, '綠色': 150, '藍色': 150 },
+                                inventory: { '紅色': 130, '綠色': 150, '藍色': 150 },
                                 rates: { '紅色': 2, '綠色': 2, '藍色': 1 },
                                 disabledPills: { '紅色': false, '綠色': true, '藍色': false },
                                 note: '',
