@@ -10968,8 +10968,8 @@ window.onerror = function(msg, url, line, col, error) {
                             const ws = wb.Sheets[wb.SheetNames[0]];
                             const rows = window.XLSX.utils.sheet_to_json(ws, { defval: '', raw: false });
                             imported = rows.map(r => {
-                                const rawCode = String(r['料號'] || r['產品料號'] || r['品號'] || r['貨號'] || r['SKU'] || r['code'] || '').trim();
-                                const name = String(r['品名'] || r['名稱'] || r['品名描述'] || r['規格'] || r['name'] || '').trim();
+                                const rawCode = String(r['料號'] || r['產品料號'] || r['產品代號'] || r['品號'] || r['貨號'] || r['SKU'] || r['code'] || '').trim();
+                                const name = String(r['品名'] || r['名稱'] || r['品名描述'] || r['商品名稱'] || r['產品名稱'] || r['規格'] || r['name'] || '').trim();
                                 const rawCat = String(r['品牌分類'] || r['設備'] || r['設備名稱'] || r['分類'] || r['品牌'] || r['category'] || '').trim();
                                 const category = inferInvBrandCategory(rawCode, rawCat);
                                 const measure = String(r['單位'] || r['measure'] || '件').trim();
@@ -12209,7 +12209,7 @@ window.onerror = function(msg, url, line, col, error) {
                         let headerRowIdx = 0;
                         for (let rIdx = 0; rIdx < Math.min(10, rawMatrix.length); rIdx++) {
                             const cells = (rawMatrix[rIdx] || []).map(c => String(c || '').trim());
-                            if (cells.some(c => /^(料號|產品料號|品號|貨號|SKU|code)$/i.test(c))) {
+                            if (cells.some(c => /^(料號|產品料號|產品代號|品號|貨號|SKU|code)$/i.test(c))) {
                                 headerRowIdx = rIdx;
                                 break;
                             }
@@ -12217,9 +12217,9 @@ window.onerror = function(msg, url, line, col, error) {
                         const jsonRows = window.XLSX.utils.sheet_to_json(ws, { defval: '', raw: false, range: headerRowIdx });
                         const entries = [];
                         jsonRows.forEach(r => {
-                            const code = String(r['料號'] || r['產品料號'] || r['品號'] || r['貨號'] || r['SKU'] || r['code'] || '').trim();
-                            const name = String(r['品名'] || r['名稱'] || r['品名描述'] || r['name'] || '').trim();
-                            const qtyRaw = String(r['最新庫存數量'] ?? r['實際盤點數'] ?? r['盤點數量'] ?? r['現有庫存'] ?? r['庫存數量'] ?? r['庫存'] ?? r['數量'] ?? r['qty'] ?? r['quantity'] ?? '').replace(/,/g, '').trim();
+                            const code = String(r['料號'] || r['產品料號'] || r['產品代號'] || r['品號'] || r['貨號'] || r['SKU'] || r['code'] || '').trim();
+                            const name = String(r['品名'] || r['名稱'] || r['品名描述'] || r['商品名稱'] || r['產品名稱'] || r['name'] || '').trim();
+                            const qtyRaw = String(r['最新庫存數量'] ?? r['實際盤點數'] ?? r['盤點數量'] ?? r['現有庫存'] ?? r['期末數量'] ?? r['庫存數量'] ?? r['庫存'] ?? r['數量'] ?? r['qty'] ?? r['quantity'] ?? '').replace(/,/g, '').trim();
                             const location = String(r['儲位編號'] || r['儲位'] || r['location'] || '').trim();
                             if (!code || qtyRaw === '' || isNaN(Number(qtyRaw))) return;
                             entries.push({ code, name, qty: Number(qtyRaw), location });
