@@ -6938,7 +6938,8 @@ window.onerror = function(msg, url, line, col, error) {
                                     isArchived: t.isArchived || false,
                                     attachments: safeAttachments,
                                     logs: t.logs || [],
-                                    repairNote: t.repairNote || ''
+                                    repairNote: t.repairNote || '',
+                                    serialNumber: t.serialNumber || ''
                                 };
                             });
 
@@ -6983,7 +6984,7 @@ window.onerror = function(msg, url, line, col, error) {
                             const input = document.createElement('input');
                             input.type = 'hidden';
                             input.name = 'payload';
-                            input.value = JSON.stringify({ tickets: payloadTickets, engineers: engineers.value, engineerAccounts: engineerAccounts.value });
+                            input.value = JSON.stringify({ token: adminAuthToken.value, tickets: payloadTickets, engineers: engineers.value, engineerAccounts: engineerAccounts.value });
                             form.appendChild(input);
                             
                             document.body.appendChild(form);
@@ -7013,6 +7014,51 @@ window.onerror = function(msg, url, line, col, error) {
                             }, 100);
                         }
                     }
+                };
+
+                const syncSingleTicketToCloud = async (ticket) => {
+                    if (!ticket || !ticket.id) return false;
+                    localStorage.setItem("local_repair_tickets_v2", JSON.stringify(tickets.value));
+                    if (!apiUrl.value || !adminAuthToken.value) return false;
+                    const safeAttachments = (ticket.attachments || []).map(a =>
+                        (typeof a === 'string' && a.startsWith('data:') && a.length > 1000000) ? '[本地過大未上傳媒體]' : a
+                    );
+                    const payloadTicket = {
+                        ...ticket,
+                        completedDate: ticket.completedDate || '',
+                        quoteState: ticket.quoteState || '',
+                        isArchived: Boolean(ticket.isArchived),
+                        attachments: safeAttachments,
+                        logs: ticket.logs || [],
+                        repairNote: ticket.repairNote || '',
+                        serialNumber: ticket.serialNumber || ''
+                    };
+                    const res = await fetchWithRetry(apiUrl.value, {
+                        method: 'POST',
+                        redirect: 'follow',
+                        mode: 'cors',
+                        credentials: 'omit',
+                        headers: { "Content-Type": "text/plain;charset=utf-8" },
+                        body: JSON.stringify({
+                            action: 'updateSingleTicket',
+                            token: adminAuthToken.value,
+                            ticket: payloadTicket
+                        })
+                    }, 2, 600, 25000);
+                    const text = await res.text();
+                    if (text.trim().startsWith('<')) {
+                        throw new Error('GAS 回傳 HTML，請確認已部署最新版 Code.gs');
+                    }
+                    const parsed = JSON.parse(text);
+                    if (parsed && parsed.status === 'unauthorized') {
+                        handleAdminUnauthorized(parsed.message);
+                        throw new Error(parsed.message || '未授權操作，請重新登入');
+                    }
+                    if (!parsed || parsed.status !== 'success') {
+                        throw new Error((parsed && parsed.message) || '雲端單筆更新失敗');
+                    }
+                    isApiConnected.value = true;
+                    return true;
                 };
 
                 const saveData = async (isManualSync = false) => {
@@ -7202,7 +7248,11 @@ window.onerror = function(msg, url, line, col, error) {
                         if (oldState !== newState) {
                             tickets.value[index].quoteState = newState;
                             addTicketLog(tickets.value[index], '報價狀態', `報價進度由「${oldState}」更新為「${newState}」`, '系統/管理者');
-                            await saveData();
+                            try {
+                                await syncSingleTicketToCloud(tickets.value[index]);
+                            } catch (e) {
+                                await saveData();
+                            }
                         }
                     }
                 };
@@ -10417,8 +10467,9 @@ window.onerror = function(msg, url, line, col, error) {
                             `於報價單製作中心產出正式報價單 (${fileName}，含稅 NT$ ${quoteMakerTotals.value.grandTotal.toLocaleString()}) 並自動標記「已報價」`,
                             quoteMakerForm.handlerName || '系統/管理者'
                         );
-                        await saveData();
-                        quoteMakerStatusText.value = `🎉 已將正式報價單「${fileName}」上傳存回叫修單 ${ticket.id}（${ticket.customer}），並自動更新狀態為「已報價」！`;
+                        quoteMakerStatusText.value = 'PDF 上傳完成，正在即時寫回叫修單狀態為「已報價」...';
+                        await syncSingleTicketToCloud(ticket);
+                        quoteMakerStatusText.value = `🎉 已將正式報價單「${fileName}」上傳存回叫修單 ${ticket.id}（${ticket.customer}），並已同步更新狀態為「已報價」！`;
                     } catch (err) {
                         console.error('Save quote PDF to ticket error:', err);
                         quoteMakerErrorText.value = '存回叫修單失敗：' + (err.message || err);
