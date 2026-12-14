@@ -274,9 +274,12 @@ window.onerror = function(msg, url, line, col, error) {
                     <button @click="openTabletsPage(); isSidebarOpen = false" class="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-bold transition-all active:scale-[0.99] group" :class="activeView === 'tablets' ? 'bg-[#0082C3] text-white shadow-md shadow-sky-600/25 ring-2 ring-sky-200' : 'bg-sky-50/75 hover:bg-sky-100/90 text-[#0F1B44] border border-sky-200/80'">
                         <span class="flex items-center gap-2 whitespace-nowrap">
                             <l-icon name="pill" class="w-4 h-4 shrink-0" :class="activeView === 'tablets' ? 'text-white' : 'text-[#0082C3]'"></l-icon>
-                            <span>藥片管理</span>
+                            <span>藥片追蹤管理</span>
                         </span>
                         <span v-if="activeView === 'tablets'" class="text-[10px] font-extrabold bg-white/20 px-2 py-0.5 rounded-full shrink-0">目前頁面</span>
+                        <span v-else-if="!isTabletsAuthenticated" class="text-[10px] font-extrabold px-2 py-0.5 rounded-full flex items-center gap-1 bg-white text-slate-600 border border-sky-200 shrink-0">
+                            <l-icon name="lock" class="w-3 h-3"></l-icon> 需密碼
+                        </span>
                         <span v-else-if="tabletDashboardStats.urgentCount > 0" class="text-[11px] font-extrabold px-2 py-0.5 rounded-full bg-rose-500 text-white shrink-0 animate-pulse">
                             {{ tabletDashboardStats.urgentCount }} 告警
                         </span>
@@ -3954,7 +3957,7 @@ window.onerror = function(msg, url, line, col, error) {
                             </div>
                             <div>
                                 <h2 class="text-xl font-black text-[#0F1B44] flex items-center gap-2 flex-wrap">
-                                    <span>藥片庫存管理中心</span>
+                                    <span>藥片追蹤管理</span>
                                     <span class="text-xs font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-0.5 rounded-full">紅 130 / 綠 150 / 藍 150 片·桶</span>
                                 </h2>
                                 <p class="text-xs text-slate-500 font-semibold mt-0.5">
@@ -3982,6 +3985,9 @@ window.onerror = function(msg, url, line, col, error) {
                             </button>
                             <button type="button" @click="openTabletClientModal('create', null)" class="bg-gradient-to-r from-[#132356] to-[#009CE0] hover:from-[#0F1B44] hover:to-[#0284C7] text-white px-4 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-md active:scale-95">
                                 <l-icon name="plus" class="w-4 h-4"></l-icon> 新增客戶
+                            </button>
+                            <button type="button" @click="lockTabletsPage" class="bg-slate-100 hover:bg-rose-50 text-slate-600 hover:text-rose-700 border border-slate-200 px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1" title="鎖定藥片追蹤管理並返回主看板">
+                                <l-icon name="lock" class="w-3.5 h-3.5"></l-icon> 鎖定
                             </button>
                         </div>
                     </div>
@@ -4322,6 +4328,59 @@ window.onerror = function(msg, url, line, col, error) {
                 </div>
             </template>
 
+        </div>
+
+        <!-- 藥片追蹤管理：密碼解鎖驗證 Modal -->
+        <div v-if="showTabletsAuthModal" class="fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4 backdrop-blur-sm" @click.self="closeTabletsAuthModal">
+            <div class="bg-white w-full max-w-md rounded-3xl shadow-2xl border border-slate-200/80 overflow-hidden">
+                <div class="h-1.5 w-full bg-gradient-to-r from-[#F7E318] via-[#EE3B2B] to-[#009CE0]"></div>
+                <div class="p-6 space-y-5">
+                    <div class="flex items-center justify-between">
+                        <div class="flex items-center gap-3">
+                            <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#0F1B44] to-[#009CE0] text-white flex items-center justify-center shadow-md">
+                                <l-icon name="lock" class="w-5 h-5"></l-icon>
+                            </div>
+                            <div>
+                                <h3 class="text-lg font-black text-[#0F1B44]">藥片追蹤管理（密碼保護）</h3>
+                                <p class="text-xs font-semibold text-slate-500">請輸入授權密碼以進入藥片追蹤管理</p>
+                            </div>
+                        </div>
+                        <button type="button" @click="closeTabletsAuthModal" class="text-slate-400 hover:text-slate-700 p-1">
+                            <l-icon name="x" class="w-5 h-5"></l-icon>
+                        </button>
+                    </div>
+
+                    <div class="space-y-2.5">
+                        <div class="relative">
+                            <input
+                                id="tablets-auth-pwd-input"
+                                :type="showTabletsPwd ? 'text' : 'password'"
+                                v-model="tabletsPasswordInput"
+                                @keyup.enter="verifyTabletsPassword"
+                                placeholder="請輸入授權密碼..."
+                                class="input-style !pl-10 !pr-10 py-3 text-sm font-bold"
+                                autofocus
+                            />
+                            <l-icon name="key-round" class="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5"></l-icon>
+                            <button type="button" @click="showTabletsPwd = !showTabletsPwd" class="absolute right-3.5 top-3.5 text-slate-400 hover:text-slate-700">
+                                <l-icon :name="showTabletsPwd ? 'eye-off' : 'eye'" class="w-4 h-4"></l-icon>
+                            </button>
+                        </div>
+
+                        <div v-if="tabletsAuthError" class="text-xs font-bold text-rose-600 bg-rose-50 border border-rose-200 px-3 py-2 rounded-xl flex items-center gap-1.5">
+                            <l-icon name="x-circle" class="w-4 h-4 shrink-0"></l-icon>
+                            <span>{{ tabletsAuthError }}</span>
+                        </div>
+                    </div>
+
+                    <div class="flex justify-end gap-2 pt-1">
+                        <button type="button" @click="closeTabletsAuthModal" class="px-4 py-2.5 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100">取消</button>
+                        <button type="button" @click="verifyTabletsPassword" class="px-6 py-2.5 rounded-xl text-xs font-extrabold text-white bg-gradient-to-r from-[#132356] to-[#009CE0] hover:from-[#0F1B44] hover:to-[#0284C7] shadow-md shadow-[#132356]/25 flex items-center gap-1.5 transition-all active:scale-95">
+                            <l-icon name="unlock" class="w-4 h-4"></l-icon> 驗證並進入
+                        </button>
+                    </div>
+                </div>
+            </div>
         </div>
 
         <!-- 藥片管理 Modal 1：新增 / 編輯客戶 -->
@@ -13116,6 +13175,11 @@ window.onerror = function(msg, url, line, col, error) {
                 };
 
                 const tabletClients = ref(loadInitialTabletClients());
+                const showTabletsAuthModal = ref(false);
+                const isTabletsAuthenticated = ref(false);
+                const tabletsPasswordInput = ref('');
+                const showTabletsPwd = ref(false);
+                const tabletsAuthError = ref('');
                 const isTabletLoading = ref(false);
                 const tabletNotice = ref('');
                 const tabletError = ref('');
@@ -13448,8 +13512,43 @@ window.onerror = function(msg, url, line, col, error) {
                 };
 
                 const openTabletsPage = () => {
-                    activeView.value = 'tablets';
-                    fetchTabletClientsFromCloud(true);
+                    if (isTabletsAuthenticated.value) {
+                        activeView.value = 'tablets';
+                        fetchTabletClientsFromCloud(true);
+                    } else {
+                        tabletsPasswordInput.value = '';
+                        tabletsAuthError.value = '';
+                        showTabletsPwd.value = false;
+                        showTabletsAuthModal.value = true;
+                        nextTick(() => {
+                            const el = document.getElementById('tablets-auth-pwd-input');
+                            if (el) el.focus();
+                        });
+                    }
+                };
+
+                const closeTabletsAuthModal = () => {
+                    showTabletsAuthModal.value = false;
+                    tabletsPasswordInput.value = '';
+                    tabletsAuthError.value = '';
+                };
+
+                const verifyTabletsPassword = () => {
+                    if (String(tabletsPasswordInput.value || '').trim() === '34252534') {
+                        isTabletsAuthenticated.value = true;
+                        showTabletsAuthModal.value = false;
+                        tabletsPasswordInput.value = '';
+                        tabletsAuthError.value = '';
+                        activeView.value = 'tablets';
+                        fetchTabletClientsFromCloud(true);
+                    } else {
+                        tabletsAuthError.value = '密碼錯誤，請確認授權密碼後重新輸入！';
+                    }
+                };
+
+                const lockTabletsPage = () => {
+                    isTabletsAuthenticated.value = false;
+                    if (activeView.value === 'tablets') activeView.value = 'kanban';
                 };
 
                 const importFromOldTabletGas = async () => {
@@ -13970,6 +14069,8 @@ window.onerror = function(msg, url, line, col, error) {
                     openPriceModal, savePriceModalItem, deletePriceItemFromModal, jumpToPriceCode,
                     sendPriceItemToQuoteMaker, triggerPriceListFileImport, handlePriceListFileImport, exportPriceListExcel,
                     tabletClients, isTabletLoading, tabletNotice, tabletError, tabletSubTab, tabletSearchQuery, tabletCityTab, tabletLowOnly,
+                    showTabletsAuthModal, isTabletsAuthenticated, tabletsPasswordInput, showTabletsPwd, tabletsAuthError,
+                    closeTabletsAuthModal, verifyTabletsPassword, lockTabletsPage,
                     showTabletClientModal, tabletClientForm, showTabletMachineModal, tabletMachineForm, showTabletRefillModal, tabletRefillForm, showTabletEditPillModal, tabletPillForm,
                     tabletTaiwanCityNames, tabletCurrentDistricts, tabletDashboardStats, tabletCitySummary, tabletFilteredClients,
                     calcLiveTabletQty, calcTabletExpiry, formatTabletBucketsText, formatTabletDateStr, getTabletClientCity, formatTabletAddress, isTabletClientLow, getTabletMachinePillCards,
