@@ -2858,7 +2858,7 @@ window.onerror = function(msg, url, line, col, error) {
                                 </div>
 
                                 <!-- 報價單標題與民國日期列 -->
-                                <div style="display: flex; align-items: flex-end; justify-content: space-between; margin-top: 2px; margin-bottom: 3px;">
+                                <div class="qm-pdf-title-row" style="display: flex; align-items: flex-end; justify-content: space-between; margin-top: 2px; margin-bottom: 4px;">
                                     <div style="width: 30%;"></div>
                                     <div style="width: 40%; text-align: center; font-size: 20px; font-weight: 700; letter-spacing: 10px;">報 價 單</div>
                                     <div style="width: 30%; display: flex; justify-content: space-between; align-items: flex-end; padding-left: 8px; padding-right: 4px; font-size: 13.5px;">
@@ -2996,10 +2996,10 @@ window.onerror = function(msg, url, line, col, error) {
 
                                         <!-- 付款方式（窄左側直排「付款方式」） -->
                                         <tr>
-                                            <td style="border: 1px solid #000; text-align: center; vertical-align: middle; padding: 4px 2px; line-height: 1.55; font-size: 12px;">
+                                            <td class="qm-pdf-vlabel" style="border: 1px solid #000; text-align: center; vertical-align: middle; padding: 4px 2px; line-height: 1.55; font-size: 12px;">
                                                 付<br/>款<br/>方<br/>式
                                             </td>
-                                            <td colspan="7" style="border: 1px solid #000; padding: 4px 8px; line-height: 1.55; font-size: 12.5px;">
+                                            <td colspan="7" class="qm-pdf-pay-cell" style="border: 1px solid #000; padding: 4px 8px; line-height: 1.55; font-size: 12.5px;">
                                                 <div>１．定金： 總金額30%</div>
                                                 <div>□　現金　<span style="display: inline-block; width: 170px; border-bottom: 1px solid #000;"></span></div>
                                                 <div>□　支票_____銀行_____分行_____帳號_____票號_____到期日</div>
@@ -3009,10 +3009,10 @@ window.onerror = function(msg, url, line, col, error) {
 
                                         <!-- 合約條款（窄左側直排「條款」，第二項第 4 條帳號紅色粗體字） -->
                                         <tr>
-                                            <td style="border: 1px solid #000; text-align: center; vertical-align: middle; padding: 8px 2px; line-height: 5.2; font-size: 13px;">
+                                            <td class="qm-pdf-vlabel" style="border: 1px solid #000; text-align: center; vertical-align: middle; padding: 8px 2px; line-height: 5.2; font-size: 13px;">
                                                 條<br/>款
                                             </td>
-                                            <td colspan="7" style="border: 1px solid #000; padding: 5px 8px; font-size: 10px; line-height: 1.44;">
+                                            <td colspan="7" class="qm-pdf-terms-cell" style="border: 1px solid #000; padding: 5px 8px; font-size: 10px; line-height: 1.44;">
                                                 <div>買方與賣方於本合約書簽名時，即視為雙方同意成立本合約書並遵守如後約定</div>
                                                 <div>一、訂購與交貨:</div>
                                                 <div>1. 凡雙方訂購貨品之名稱、機型、廠牌、數量、總價等皆以本契約書為準。</div>
@@ -3040,7 +3040,7 @@ window.onerror = function(msg, url, line, col, error) {
                                 </table>
 
                                 <!-- 底部簽核列（完全比照正式報價單最底列排版） -->
-                                <div style="display: flex; justify-content: space-between; align-items: center; padding-top: 8px; font-size: 13.5px; color: #000000;">
+                                <div class="qm-pdf-sign-row" style="display: flex; justify-content: space-between; align-items: center; padding-top: 8px; font-size: 13.5px; color: #000000;">
                                     <div style="width: 22%;">總經理：</div>
                                     <div style="width: 24%;">協理：　{{ quoteMakerForm.managerName }}</div>
                                     <div style="width: 24%;">承辦人：{{ quoteMakerForm.handlerName }}</div>
@@ -11003,7 +11003,46 @@ window.onerror = function(msg, url, line, col, error) {
                         scale: 2,
                         useCORS: true,
                         backgroundColor: '#ffffff',
-                        logging: false
+                        logging: false,
+                        onclone: (clonedDoc) => {
+                            // 補償 html2canvas 繪製標楷體 (DFKai-SB) 時文字基線下沉約 4~5px 導致貼到底部格線的問題
+                            const styleEl = clonedDoc.createElement('style');
+                            styleEl.textContent = `
+                                #quote-maker-a4-preview {
+                                    border: none !important;
+                                    box-shadow: none !important;
+                                }
+                                #quote-maker-a4-preview .qm-pdf-title-row {
+                                    margin-bottom: 10px !important;
+                                    padding-bottom: 2px !important;
+                                }
+                                #quote-maker-a4-preview table td {
+                                    padding-top: 0px !important;
+                                    padding-bottom: 8px !important;
+                                    vertical-align: middle !important;
+                                    line-height: 1.28 !important;
+                                }
+                                #quote-maker-a4-preview table td.qm-pdf-vlabel {
+                                    padding-top: 0px !important;
+                                    padding-bottom: 8px !important;
+                                }
+                                #quote-maker-a4-preview table td.qm-pdf-pay-cell {
+                                    padding-top: 2px !important;
+                                    padding-bottom: 10px !important;
+                                    line-height: 1.55 !important;
+                                }
+                                #quote-maker-a4-preview table td.qm-pdf-terms-cell {
+                                    padding-top: 3px !important;
+                                    padding-bottom: 10px !important;
+                                    line-height: 1.44 !important;
+                                }
+                                #quote-maker-a4-preview .qm-pdf-sign-row {
+                                    padding-top: 6px !important;
+                                    padding-bottom: 8px !important;
+                                }
+                            `;
+                            clonedDoc.head.appendChild(styleEl);
+                        }
                     });
 
                     const { jsPDF } = window.jspdf;
