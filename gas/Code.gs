@@ -15,6 +15,7 @@ const INVENTORY_IN_ORDERS_SHEET_NAME = "庫存進貨單";
 const INVENTORY_CATALOG_SHEET_NAME = "零件料號目錄";
 const PRICE_LIST_SHEET_NAME = "零件價格冊";
 const TABLET_CLIENTS_SHEET_NAME = "藥片客戶庫存";
+const QUOTE_HISTORY_SHEET_NAME = "報價單歷史庫";
 
 // 全站後端權限驗證設定（僅存於 Google Apps Script 後端，不暴露於前端網頁）
 const ADMIN_LOGIN_PASSWORD = "54839497";
@@ -204,6 +205,26 @@ function getTabletClientsSheet(existingSs) {
     tabletSheet.setFrozenRows(1);
   }
   return { ss, tabletSheet };
+}
+
+/**
+ * 取得或建立「報價單歷史庫」工作表（單筆精準新增／更新，支援歷史查詢與複製另存重報）
+ */
+function getQuoteHistorySheet(existingSs) {
+  const ss = existingSs || getDbSheets().ss;
+  let quoteSheet = ss.getSheetByName(QUOTE_HISTORY_SHEET_NAME);
+  if (!quoteSheet) {
+    quoteSheet = ss.insertSheet(QUOTE_HISTORY_SHEET_NAME);
+    const headers = [
+      "報價ID (id)", "報價日期 (quoteDate)", "客戶名稱 (customerName)", "設備機型 (equipmentName)",
+      "設備序號 (serialNumber)", "關聯叫修單號 (ticketId)", "承辦人 (handlerName)", "含稅總計 (grandTotal)",
+      "狀態標籤 (saveStatus)", "明細摘要 (itemSummary)", "完整表單資料 (formJson)", "最後更新時間 (updatedAt)"
+    ];
+    quoteSheet.appendRow(headers);
+    quoteSheet.getRange(1, 1, 1, headers.length).setFontWeight("bold").setBackground("#0f1b44").setFontColor("#ffffff");
+    quoteSheet.setFrozenRows(1);
+  }
+  return { ss, quoteSheet };
 }
 
 function compareSkuNatural(a, b) {
@@ -560,6 +581,42 @@ function doGet(e) {
         });
       }
       return respondJSON({ status: "success", clients: clients });
+    } catch (err) {
+      return respondJSON({ status: "error", message: err.toString() });
+    }
+  }
+
+  if (action === "getQuoteHistory") {
+    try {
+      const { ss, sysSheet } = getDbSheets();
+      const auth = verifyAuthToken(token, sysSheet);
+      if (!auth.ok) {
+        return respondJSON({ status: "unauthorized", message: "未授權存取，請先登入系統" });
+      }
+      const { quoteSheet } = getQuoteHistorySheet(ss);
+      const rows = quoteSheet.getDataRange().getValues();
+      const quotes = [];
+      for (let i = rows.length - 1; i >= 1; i--) {
+        const r = rows[i];
+        if (!r[0] && !r[2]) continue;
+        let formData = {};
+        try { formData = JSON.parse(String(r[10] || "{}")); } catch (ex) { formData = {}; }
+        quotes.push({
+          id: String(r[0] || ("QH-" + i)),
+          quoteDate: formatDate(r[1]).slice(0, 10) || String(r[1] || ""),
+          customerName: String(r[2] || ""),
+          equipmentName: String(r[3] || ""),
+          serialNumber: String(r[4] || ""),
+          ticketId: String(r[5] || ""),
+          handlerName: String(r[6] || ""),
+          grandTotal: Number(r[7]) || 0,
+          saveStatus: String(r[8] || "草稿"),
+          itemSummary: String(r[9] || ""),
+          form: formData,
+          updatedAt: formatDate(r[11]) || String(r[11] || "")
+        });
+      }
+      return respondJSON({ status: "success", quotes: quotes });
     } catch (err) {
       return respondJSON({ status: "error", message: err.toString() });
     }
@@ -1172,6 +1229,62 @@ function doPost(e) {
         }
       }
       return respondJSON({ status: "success", id: targetId, message: "已刪除藥片客戶資料" });
+    }
+
+    // 0.938 報價單歷史庫：單筆精準新增／更新 (upsertQuoteHistory)
+    if (body.action === "upsertQuoteHistory" && body.quote && body.quote.id) {
+      const { quoteSheet } = getQuoteHistorySheet(ss);
+      const q = body.quote;
+      const targetId = String(q.id).trim();
+      const lastRow = quoteSheet.getLastRow();
+      let matchedRow = -1;
+      if (lastRow > 1) {
+        const ids = quoteSheet.getRange(2, 1, lastRow - 1, 1).getValues();
+        for (let i = 0; i < ids.length; i++) {
+          if (String(ids[i][0] || "").trim() === targetId) {
+            matchedRow = i + 2;
+            break;
+          }
+        }
+      }
+      const nowStr = formatDate(new Date());
+      const rowData = [
+        targetId,
+        String(q.quoteDate || "").trim(),
+        String(q.customerName || "").trim(),
+        String(q.equipmentName || "").trim(),
+        String(q.serialNumber || "").trim(),
+        String(q.ticketId || "").trim(),
+        String(q.handlerName || "").trim(),
+        Number(q.grandTotal) || 0,
+        String(q.saveStatus || "草稿").trim(),
+        String(q.itemSummary || "").trim(),
+        JSON.stringify(q.form || {}),
+        String(q.updatedAt || nowStr)
+      ];
+      if (matchedRow > 0) {
+        quoteSheet.getRange(matchedRow, 1, 1, 12).setValues([rowData]);
+      } else {
+        quoteSheet.appendRow(rowData);
+      }
+      return respondJSON({ status: "success", id: targetId, updatedAt: rowData[11], message: "報價單已儲存至歷史庫" });
+    }
+
+    // 0.939 報價單歷史庫：刪除單筆報價紀錄 (deleteQuoteHistory)
+    if (body.action === "deleteQuoteHistory" && body.id) {
+      const { quoteSheet } = getQuoteHistorySheet(ss);
+      const targetId = String(body.id).trim();
+      const lastRow = quoteSheet.getLastRow();
+      if (lastRow > 1) {
+        const ids = quoteSheet.getRange(2, 1, lastRow - 1, 1).getValues();
+        for (let i = ids.length - 1; i >= 0; i--) {
+          if (String(ids[i][0] || "").trim() === targetId) {
+            quoteSheet.deleteRow(i + 2);
+            break;
+          }
+        }
+      }
+      return respondJSON({ status: "success", id: targetId, message: "已從報價單歷史庫刪除" });
     }
 
     // 0.937 藥片管理：全量匯入／還原藥片客戶資料 (saveTabletClientsAll)

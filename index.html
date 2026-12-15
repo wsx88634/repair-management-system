@@ -2238,8 +2238,8 @@ window.onerror = function(msg, url, line, col, error) {
                     />
 
                     <!-- 頂部功能操作列 -->
-                    <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden">
-                        <div class="h-1 w-full bg-gradient-to-r from-[#F7E318] via-[#EE3B2B] to-[#009CE0]"></div>
+                    <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80">
+                        <div class="h-1 w-full rounded-t-2xl bg-gradient-to-r from-[#F7E318] via-[#EE3B2B] to-[#009CE0]"></div>
                         <div class="p-5 md:p-6 flex flex-col xl:flex-row justify-between items-start xl:items-center gap-4">
                             <div class="flex items-center gap-3.5">
                                 <div class="bg-gradient-to-br from-teal-600 to-[#009CE0] text-white p-3 rounded-2xl shadow-md shadow-teal-600/20 shrink-0">
@@ -2254,15 +2254,28 @@ window.onerror = function(msg, url, line, col, error) {
                                         <span v-if="quoteMakerLinkedTicket" class="text-[11px] font-extrabold bg-purple-50 text-purple-700 border border-purple-200 px-2.5 py-0.5 rounded-full">
                                             🔗 已連動單號：{{ quoteMakerLinkedTicket.id }}（{{ quoteMakerLinkedTicket.customer }}）
                                         </span>
+                                        <span v-if="quoteMakerEditingHistoryId" class="text-[11px] font-extrabold bg-amber-50 text-amber-800 border border-amber-200 px-2.5 py-0.5 rounded-full">
+                                            📝 編輯存檔：{{ quoteMakerEditingHistoryId }}
+                                        </span>
                                     </div>
                                     <p class="text-xs text-slate-500 font-medium mt-1">
-                                        可直接從叫修單一鍵帶入客戶與機型資料，支援「下載正式 Excel (.xlsx)」、「下載正式 A4 PDF」與「一鍵存回叫修單附件並標記已報價」三合一！
+                                        支援關鍵字帶入叫修單、自動＋手動儲存至雲端「報價單歷史庫」供隨時查詢與複製重新報價，並可下載 Excel / PDF 或一鍵存回叫修單！
                                     </p>
                                 </div>
                             </div>
 
-                            <!-- 三合一輸出按鈕群 -->
+                            <!-- 存檔與三合一輸出按鈕群 -->
                             <div class="flex flex-wrap items-center gap-2 w-full xl:w-auto justify-end">
+                                <button
+                                    type="button"
+                                    @click="saveCurrentQuoteToHistory('草稿', true)"
+                                    :disabled="isQuoteMakerBusy"
+                                    title="將目前報價單存入雲端歷史庫（草稿），之後可隨時查詢或複製重新報價"
+                                    class="bg-amber-500 hover:bg-amber-600 disabled:bg-amber-300 text-white px-4 py-2.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-md shadow-amber-500/20 transition-all active:scale-95"
+                                >
+                                    <l-icon name="save" class="w-4 h-4"></l-icon>
+                                    {{ quoteMakerEditingHistoryId ? '更新存檔' : '儲存草稿' }}
+                                </button>
                                 <button
                                     type="button"
                                     @click="exportQuoteMakerExcel"
@@ -2289,29 +2302,125 @@ window.onerror = function(msg, url, line, col, error) {
                                     class="bg-purple-600 hover:bg-purple-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white px-4 py-2.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-md shadow-purple-600/20 transition-all active:scale-95"
                                 >
                                     <l-icon :name="isQuoteMakerBusy ? 'refresh-cw' : 'cloud-upload'" class="w-4 h-4" :class="isQuoteMakerBusy ? 'animate-spin' : ''"></l-icon>
-                                    存回叫修單並標記已報價
+                                    {{ isQuoteMakerBusy ? '上傳與同步中...' : '存回叫修單並標記已報價' }}
                                 </button>
                             </div>
                         </div>
 
-                        <!-- 關聯叫修單一鍵帶入列 ＋ 自訂範本切換 -->
-                        <div class="px-5 md:px-6 py-4 bg-slate-50/90 border-t border-slate-200/80 flex flex-col lg:flex-row items-stretch lg:items-end gap-3">
+                        <!-- 上方分頁切換列：編輯報價單 ｜ 報價單歷史庫 -->
+                        <div class="px-5 md:px-6 py-2.5 bg-slate-100/70 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2">
+                            <div class="flex items-center gap-2">
+                                <button
+                                    type="button"
+                                    @click="quoteMakerSubTab = 'editor'"
+                                    class="px-4 py-2 rounded-xl text-xs font-black transition-all flex items-center gap-1.5"
+                                    :class="quoteMakerSubTab === 'editor' ? 'bg-[#0F1B44] text-white shadow-sm' : 'bg-white text-slate-600 hover:bg-slate-50 border border-slate-200'"
+                                >
+                                    <l-icon name="file-pen-line" class="w-3.5 h-3.5"></l-icon>
+                                    編輯報價單
+                                </button>
+                                <button
+                                    type="button"
+                                    @click="openQuoteHistoryTab"
+                                    class="px-4 py-2 rounded-xl text-xs font-black transition-all flex items-center gap-1.5"
+                                    :class="quoteMakerSubTab === 'history' ? 'bg-[#009CE0] text-white shadow-sm' : 'bg-white text-slate-600 hover:bg-sky-50 hover:text-[#009CE0] border border-slate-200'"
+                                >
+                                    <l-icon name="history" class="w-3.5 h-3.5"></l-icon>
+                                    報價單歷史庫
+                                    <span class="px-1.5 py-0.5 rounded-full text-[10px] font-black" :class="quoteMakerSubTab === 'history' ? 'bg-white/25 text-white' : 'bg-sky-100 text-[#0077B6]'">
+                                        {{ quoteHistoryList.length }}
+                                    </span>
+                                </button>
+                            </div>
+                            <div class="flex items-center gap-2 text-[11px] font-bold text-slate-500">
+                                <span v-if="quoteHistoryCloudSynced" class="inline-flex items-center gap-1 text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-full">
+                                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> 歷史庫已連線雲端
+                                </span>
+                                <button
+                                    v-if="quoteMakerSubTab === 'history'"
+                                    type="button"
+                                    @click="fetchQuoteHistoryFromCloud(false)"
+                                    :disabled="isQuoteHistoryLoading"
+                                    class="bg-white hover:bg-sky-50 text-slate-700 border border-slate-200 px-3 py-1 rounded-lg text-[11px] font-extrabold flex items-center gap-1"
+                                >
+                                    <l-icon name="refresh-cw" class="w-3 h-3" :class="isQuoteHistoryLoading ? 'animate-spin' : ''"></l-icon>
+                                    重新整理
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- 關聯叫修單關鍵字即時搜尋帶入列 ＋ 自訂範本切換（僅於編輯分頁顯示） -->
+                        <div v-if="quoteMakerSubTab === 'editor'" class="px-5 md:px-6 py-4 bg-slate-50/90 border-t border-slate-200/80 rounded-b-2xl flex flex-col lg:flex-row items-stretch lg:items-end gap-3">
                             <div class="flex-1">
-                                <label class="text-[11px] font-extrabold text-slate-600 block mb-1">🔗 從叫修單據一鍵帶入客戶 / 機型 / 工程師資料（選填）</label>
+                                <label class="text-[11px] font-extrabold text-slate-600 block mb-1">🔗 從叫修單據一鍵帶入客戶 / 機型 / 工程師資料（可打關鍵字即時搜尋，含歷史已完修單）</label>
                                 <div class="flex items-center gap-2">
-                                    <select v-model="quoteMakerSelectedTicketId" @change="applyTicketToQuoteMaker(quoteMakerSelectedTicketId)" class="input-style bg-white py-2 text-xs font-bold flex-1">
-                                        <option value="">-- 不關聯叫修單（手動空白填寫）--</option>
-                                        <optgroup label="📌 目前「報價中」案件（推薦）">
-                                            <option v-for="t in quotingTickets" :key="'q_' + t.id" :value="t.id">
-                                                [{{ t.quoteState || '未報價' }}] {{ t.id }}｜{{ t.customer }}｜{{ t.model || '未填機型' }}（{{ t.engineer }}）
-                                            </option>
-                                        </optgroup>
-                                        <optgroup label="📋 其他未封存進行中案件">
-                                            <option v-for="t in quoteMakerOtherActiveTickets" :key="'a_' + t.id" :value="t.id">
-                                                [{{ t.status }}] {{ t.id }}｜{{ t.customer }}｜{{ t.model || '未填機型' }}（{{ t.engineer }}）
-                                            </option>
-                                        </optgroup>
-                                    </select>
+                                    <div class="relative flex-1">
+                                        <l-icon name="search" class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></l-icon>
+                                        <input
+                                            type="text"
+                                            v-model="quoteMakerTicketSearch"
+                                            @focus="quoteMakerTicketDropdownOpen = true"
+                                            @input="quoteMakerTicketDropdownOpen = true"
+                                            @blur="closeQuoteTicketDropdownDelayed"
+                                            placeholder="輸入客戶名稱、單號、機型、序號或工程師名（空白隔開多關鍵字）..."
+                                            style="padding-left: 2.15rem; padding-right: 2rem;"
+                                            class="input-style bg-white py-2 text-xs font-bold w-full"
+                                        />
+                                        <button
+                                            v-if="quoteMakerTicketSearch || quoteMakerSelectedTicketId"
+                                            type="button"
+                                            @mousedown.prevent="clearQuoteMakerTicketLink"
+                                            title="清除關聯叫修單"
+                                            class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-rose-600 p-0.5"
+                                        >
+                                            <l-icon name="x" class="w-3.5 h-3.5"></l-icon>
+                                        </button>
+
+                                        <!-- 關鍵字即時搜尋下拉選單 -->
+                                        <div
+                                            v-if="quoteMakerTicketDropdownOpen"
+                                            class="absolute left-0 right-0 top-full mt-1.5 bg-white border border-slate-200 rounded-xl shadow-2xl z-40 max-h-80 overflow-y-auto divide-y divide-slate-100"
+                                        >
+                                            <div class="px-3 py-1.5 bg-slate-50 text-[10px] font-extrabold text-slate-500 flex items-center justify-between sticky top-0 z-10 border-b border-slate-100">
+                                                <span>{{ quoteMakerTicketSearch.trim() ? `符合「${quoteMakerTicketSearch.trim()}」的叫修單（共 ${quoteMakerTicketCandidates.length} 筆）` : `優先推薦：報價中與進行中案件（共 ${quoteMakerTicketCandidates.length} 筆，輸入關鍵字可搜全部歷史單）` }}</span>
+                                                <button type="button" @mousedown.prevent="quoteMakerTicketDropdownOpen = false" class="text-slate-400 hover:text-slate-700">關閉</button>
+                                            </div>
+                                            <div v-if="quoteMakerTicketCandidates.length === 0" class="px-4 py-6 text-center text-xs text-slate-400 font-bold">
+                                                找不到符合「{{ quoteMakerTicketSearch }}」的叫修單據
+                                            </div>
+                                            <button
+                                                v-for="t in quoteMakerTicketCandidates"
+                                                :key="'qm_tk_' + t.id"
+                                                type="button"
+                                                @mousedown.prevent="selectQuoteMakerTicket(t)"
+                                                class="w-full text-left px-3.5 py-2.5 hover:bg-sky-50/90 transition-colors flex items-center justify-between gap-3"
+                                                :class="String(quoteMakerSelectedTicketId) === String(t.id) ? 'bg-purple-50/70' : ''"
+                                            >
+                                                <div class="min-w-0 flex-1">
+                                                    <div class="flex items-center gap-1.5 flex-wrap">
+                                                        <span
+                                                            class="text-[10px] font-black px-1.5 py-0.5 rounded border shrink-0"
+                                                            :class="normalizeStatus(t.status) === '報價'
+                                                                ? ((t.quoteState || '未報價') === '未報價' ? 'bg-rose-50 text-rose-700 border-rose-200' : (t.quoteState === '同意報價' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-purple-50 text-purple-700 border-purple-200'))
+                                                                : (['完修', '取消叫修'].includes(normalizeStatus(t.status)) ? 'bg-slate-100 text-slate-500 border-slate-200' : 'bg-sky-50 text-sky-700 border-sky-200')"
+                                                        >
+                                                            {{ normalizeStatus(t.status) === '報價' ? `報價・${t.quoteState || '未報價'}` : normalizeStatus(t.status) }}
+                                                        </span>
+                                                        <span class="text-xs font-black text-[#0F1B44]">{{ t.id }}</span>
+                                                        <span class="text-xs font-extrabold text-slate-800 truncate">{{ t.customer }}</span>
+                                                        <span v-if="t.model" class="text-[11px] font-bold text-slate-500 truncate">｜{{ t.model }}</span>
+                                                    </div>
+                                                    <div class="text-[11px] text-slate-400 font-medium mt-0.5 truncate">
+                                                        <span>{{ t.reportTime }}</span>
+                                                        <span v-if="t.engineer"> ・ 👷 {{ t.engineer }}</span>
+                                                        <span v-if="t.serialNumber"> ・ 序號 {{ t.serialNumber }}</span>
+                                                        <span v-if="t.issue"> ・ {{ t.issue }}</span>
+                                                    </div>
+                                                </div>
+                                                <span class="text-[11px] font-extrabold text-[#009CE0] shrink-0">點擊帶入 →</span>
+                                            </button>
+                                        </div>
+                                    </div>
                                     <button v-if="quoteMakerSelectedTicketId" type="button" @click="applyTicketToQuoteMaker(quoteMakerSelectedTicketId)" class="bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 px-3 py-2 rounded-xl text-xs font-bold shrink-0">
                                         重新帶入
                                     </button>
@@ -2348,6 +2457,129 @@ window.onerror = function(msg, url, line, col, error) {
                         <button type="button" @click="quoteMakerErrorText = ''" class="text-rose-400 hover:text-rose-700"><l-icon name="x" class="w-4 h-4"></l-icon></button>
                     </div>
 
+                    <!-- ===================================================== -->
+                    <!-- 分頁 B：報價單歷史庫（查詢、載入修改、複製另存重新報價） -->
+                    <!-- ===================================================== -->
+                    <div v-if="quoteMakerSubTab === 'history'" class="space-y-4">
+                        <div class="bg-white p-4 md:p-5 rounded-2xl shadow-sm border border-slate-200/80 space-y-3">
+                            <div class="flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
+                                <div class="relative flex-1">
+                                    <l-icon name="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></l-icon>
+                                    <input
+                                        type="text"
+                                        v-model="quoteHistorySearch"
+                                        placeholder="搜尋客戶名稱、關聯單號、設備機型、序號、明細品項/料號或承辦人（空白隔開多關鍵字）..."
+                                        style="padding-left: 2.35rem;"
+                                        class="input-style py-2.5 text-xs font-bold w-full"
+                                    />
+                                </div>
+                                <div class="flex items-center gap-1.5 flex-wrap">
+                                    <button
+                                        v-for="st in [{k:'all', label:'全部'}, {k:'已存回叫修單', label:'已存回叫修單'}, {k:'已匯出', label:'已下載 Excel/PDF'}, {k:'草稿', label:'草稿'}]"
+                                        :key="'qhf_' + st.k"
+                                        type="button"
+                                        @click="quoteHistoryStatusFilter = st.k"
+                                        class="px-3 py-1.5 rounded-xl text-[11px] font-extrabold border transition-all"
+                                        :class="quoteHistoryStatusFilter === st.k ? 'bg-[#0F1B44] text-white border-[#0F1B44]' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-sky-50'"
+                                    >
+                                        {{ st.label }}
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="flex items-center justify-between text-[11px] font-bold text-slate-500">
+                                <span>顯示 {{ filteredQuoteHistory.length }} / {{ quoteHistoryList.length }} 筆報價單紀錄（點擊「📋 複製另存重報」可自動更新為今日日期並另開全新報價單）</span>
+                                <span v-if="isQuoteHistoryLoading" class="text-[#009CE0]">⏳ 正在同步雲端歷史庫...</span>
+                            </div>
+                        </div>
+
+                        <div v-if="filteredQuoteHistory.length === 0" class="bg-white rounded-2xl border border-dashed border-slate-300 p-12 text-center space-y-2">
+                            <div class="text-3xl">🗂️</div>
+                            <div class="text-sm font-black text-slate-700">
+                                {{ quoteHistoryList.length === 0 ? '目前尚未儲存任何報價單' : '找不到符合搜尋條件的報價單紀錄' }}
+                            </div>
+                            <p class="text-xs text-slate-400 font-medium">
+                                {{ quoteHistoryList.length === 0 ? '在「編輯報價單」點擊「儲存草稿」或「下載 Excel / PDF / 存回叫修單」後，都會自動留存於此供日後查詢與複製重報。' : '請嘗試調整關鍵字或切換狀態篩選條件。' }}
+                            </p>
+                        </div>
+
+                        <div v-else class="grid grid-cols-1 gap-3">
+                            <div
+                                v-for="rec in filteredQuoteHistory"
+                                :key="rec.id"
+                                class="bg-white rounded-2xl shadow-sm border border-slate-200/80 hover:border-[#009CE0]/60 transition-all p-4 md:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                            >
+                                <div class="min-w-0 flex-1 space-y-1.5">
+                                    <div class="flex items-center gap-2 flex-wrap">
+                                        <span class="text-[11px] font-black text-slate-500 bg-slate-100 px-2 py-0.5 rounded-md">{{ rec.quoteDate || '未填日期' }}</span>
+                                        <span
+                                            class="text-[10px] font-black px-2 py-0.5 rounded-full border"
+                                            :class="rec.saveStatus === '已存回叫修單'
+                                                ? 'bg-purple-50 text-purple-700 border-purple-200'
+                                                : (rec.saveStatus === '草稿' ? 'bg-amber-50 text-amber-800 border-amber-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200')"
+                                        >
+                                            {{ rec.saveStatus || '草稿' }}
+                                        </span>
+                                        <span v-if="rec.ticketId" class="text-[10px] font-extrabold bg-sky-50 text-[#0077B6] border border-sky-200 px-2 py-0.5 rounded-full">
+                                            🔗 {{ rec.ticketId }}
+                                        </span>
+                                        <span class="text-[10px] font-mono text-slate-400">{{ rec.id }}</span>
+                                    </div>
+                                    <div class="flex items-baseline gap-2.5 flex-wrap">
+                                        <h4 class="text-base font-black text-[#0F1B44]">{{ rec.customerName || '（未填客戶名稱）' }}</h4>
+                                        <span v-if="rec.equipmentName" class="text-xs font-bold text-slate-600">{{ rec.equipmentName }}</span>
+                                        <span v-if="rec.serialNumber" class="text-[11px] font-mono text-slate-400">SN: {{ rec.serialNumber }}</span>
+                                    </div>
+                                    <div class="text-xs text-slate-600 font-medium line-clamp-2">
+                                        <span class="text-slate-400 font-bold">明細：</span>{{ rec.itemSummary || '（尚無明細項目）' }}
+                                    </div>
+                                    <div class="text-[11px] text-slate-400 font-medium flex items-center gap-3 flex-wrap">
+                                        <span v-if="rec.handlerName">👷 承辦人：{{ rec.handlerName }}</span>
+                                        <span v-if="rec.updatedAt">🕒 更新：{{ rec.updatedAt }}</span>
+                                    </div>
+                                </div>
+
+                                <div class="flex flex-row lg:flex-col items-center lg:items-end justify-between gap-3 shrink-0 border-t lg:border-t-0 pt-3 lg:pt-0 border-slate-100">
+                                    <div class="text-left lg:text-right">
+                                        <div class="text-[10px] font-bold text-slate-400">含稅總計</div>
+                                        <div class="text-lg font-black text-[#0077B6]">NT$ {{ (Number(rec.grandTotal) || 0).toLocaleString() }}</div>
+                                    </div>
+                                    <div class="flex items-center gap-1.5 flex-wrap justify-end">
+                                        <button
+                                            type="button"
+                                            @click="duplicateQuoteFromHistory(rec)"
+                                            title="複製客戶資料、設備與所有明細為全新報價單（日期改為今天、解除舊叫修單綁定）"
+                                            class="bg-gradient-to-r from-teal-600 to-[#009CE0] hover:opacity-95 text-white px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1 shadow-sm"
+                                        >
+                                            <l-icon name="copy" class="w-3.5 h-3.5"></l-icon>
+                                            複製另存重報
+                                        </button>
+                                        <button
+                                            type="button"
+                                            @click="loadQuoteFromHistory(rec)"
+                                            title="載回編輯器修改原存檔"
+                                            class="bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1"
+                                        >
+                                            <l-icon name="pencil" class="w-3.5 h-3.5"></l-icon>
+                                            載入修改
+                                        </button>
+                                        <button
+                                            type="button"
+                                            @click="deleteQuoteFromHistory(rec)"
+                                            title="從報價單歷史庫刪除此紀錄"
+                                            class="bg-rose-50 hover:bg-rose-100 text-rose-600 px-2.5 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1"
+                                        >
+                                            <l-icon name="trash-2" class="w-3.5 h-3.5"></l-icon>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- ===================================================== -->
+                    <!-- 分頁 A：編輯報價單（客戶基本資料、明細與 A4 正式預覽） -->
+                    <!-- ===================================================== -->
+                    <template v-else>
                     <!-- 表單編輯區塊 -->
                     <div class="grid grid-cols-1 xl:grid-cols-12 gap-5">
                         <!-- 左側：客戶基本資料 (7 cols) -->
@@ -2796,6 +3028,7 @@ window.onerror = function(msg, url, line, col, error) {
                             </div>
                         </div>
                     </div>
+                    </template>
                 </div>
             </template>
 
@@ -9767,6 +10000,27 @@ window.onerror = function(msg, url, line, col, error) {
                 };
 
                 const quoteMakerSelectedTicketId = ref('');
+                const quoteMakerTicketSearch = ref('');
+                const quoteMakerTicketDropdownOpen = ref(false);
+                const quoteMakerSubTab = ref('editor'); // 'editor' | 'history'
+                const quoteMakerEditingHistoryId = ref('');
+                const QUOTE_HISTORY_LOCAL_KEY = 'local_repair_quote_history_v1';
+                const loadLocalQuoteHistory = () => {
+                    try {
+                        const raw = localStorage.getItem(QUOTE_HISTORY_LOCAL_KEY);
+                        if (raw) {
+                            const arr = JSON.parse(raw);
+                            if (Array.isArray(arr)) return arr;
+                        }
+                    } catch (e) {}
+                    return [];
+                };
+                const quoteHistoryList = ref(loadLocalQuoteHistory());
+                const isQuoteHistoryLoading = ref(false);
+                const quoteHistoryCloudSynced = ref(false);
+                const quoteHistorySearch = ref('');
+                const quoteHistoryStatusFilter = ref('all');
+
                 const quoteMakerCustomTemplateName = ref('');
                 const quoteMakerCustomBuffer = ref(null);
                 const quoteMakerStatusText = ref('');
@@ -9810,6 +10064,336 @@ window.onerror = function(msg, url, line, col, error) {
                         .filter(t => t && !t.isArchived && normalizeStatus(t.status) !== '報價' && !['完修', '取消叫修'].includes(normalizeStatus(t.status)))
                         .slice(0, 60);
                 });
+
+                // 報價單帶入叫修單：關鍵字即時搜尋候選清單（無輸入優先報價中／進行中；輸入關鍵字可跨歷史已完修單據搜尋）
+                const quoteMakerTicketCandidates = computed(() => {
+                    const q = String(quoteMakerTicketSearch.value || '').trim().toLowerCase();
+                    const all = (tickets.value || []).filter(t => t && t.id);
+                    const statusRank = (t) => {
+                        const st = normalizeStatus(t.status);
+                        if (st === '報價') return (t.quoteState || '未報價') === '未報價' ? 0 : (t.quoteState === '已報價' ? 1 : 2);
+                        if (st === '進行中' || st === '未執行') return 3;
+                        if (st === '完修') return 4;
+                        return 5;
+                    };
+                    if (!q) {
+                        return all
+                            .filter(t => !t.isArchived && !['完修', '取消叫修'].includes(normalizeStatus(t.status)))
+                            .sort((a, b) => {
+                                const ra = statusRank(a), rb = statusRank(b);
+                                if (ra !== rb) return ra - rb;
+                                return String(b.reportTime || '').localeCompare(String(a.reportTime || ''));
+                            })
+                            .slice(0, 40);
+                    }
+                    const tokens = q.split(/\s+/).filter(Boolean);
+                    return all
+                        .filter(t => {
+                            const hay = `${t.id || ''} ${t.customer || ''} ${t.model || ''} ${t.serialNumber || ''} ${t.engineer || ''} ${t.issue || ''} ${t.status || ''} ${t.quoteState || ''} ${t.details || ''}`.toLowerCase();
+                            return tokens.every(tk => hay.includes(tk));
+                        })
+                        .sort((a, b) => {
+                            const ra = statusRank(a), rb = statusRank(b);
+                            if (ra !== rb) return ra - rb;
+                            return String(b.reportTime || '').localeCompare(String(a.reportTime || ''));
+                        })
+                        .slice(0, 35);
+                });
+
+                const closeQuoteTicketDropdownDelayed = () => {
+                    setTimeout(() => { quoteMakerTicketDropdownOpen.value = false; }, 180);
+                };
+
+                const selectQuoteMakerTicket = (t) => {
+                    if (!t || !t.id) return;
+                    const prevId = String(quoteMakerSelectedTicketId.value || '');
+                    quoteMakerSelectedTicketId.value = t.id;
+                    quoteMakerTicketSearch.value = `${t.id}｜${t.customer || ''}${t.model ? '｜' + t.model : ''}`;
+                    quoteMakerTicketDropdownOpen.value = false;
+                    if (prevId && prevId !== String(t.id)) {
+                        quoteMakerEditingHistoryId.value = '';
+                    }
+                    applyTicketToQuoteMaker(t.id);
+                };
+
+                const clearQuoteMakerTicketLink = () => {
+                    quoteMakerSelectedTicketId.value = '';
+                    quoteMakerTicketSearch.value = '';
+                    quoteMakerTicketDropdownOpen.value = false;
+                };
+
+                // =========================================================================
+                // 報價單歷史庫：本機快取 + GAS 雲端單筆同步 + 查詢 / 載入修改 / 複製另存重報
+                // =========================================================================
+                const persistLocalQuoteHistory = () => {
+                    try {
+                        localStorage.setItem(QUOTE_HISTORY_LOCAL_KEY, JSON.stringify(quoteHistoryList.value.slice(0, 300)));
+                    } catch (e) {}
+                };
+
+                const buildQuoteItemSummary = (items) => {
+                    const names = (Array.isArray(items) ? items : [])
+                        .map(it => {
+                            const nm = String(it?.name || '').trim();
+                            const md = String(it?.model || '').trim();
+                            const qty = it?.qty !== '' && it?.qty !== null && it?.qty !== undefined ? `×${it.qty}${it.unit || ''}` : '';
+                            if (!nm && !md) return '';
+                            return `${nm || md}${qty ? ' ' + qty : ''}`;
+                        })
+                        .filter(Boolean);
+                    return names.length > 0 ? names.join('、') : '';
+                };
+
+                const fetchQuoteHistoryFromCloud = async (silent = false) => {
+                    if (!apiUrl.value || !adminAuthToken.value) return;
+                    isQuoteHistoryLoading.value = true;
+                    try {
+                        const res = await fetchWithRetry(`${apiUrl.value}?action=getQuoteHistory&token=${encodeURIComponent(adminAuthToken.value)}&t=${Date.now()}`, {
+                            method: 'GET',
+                            redirect: 'follow',
+                            mode: 'cors',
+                            credentials: 'omit'
+                        }, 1, 600, 15000);
+                        const text = await res.text();
+                        if (text.trim().startsWith('<')) return;
+                        const parsed = JSON.parse(text);
+                        if (parsed && parsed.status === 'success' && Array.isArray(parsed.quotes)) {
+                            quoteHistoryList.value = parsed.quotes;
+                            quoteHistoryCloudSynced.value = true;
+                            persistLocalQuoteHistory();
+                        }
+                    } catch (err) {
+                        if (!silent) {
+                            quoteMakerErrorText.value = '讀取雲端報價單歷史庫失敗（已顯示本機暫存）：' + (err.message || err);
+                        }
+                    } finally {
+                        isQuoteHistoryLoading.value = false;
+                    }
+                };
+
+                const openQuoteHistoryTab = () => {
+                    quoteMakerSubTab.value = 'history';
+                    fetchQuoteHistoryFromCloud(true);
+                };
+
+                const filteredQuoteHistory = computed(() => {
+                    const q = String(quoteHistorySearch.value || '').trim().toLowerCase();
+                    const stFilter = quoteHistoryStatusFilter.value;
+                    const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
+                    return (quoteHistoryList.value || []).filter(rec => {
+                        if (!rec) return false;
+                        const st = String(rec.saveStatus || '草稿');
+                        if (stFilter === '已存回叫修單' && st !== '已存回叫修單') return false;
+                        if (stFilter === '草稿' && st !== '草稿') return false;
+                        if (stFilter === '已匯出' && !st.includes('下載')) return false;
+                        if (tokens.length > 0) {
+                            const hay = `${rec.id || ''} ${rec.quoteDate || ''} ${rec.customerName || ''} ${rec.equipmentName || ''} ${rec.serialNumber || ''} ${rec.ticketId || ''} ${rec.handlerName || ''} ${rec.itemSummary || ''} ${rec.saveStatus || ''}`.toLowerCase();
+                            if (!tokens.every(tk => hay.includes(tk))) return false;
+                        }
+                        return true;
+                    });
+                });
+
+                const getQuoteStatusRank = (st) => {
+                    if (st === '已存回叫修單') return 3;
+                    if (String(st || '').includes('下載')) return 2;
+                    return 1;
+                };
+
+                const saveCurrentQuoteToHistory = async (statusLabel = '草稿', showToast = false) => {
+                    const cust = String(quoteMakerForm.customerName || '').trim();
+                    const summary = buildQuoteItemSummary(quoteMakerForm.items);
+                    if (!cust && !summary && !String(quoteMakerForm.equipmentName || '').trim()) {
+                        if (showToast) {
+                            quoteMakerErrorText.value = '請至少填寫「客戶名稱」、「設備名稱」或任一筆「報價明細」再儲存喔！';
+                        }
+                        return null;
+                    }
+                    const now = new Date();
+                    const pad2 = n => String(n).padStart(2, '0');
+                    const nowStr = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())} ${pad2(now.getHours())}:${pad2(now.getMinutes())}:${pad2(now.getSeconds())}`;
+                    let recId = String(quoteMakerEditingHistoryId.value || '').trim();
+                    if (!recId) {
+                        const datePart = `${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}`;
+                        const randPart = String(Math.floor(1000 + Math.random() * 9000));
+                        recId = `QH-${datePart}-${randPart}`;
+                        quoteMakerEditingHistoryId.value = recId;
+                    }
+                    const existing = quoteHistoryList.value.find(r => r && r.id === recId);
+                    let finalStatus = statusLabel;
+                    // 若同一份報價單先前已存回叫修單或已下載，手動點「儲存草稿」不降級其已匯出狀態
+                    if (existing && getQuoteStatusRank(existing.saveStatus) > getQuoteStatusRank(statusLabel)) {
+                        finalStatus = existing.saveStatus;
+                    }
+
+                    const formSnapshot = JSON.parse(JSON.stringify({
+                        quoteDate: quoteMakerForm.quoteDate || getTodayIso(),
+                        customerName: quoteMakerForm.customerName || '',
+                        contactName: quoteMakerForm.contactName || '',
+                        taxId: quoteMakerForm.taxId || '',
+                        phone: quoteMakerForm.phone || '',
+                        fax: quoteMakerForm.fax || '',
+                        email: quoteMakerForm.email || '',
+                        address: quoteMakerForm.address || '',
+                        outputName: quoteMakerForm.outputName || '',
+                        brand: quoteMakerForm.brand || '',
+                        equipmentName: quoteMakerForm.equipmentName || '',
+                        serialNumber: quoteMakerForm.serialNumber || '',
+                        deliveryPlace: quoteMakerForm.deliveryPlace || '貴公司',
+                        validDays: quoteMakerForm.validDays || 30,
+                        managerName: quoteMakerForm.managerName || '葉幸忠',
+                        handlerName: quoteMakerForm.handlerName || '',
+                        notes: quoteMakerForm.notes || '',
+                        items: quoteMakerForm.items || []
+                    }));
+
+                    const record = {
+                        id: recId,
+                        quoteDate: formSnapshot.quoteDate,
+                        customerName: cust || '（未填客戶名稱）',
+                        equipmentName: String(formSnapshot.equipmentName || '').trim(),
+                        serialNumber: String(formSnapshot.serialNumber || '').trim(),
+                        ticketId: String(quoteMakerSelectedTicketId.value || '').trim(),
+                        handlerName: String(formSnapshot.handlerName || '').trim(),
+                        grandTotal: quoteMakerTotals.value.grandTotal || 0,
+                        saveStatus: finalStatus,
+                        itemSummary: summary,
+                        form: formSnapshot,
+                        updatedAt: nowStr
+                    };
+
+                    // 立即更新本機清單（置頂）
+                    const nextList = quoteHistoryList.value.filter(r => r && r.id !== recId);
+                    nextList.unshift(record);
+                    quoteHistoryList.value = nextList;
+                    persistLocalQuoteHistory();
+
+                    // 非同步精準寫入 GAS 雲端工作表
+                    if (apiUrl.value && adminAuthToken.value) {
+                        try {
+                            const res = await fetchWithRetry(apiUrl.value, {
+                                method: 'POST',
+                                redirect: 'follow',
+                                mode: 'cors',
+                                credentials: 'omit',
+                                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                                body: JSON.stringify({
+                                    action: 'upsertQuoteHistory',
+                                    token: adminAuthToken.value,
+                                    quote: record
+                                })
+                            }, 1, 600, 15000);
+                            const text = await res.text();
+                            if (!text.trim().startsWith('<')) {
+                                const parsed = JSON.parse(text);
+                                if (parsed && parsed.status === 'success') {
+                                    quoteHistoryCloudSynced.value = true;
+                                }
+                            }
+                        } catch (err) {
+                            console.warn('Sync quote history to cloud warning:', err);
+                        }
+                    }
+
+                    if (showToast) {
+                        quoteMakerErrorText.value = '';
+                        quoteMakerStatusText.value = `💾 已儲存報價單「${record.customerName}」（${recId}，含稅 NT$ ${record.grandTotal.toLocaleString()}）至報價單歷史庫！`;
+                    }
+                    return record;
+                };
+
+                const hydrateQuoteMakerFormFromRecord = (rec, isDuplicate = false) => {
+                    const f = (rec && rec.form) ? JSON.parse(JSON.stringify(rec.form)) : {};
+                    quoteMakerForm.quoteDate = isDuplicate ? getTodayIso() : (f.quoteDate || rec.quoteDate || getTodayIso());
+                    quoteMakerForm.customerName = f.customerName ?? rec.customerName ?? '';
+                    quoteMakerForm.contactName = f.contactName || '';
+                    quoteMakerForm.taxId = f.taxId || '';
+                    quoteMakerForm.phone = f.phone || '';
+                    quoteMakerForm.fax = f.fax || '';
+                    quoteMakerForm.email = f.email || '';
+                    quoteMakerForm.address = f.address || '';
+                    quoteMakerForm.brand = f.brand || '';
+                    quoteMakerForm.equipmentName = f.equipmentName ?? rec.equipmentName ?? '';
+                    quoteMakerForm.serialNumber = f.serialNumber ?? rec.serialNumber ?? '';
+                    quoteMakerForm.deliveryPlace = f.deliveryPlace || '貴公司';
+                    quoteMakerForm.validDays = f.validDays || 30;
+                    quoteMakerForm.managerName = f.managerName || '葉幸忠';
+                    quoteMakerForm.handlerName = f.handlerName ?? rec.handlerName ?? '';
+                    quoteMakerForm.notes = f.notes || '';
+
+                    const loadedItems = Array.isArray(f.items) ? f.items.map(it => ({
+                        name: it?.name || '',
+                        model: it?.model || '',
+                        qty: it?.qty ?? '',
+                        unit: it?.unit || '',
+                        price: it?.price ?? '',
+                        manualTotal: it?.manualTotal ?? ''
+                    })) : [];
+                    while (loadedItems.length < 4) loadedItems.push(createEmptyQuoteItem());
+                    quoteMakerForm.items = loadedItems.slice(0, 10);
+
+                    if (isDuplicate) {
+                        const compactDate = getTodayIso().replace(/-/g, '');
+                        const custClean = String(quoteMakerForm.customerName || '立智傑客戶').trim().replace(/[\\/:*?"<>|]/g, '_');
+                        quoteMakerForm.outputName = `${custClean}-維修報價_${compactDate}`;
+                        quoteMakerSelectedTicketId.value = '';
+                        quoteMakerTicketSearch.value = '';
+                        quoteMakerEditingHistoryId.value = '';
+                    } else {
+                        quoteMakerForm.outputName = f.outputName || '';
+                        quoteMakerSelectedTicketId.value = rec.ticketId || '';
+                        const linked = rec.ticketId ? tickets.value.find(t => String(t.id) === String(rec.ticketId)) : null;
+                        quoteMakerTicketSearch.value = linked
+                            ? `${linked.id}｜${linked.customer || ''}${linked.model ? '｜' + linked.model : ''}`
+                            : (rec.ticketId || '');
+                        quoteMakerEditingHistoryId.value = rec.id || '';
+                    }
+                    quoteMakerSubTab.value = 'editor';
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                };
+
+                const loadQuoteFromHistory = (rec) => {
+                    if (!rec) return;
+                    hydrateQuoteMakerFormFromRecord(rec, false);
+                    quoteMakerErrorText.value = '';
+                    quoteMakerStatusText.value = `✏️ 已載入歷史報價單「${rec.customerName}」（${rec.id}），修改後點「更新存檔」或輸出將同步更新此紀錄。`;
+                };
+
+                const duplicateQuoteFromHistory = (rec) => {
+                    if (!rec) return;
+                    hydrateQuoteMakerFormFromRecord(rec, true);
+                    quoteMakerErrorText.value = '';
+                    quoteMakerStatusText.value = `📋 已複製「${rec.customerName}」報價單另存為全新報價單（日期已更新為今日、已解除舊叫修單綁定），可直接修改並重新報價！`;
+                };
+
+                const deleteQuoteFromHistory = async (rec) => {
+                    if (!rec || !rec.id) return;
+                    if (!window.confirm(`確定要從報價單歷史庫刪除「${rec.customerName}（${rec.quoteDate}，${rec.id}）」嗎？此操作無法復原。`)) return;
+                    quoteHistoryList.value = quoteHistoryList.value.filter(r => r && r.id !== rec.id);
+                    if (quoteMakerEditingHistoryId.value === rec.id) {
+                        quoteMakerEditingHistoryId.value = '';
+                    }
+                    persistLocalQuoteHistory();
+                    if (apiUrl.value && adminAuthToken.value) {
+                        try {
+                            await fetchWithRetry(apiUrl.value, {
+                                method: 'POST',
+                                redirect: 'follow',
+                                mode: 'cors',
+                                credentials: 'omit',
+                                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                                body: JSON.stringify({
+                                    action: 'deleteQuoteHistory',
+                                    token: adminAuthToken.value,
+                                    id: rec.id
+                                })
+                            }, 1, 600, 15000);
+                        } catch (err) {
+                            console.warn('Delete quote history cloud warning:', err);
+                        }
+                    }
+                    quoteMakerStatusText.value = `🗑️ 已刪除報價單歷史紀錄「${rec.customerName}」（${rec.id}）。`;
+                };
 
                 const getQuoteMakerRowTotal = (item) => {
                     if (!item) return null;
@@ -9933,6 +10517,8 @@ window.onerror = function(msg, url, line, col, error) {
 
                 const resetQuoteMakerForm = () => {
                     quoteMakerSelectedTicketId.value = '';
+                    quoteMakerTicketSearch.value = '';
+                    quoteMakerEditingHistoryId.value = '';
                     quoteMakerForm.quoteDate = getTodayIso();
                     quoteMakerForm.customerName = '';
                     quoteMakerForm.contactName = '';
@@ -10011,13 +10597,17 @@ window.onerror = function(msg, url, line, col, error) {
 
                 const openQuoteMakerPage = (ticket) => {
                     activeView.value = 'quoteMaker';
+                    quoteMakerSubTab.value = 'editor';
                     if (window.innerWidth < 1024) isSidebarOpen.value = false;
                     if (ticket && ticket.id) {
                         quoteMakerSelectedTicketId.value = ticket.id;
+                        quoteMakerTicketSearch.value = `${ticket.id}｜${ticket.customer || ''}${ticket.model ? '｜' + ticket.model : ''}`;
+                        quoteMakerEditingHistoryId.value = '';
                         applyTicketToQuoteMaker(ticket.id);
                     }
                     if (!priceListItems.value.length) fetchPriceListFromCloud(true);
                     if (!invItems.value.length || !invCatalog.value.length) fetchInventoryFromCloud(true);
+                    fetchQuoteHistoryFromCloud(true);
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                 };
 
@@ -10365,7 +10955,8 @@ window.onerror = function(msg, url, line, col, error) {
                         a.download = fileName;
                         a.click();
                         URL.revokeObjectURL(url);
-                        quoteMakerStatusText.value = `✅ 已成功產生並下載正式 Excel 報價單：${fileName}`;
+                        await saveCurrentQuoteToHistory('已下載 Excel', false);
+                        quoteMakerStatusText.value = `✅ 已成功產生並下載正式 Excel 報價單：${fileName}（並已自動存入報價單歷史庫）`;
                     } catch (err) {
                         console.error('Quote Excel export error:', err);
                         quoteMakerErrorText.value = '輸出 Excel 失敗：' + (err.message || err);
@@ -10425,7 +11016,8 @@ window.onerror = function(msg, url, line, col, error) {
                         const { pdf } = await buildQuoteMakerPdfBlob();
                         const fileName = `${getQuoteMakerBaseFileName()}.pdf`;
                         pdf.save(fileName);
-                        quoteMakerStatusText.value = `✅ 已成功產生並下載正式 A4 報價單 PDF：${fileName}`;
+                        await saveCurrentQuoteToHistory('已下載 PDF', false);
+                        quoteMakerStatusText.value = `✅ 已成功產生並下載正式 A4 報價單 PDF：${fileName}（並已自動存入報價單歷史庫）`;
                     } catch (err) {
                         console.error('Quote PDF export error:', err);
                         quoteMakerErrorText.value = '輸出 PDF 失敗：' + (err.message || err);
@@ -10469,7 +11061,8 @@ window.onerror = function(msg, url, line, col, error) {
                         );
                         quoteMakerStatusText.value = 'PDF 上傳完成，正在即時寫回叫修單狀態為「已報價」...';
                         await syncSingleTicketToCloud(ticket);
-                        quoteMakerStatusText.value = `🎉 已將正式報價單「${fileName}」上傳存回叫修單 ${ticket.id}（${ticket.customer}），並已同步更新狀態為「已報價」！`;
+                        await saveCurrentQuoteToHistory('已存回叫修單', false);
+                        quoteMakerStatusText.value = `🎉 已將正式報價單「${fileName}」上傳存回叫修單 ${ticket.id}（${ticket.customer}），同步更新狀態為「已報價」並自動留存至報價單歷史庫！`;
                     } catch (err) {
                         console.error('Save quote PDF to ticket error:', err);
                         quoteMakerErrorText.value = '存回叫修單失敗：' + (err.message || err);
@@ -14076,7 +14669,13 @@ window.onerror = function(msg, url, line, col, error) {
                     triggerExcelPerfUpload, handleExcelPerfFileChange, handleExcelPerfDrop, resetExcelPerfFilters,
                     excelPerfGeoRefining, excelPerfGeoStatusText, excelPerfGeoRefinedCount, refineExcelPerfRealRoad,
                     isExportingExcelPerfPDF, excelPerfPdfProgressText, exportExcelPerfPDF,
-                    quoteMakerSelectedTicketId, quoteMakerCustomTemplateName, quoteMakerStatusText, quoteMakerErrorText,
+                    quoteMakerSelectedTicketId, quoteMakerTicketSearch, quoteMakerTicketDropdownOpen, quoteMakerTicketCandidates,
+                    closeQuoteTicketDropdownDelayed, selectQuoteMakerTicket, clearQuoteMakerTicketLink,
+                    quoteMakerSubTab, quoteMakerEditingHistoryId, quoteHistoryList, isQuoteHistoryLoading, quoteHistoryCloudSynced,
+                    quoteHistorySearch, quoteHistoryStatusFilter, filteredQuoteHistory,
+                    fetchQuoteHistoryFromCloud, openQuoteHistoryTab, saveCurrentQuoteToHistory,
+                    loadQuoteFromHistory, duplicateQuoteFromHistory, deleteQuoteFromHistory,
+                    quoteMakerCustomTemplateName, quoteMakerStatusText, quoteMakerErrorText,
                     isQuoteMakerBusy, showQuoteMakerPreview, quoteMakerForm, quoteMakerLinkedTicket, quoteMakerOtherActiveTickets,
                     getQuoteMakerRowTotal, quoteMakerTotals, quoteMakerValidUntil, formatRocDate, numberToTwChineseCurrency,
                     addQuoteMakerItem, addQuoteMakerPreset, removeQuoteMakerItem, resetQuoteMakerForm,
