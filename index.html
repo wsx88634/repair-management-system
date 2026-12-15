@@ -2902,20 +2902,20 @@ window.onerror = function(msg, url, line, col, error) {
                                             <td colspan="4" style="border: 1px solid #000; text-align: left; padding: 2px 6px;">{{ quoteMakerForm.email }}</td>
                                         </tr>
 
-                                        <!-- 明細表頭列（廠牌與貨品名稱之間無垂直分隔線，與正式報價單 1:1 一致） -->
+                                        <!-- 明細表頭列 -->
                                         <tr style="height: 26px;">
-                                            <td colspan="2" style="border-top: 1px solid #000; border-bottom: 1px solid #000; border-left: 1px solid #000; border-right: none; text-align: center; letter-spacing: 12px; padding: 2px 2px 2px 12px;">廠牌</td>
-                                            <td style="border-top: 1px solid #000; border-bottom: 1px solid #000; border-left: none; border-right: 1px solid #000; text-align: center; padding: 2px 4px;">貨品名稱</td>
+                                            <td colspan="2" style="border: 1px solid #000; text-align: center; letter-spacing: 12px; padding: 2px 2px 2px 12px;">廠牌</td>
+                                            <td style="border: 1px solid #000; text-align: center; padding: 2px 4px;">貨品名稱</td>
                                             <td colspan="2" style="border: 1px solid #000; text-align: center; letter-spacing: 12px; padding: 2px 2px 2px 12px;">機型</td>
                                             <td style="border: 1px solid #000; text-align: center; letter-spacing: 6px; padding: 2px 2px 2px 6px;">數量</td>
                                             <td style="border: 1px solid #000; text-align: center; letter-spacing: 10px; padding: 2px 2px 2px 10px;">單價</td>
                                             <td style="border: 1px solid #000; text-align: center; letter-spacing: 10px; padding: 2px 2px 2px 10px;">總價</td>
                                         </tr>
 
-                                        <!-- 第 9 列：主設備列（廠牌與貨品名稱間無垂直線、置中顯示、數量左右對齊） -->
+                                        <!-- 第 9 列：主設備列（置中顯示、數量左右對齊） -->
                                         <tr style="height: 24px;">
-                                            <td colspan="2" style="border-left: 1px solid #000; border-right: none; text-align: center; padding: 2px 4px;">{{ quoteMakerForm.brand }}</td>
-                                            <td style="border-left: none; border-right: 1px solid #000; text-align: center; padding: 2px 6px;">{{ quoteMakerForm.equipmentName }}</td>
+                                            <td colspan="2" style="border-left: 1px solid #000; border-right: 1px solid #000; text-align: center; padding: 2px 4px;">{{ quoteMakerForm.brand }}</td>
+                                            <td style="border-left: 1px solid #000; border-right: 1px solid #000; text-align: center; padding: 2px 6px;">{{ quoteMakerForm.equipmentName }}</td>
                                             <td colspan="2" style="border-left: 1px solid #000; border-right: 1px solid #000; text-align: center; padding: 2px 4px;">{{ quoteMakerForm.serialNumber }}</td>
                                             <td style="border-left: 1px solid #000; border-right: 1px solid #000; padding: 2px 8px;">
                                                 <div v-if="quoteMakerForm.equipmentName" style="display: flex; justify-content: space-between; align-items: center;">
@@ -2926,12 +2926,12 @@ window.onerror = function(msg, url, line, col, error) {
                                             <td style="border-left: 1px solid #000; border-right: 1px solid #000; padding: 2px 8px;"></td>
                                         </tr>
 
-                                        <!-- 第 10~19 列：報價明細列（固定 10 列、廠牌與貨品名稱間無垂直線、單價／總價採會計 $ 左右對齊） -->
+                                        <!-- 第 10~19 列：報價明細列（固定 10 列、單價／總價採會計 $ 左右對齊） -->
                                         <tr v-for="idx in 10" :key="'pv_' + idx" style="height: 22px;">
-                                            <td colspan="2" style="border-left: 1px solid #000; border-right: none; text-align: center; padding: 1px 4px;">
+                                            <td colspan="2" style="border-left: 1px solid #000; border-right: 1px solid #000; text-align: center; padding: 1px 4px;">
                                                 {{ (quoteMakerForm.items[idx - 1] && String(quoteMakerForm.items[idx - 1].name || '').trim()) ? quoteMakerForm.brand : '' }}
                                             </td>
-                                            <td style="border-left: none; border-right: 1px solid #000; text-align: center; padding: 1px 6px;">
+                                            <td style="border-left: 1px solid #000; border-right: 1px solid #000; text-align: center; padding: 1px 6px;">
                                                 {{ quoteMakerForm.items[idx - 1] ? quoteMakerForm.items[idx - 1].name : '' }}
                                             </td>
                                             <td colspan="2" style="border-left: 1px solid #000; border-right: 1px solid #000; text-align: center; padding: 1px 4px;">
