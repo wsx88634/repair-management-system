@@ -4107,7 +4107,7 @@ window.onerror = function(msg, url, line, col, error) {
                                         <th class="py-2.5 px-3">品名 / 規格</th>
                                         <th class="py-2.5 px-3 whitespace-nowrap">取代料號</th>
                                         <th class="py-2.5 px-3 text-right whitespace-nowrap">未稅標價</th>
-                                        <th class="py-2.5 px-3 text-center whitespace-nowrap">南區倉庫存</th>
+                                        <th class="py-2.5 px-3 text-center whitespace-nowrap">各區倉庫存</th>
                                         <th class="py-2.5 px-3 text-center whitespace-nowrap">操作</th>
                                     </tr>
                                 </thead>
@@ -4150,12 +4150,17 @@ window.onerror = function(msg, url, line, col, error) {
                                         </td>
                                         <td class="py-2.5 px-3 text-center whitespace-nowrap">
                                             <template v-if="findStockForPriceItem(item)">
-                                                <span
-                                                    class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold"
-                                                    :class="findStockForPriceItem(item).quantity > 0 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-rose-50 text-rose-600 border border-rose-200'"
-                                                >
-                                                    {{ findStockForPriceItem(item).quantity > 0 ? '有貨 ' + findStockForPriceItem(item).quantity + ' ' + (findStockForPriceItem(item).measure || '件') : '無庫存 (0)' }}
-                                                </span>
+                                                <div class="inline-flex flex-col items-center gap-0.5" :title="'對應庫存料號：' + (findStockForPriceItem(item).matchedCodes || '')">
+                                                    <span
+                                                        class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold"
+                                                        :class="findStockForPriceItem(item).quantity > 0 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-rose-50 text-rose-600 border border-rose-200'"
+                                                    >
+                                                        {{ findStockForPriceItem(item).quantity > 0 ? '有貨 ' + findStockForPriceItem(item).quantity + ' ' + (findStockForPriceItem(item).measure || '件') : '無庫存 (0)' }}
+                                                    </span>
+                                                    <span v-if="findStockForPriceItem(item).breakdownText" class="text-[10px] font-bold text-slate-500">
+                                                        {{ findStockForPriceItem(item).breakdownText }}
+                                                    </span>
+                                                </div>
                                             </template>
                                             <span v-else class="text-[11px] font-semibold text-slate-300">未建倉</span>
                                         </td>
@@ -10667,23 +10672,35 @@ window.onerror = function(msg, url, line, col, error) {
 
                 const quoteSkuMergedPool = computed(() => {
                     const map = new Map();
+                    const baseToStrictKey = new Map();
                     const stockByNorm = new Map();
+                    const stockByBase = new Map();
                     (invItems.value || []).forEach(p => {
                         const nk = normSkuKey(p.code);
+                        const bk = normSkuBaseKey(p.code);
                         if (!nk) return;
-                        const prev = stockByNorm.get(nk);
                         const qty = Number(p.quantity) || 0;
-                        if (!prev || (p.warehouse || '南區倉') === '南區倉') {
-                            stockByNorm.set(nk, { qty, measure: p.measure || '件', priceOut: Number(p.price_out) || 0, code: p.code, name: p.name });
-                        }
+                        const acc = (targetMap, key) => {
+                            if (!key) return;
+                            const prev = targetMap.get(key);
+                            if (!prev) {
+                                targetMap.set(key, { qty, measure: p.measure || '件', priceOut: Number(p.price_out) || 0, code: p.code, name: p.name });
+                            } else {
+                                prev.qty += qty;
+                                if (!prev.priceOut && Number(p.price_out) > 0) prev.priceOut = Number(p.price_out);
+                            }
+                        };
+                        acc(stockByNorm, nk);
+                        if (bk && bk !== nk) acc(stockByBase, bk);
                     });
 
-                    // 1. 優先放入「零件價格冊」（含官方未稅標價與取代料號）
+                    // 1. 優先放入「零件價格冊」（含官方未稅標價與取代料號，支援 RA-P- / (T) / P・S 尾碼容錯連動）
                     (priceListItems.value || []).forEach(pl => {
                         const code = String(pl.code || '').trim();
                         const nk = normSkuKey(code);
+                        const bk = normSkuBaseKey(code);
                         if (!nk) return;
-                        const st = stockByNorm.get(nk);
+                        const st = stockByNorm.get(nk) || stockByNorm.get(bk) || stockByBase.get(bk);
                         map.set(nk, {
                             code,
                             name: String(pl.name || '').trim(),
@@ -10693,31 +10710,37 @@ window.onerror = function(msg, url, line, col, error) {
                             replaceCode: String(pl.replaceCode || '').trim(),
                             brand: pl.brand || ''
                         });
+                        if (bk && !baseToStrictKey.has(bk)) baseToStrictKey.set(bk, nk);
                     });
 
                     // 2. 補入「庫存主檔」中尚未出現在價格冊的料號
                     (invItems.value || []).forEach(p => {
                         const code = String(p.code || '').trim();
                         const nk = normSkuKey(code);
-                        if (!nk || map.has(nk)) return;
+                        const bk = normSkuBaseKey(code);
+                        if (!nk || map.has(nk) || (bk && baseToStrictKey.has(bk))) return;
+                        const st = stockByNorm.get(nk);
                         map.set(nk, {
                             code,
                             name: String(p.name || '').trim(),
-                            price: Number(p.price_out) || 0,
+                            price: Number(p.price_out) || (st ? st.priceOut : 0),
                             measure: p.measure || '件',
-                            stockQty: Number(p.quantity) || 0,
+                            stockQty: st ? st.qty : (Number(p.quantity) || 0),
                             replaceCode: '',
                             brand: p.category || ''
                         });
+                        if (bk && !baseToStrictKey.has(bk)) baseToStrictKey.set(bk, nk);
                     });
 
                     // 3. 補入「標準料號目錄」中尚未收錄的料號
                     (invCatalog.value || []).forEach(c => {
                         const code = String(c.code || '').trim();
                         const nk = normSkuKey(code);
+                        const bk = normSkuBaseKey(code);
                         if (!nk) return;
-                        if (map.has(nk)) {
-                            const existing = map.get(nk);
+                        const existingKey = map.has(nk) ? nk : (bk && baseToStrictKey.get(bk));
+                        if (existingKey && map.has(existingKey)) {
+                            const existing = map.get(existingKey);
                             if (!existing.replaceCode && c.replaceCode) existing.replaceCode = String(c.replaceCode).trim();
                             return;
                         }
@@ -13543,20 +13566,74 @@ window.onerror = function(msg, url, line, col, error) {
                     try { localStorage.setItem(PRICE_LIST_LOCAL_KEY, JSON.stringify(priceListItems.value)); } catch (e) {}
                 };
 
-                const normSkuKey = (code) => String(code || '').trim().toUpperCase().replace(/^RA-P-/, '').replace(/[\s\-_.]/g, '');
+                const normSkuKey = (code) => String(code || '')
+                    .trim()
+                    .toUpperCase()
+                    .replace(/[\(（][^\)）]*[\)）]/g, '')
+                    .replace(/^[A-Z]{2}-P-/, '')
+                    .replace(/[\s\-_.]/g, '');
 
-                const invStockLookupMap = computed(() => {
-                    const map = new Map();
-                    invItems.value.forEach(p => {
-                        const k = normSkuKey(p.code);
-                        if (k && !map.has(k)) map.set(k, p);
+                const normSkuBaseKey = (code) => normSkuKey(code).replace(/[PS]$/, '');
+
+                const buildAggregatedStockEntry = (items) => {
+                    if (!items || items.length === 0) return null;
+                    const whOrder = ['北區倉', '中區倉', '南區倉'];
+                    const whShort = { '北區倉': '北', '中區倉': '中', '南區倉': '南' };
+                    const whQty = {};
+                    const codes = new Set();
+                    let totalQty = 0;
+                    let measure = '件';
+                    items.forEach(p => {
+                        const wh = String(p.warehouse || '南區倉').trim();
+                        const q = Number(p.quantity) || 0;
+                        whQty[wh] = (whQty[wh] || 0) + q;
+                        totalQty += q;
+                        if (p.measure) measure = p.measure;
+                        if (p.code) codes.add(String(p.code).trim());
                     });
-                    return map;
+                    const parts = [];
+                    whOrder.forEach(wh => {
+                        if (wh in whQty) parts.push(`${whShort[wh]}${whQty[wh]}`);
+                    });
+                    Object.keys(whQty).forEach(wh => {
+                        if (!whOrder.includes(wh)) parts.push(`${wh.replace('倉', '')}${whQty[wh]}`);
+                    });
+                    return {
+                        quantity: totalQty,
+                        measure,
+                        breakdownText: parts.join(' · '),
+                        matchedCodes: Array.from(codes).join(', ')
+                    };
+                };
+
+                const invStockLookupMaps = computed(() => {
+                    const strictGroups = new Map();
+                    const baseGroups = new Map();
+                    (invItems.value || []).forEach(p => {
+                        const k1 = normSkuKey(p.code);
+                        const k2 = normSkuBaseKey(p.code);
+                        if (k1) {
+                            if (!strictGroups.has(k1)) strictGroups.set(k1, []);
+                            strictGroups.get(k1).push(p);
+                        }
+                        if (k2) {
+                            if (!baseGroups.has(k2)) baseGroups.set(k2, []);
+                            baseGroups.get(k2).push(p);
+                        }
+                    });
+                    const strictMap = new Map();
+                    strictGroups.forEach((arr, k) => strictMap.set(k, buildAggregatedStockEntry(arr)));
+                    const baseMap = new Map();
+                    baseGroups.forEach((arr, k) => baseMap.set(k, buildAggregatedStockEntry(arr)));
+                    return { strictMap, baseMap };
                 });
 
                 const findStockForPriceItem = (item) => {
                     if (!item || !item.code) return null;
-                    return invStockLookupMap.value.get(normSkuKey(item.code)) || null;
+                    const k1 = normSkuKey(item.code);
+                    const k2 = normSkuBaseKey(item.code);
+                    const { strictMap, baseMap } = invStockLookupMaps.value;
+                    return strictMap.get(k1) || strictMap.get(k2) || baseMap.get(k2) || null;
                 };
 
                 const priceBrandSummaries = computed(() => {
@@ -13630,6 +13707,7 @@ window.onerror = function(msg, url, line, col, error) {
                     activeView.value = 'priceList';
                     priceDisplayLimit.value = 200;
                     fetchPriceListFromCloud(true);
+                    if (!invCloudSynced.value) fetchInventoryFromCloud(true);
                 };
 
                 const openPriceModal = (item) => {
