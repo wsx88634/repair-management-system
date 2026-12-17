@@ -240,6 +240,18 @@ window.onerror = function(msg, url, line, col, error) {
                         </div>
                     </button>
 
+                    <button @click="openCustomerGroupsView(); isSidebarOpen = false" class="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-bold transition-all active:scale-[0.99] group" :class="activeView === 'customerGroups' ? 'bg-[#0082C3] text-white shadow-md shadow-sky-600/25 ring-2 ring-sky-200' : 'bg-sky-50/75 hover:bg-sky-100/90 text-[#0F1B44] border border-sky-200/80'">
+                        <span class="flex items-center gap-2 whitespace-nowrap min-w-0">
+                            <l-icon name="building-2" class="w-4 h-4 shrink-0" :class="activeView === 'customerGroups' ? 'text-white' : 'text-[#0082C3]'"></l-icon>
+                            <span class="truncate">客戶群組總覽</span>
+                        </span>
+                        <span v-if="activeView === 'customerGroups'" class="text-[10px] font-extrabold bg-white/20 px-2 py-0.5 rounded-full shrink-0">目前頁面</span>
+                        <span v-else-if="customerGroupRules.length > 0" class="text-[11px] font-extrabold px-2 py-0.5 rounded-full bg-sky-200/70 text-[#0F1B44] shrink-0">
+                            {{ customerGroupRules.length }} 群組
+                        </span>
+                        <l-icon v-else name="chevron-right" class="w-4 h-4 text-[#0082C3]/70 group-hover:translate-x-0.5 transition-transform shrink-0"></l-icon>
+                    </button>
+
                     <button @click="openQuoteMakerPage(null); isSidebarOpen = false" class="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-bold transition-all active:scale-[0.99] group" :class="activeView === 'quoteMaker' ? 'bg-[#0082C3] text-white shadow-md shadow-sky-600/25 ring-2 ring-sky-200' : 'bg-sky-50/75 hover:bg-sky-100/90 text-[#0F1B44] border border-sky-200/80'">
                         <span class="flex items-center gap-2 whitespace-nowrap">
                             <l-icon name="file-pen-line" class="w-4 h-4 shrink-0" :class="activeView === 'quoteMaker' ? 'text-white' : 'text-[#0082C3]'"></l-icon>
@@ -2227,6 +2239,313 @@ window.onerror = function(msg, url, line, col, error) {
                             </div>
                         </div>
 
+                    </div>
+                </div>
+            </template>
+
+            <!-- ====================================================================== -->
+            <!-- 內部專用：客戶群組叫修總覽（多群組自由切換 + KPI + 內部/對外雙版報表匯出） -->
+            <!-- ====================================================================== -->
+            <template v-else-if="activeView === 'customerGroups'">
+                <div class="space-y-5">
+                    <!-- 頂部標頭與群組切換列 -->
+                    <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden">
+                        <div class="h-1 w-full bg-gradient-to-r from-[#F7E318] via-[#EE3B2B] to-[#009CE0]"></div>
+                        <div class="p-5 md:p-6 flex flex-col xl:flex-row justify-between items-start xl:items-center gap-4">
+                            <div class="flex items-center gap-3.5">
+                                <div class="bg-gradient-to-br from-[#0F1B44] to-[#0082C3] text-white p-3 rounded-2xl shadow-md shadow-sky-600/20 shrink-0">
+                                    <l-icon name="building-2" class="w-6 h-6"></l-icon>
+                                </div>
+                                <div>
+                                    <div class="flex items-center gap-2 flex-wrap">
+                                        <h2 class="text-xl font-black text-[#0F1B44]">客戶群組叫修總覽</h2>
+                                        <span class="text-[11px] font-extrabold bg-slate-100 text-slate-600 border border-slate-200 px-2.5 py-0.5 rounded-full">
+                                            內部專用視角
+                                        </span>
+                                    </div>
+                                    <p class="text-xs text-slate-500 font-medium mt-1">
+                                        自由切換檢視各客戶體系（金色三麥、卡啡那、MINI.D 等）之叫修進度與歷史統計，並可一鍵匯出內部完整版或客戶對外脫敏版 Excel / A4 PDF 報表。
+                                    </p>
+                                </div>
+                            </div>
+
+                            <div class="flex flex-wrap items-center gap-2 w-full xl:w-auto justify-end">
+                                <button
+                                    type="button"
+                                    @click="openCustomerGroupModal"
+                                    class="bg-white hover:bg-sky-50 text-[#0077B6] border border-sky-200 px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5"
+                                >
+                                    <l-icon name="settings" class="w-4 h-4"></l-icon>
+                                    設定群組與關鍵字
+                                </button>
+                                <button
+                                    v-if="activeSelectedCustomerGroupObj && activeSelectedCustomerGroupObj.statusUrl"
+                                    type="button"
+                                    @click="copyCustomerGroupUrl(activeSelectedCustomerGroupObj); cgNotice = '📋 已複製「' + (activeSelectedCustomerGroupObj.groupName || activeSelectedCustomerGroupObj.groupId) + '」客戶專屬查詢連結！'"
+                                    class="bg-sky-50 hover:bg-sky-100 text-[#0077B6] border border-sky-200 px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5"
+                                >
+                                    <l-icon name="copy" class="w-3.5 h-3.5"></l-icon>
+                                    複製客戶查詢連結
+                                </button>
+                                <a
+                                    v-if="activeSelectedCustomerGroupObj && activeSelectedCustomerGroupObj.statusUrl"
+                                    :href="activeSelectedCustomerGroupObj.statusUrl"
+                                    target="_blank"
+                                    class="bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5"
+                                >
+                                    <l-icon name="external-link" class="w-3.5 h-3.5"></l-icon>
+                                    預覽客戶端畫面
+                                </a>
+                            </div>
+                        </div>
+
+                        <!-- 客戶群組自由切換標籤列 -->
+                        <div class="px-5 md:px-6 py-3.5 bg-slate-50/90 border-t border-slate-200/80 flex flex-wrap items-center gap-2">
+                            <span class="text-xs font-black text-slate-600 mr-1">🏢 切換客戶群組：</span>
+                            <button
+                                type="button"
+                                @click="cgSelectedGroupId = 'ALL'"
+                                class="px-4 py-2 rounded-xl text-xs font-black transition-all flex items-center gap-1.5 border"
+                                :class="cgSelectedGroupId === 'ALL' ? 'bg-[#0F1B44] text-white border-[#0F1B44] shadow-sm' : 'bg-white text-slate-700 border-slate-200 hover:bg-sky-50 hover:border-sky-300'"
+                            >
+                                <span>全部納管群組</span>
+                                <span class="px-1.5 py-0.5 rounded-full text-[10px]" :class="cgSelectedGroupId === 'ALL' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'">
+                                    {{ customerGroupAllMatchedRows.length }}
+                                </span>
+                            </button>
+                            <button
+                                v-for="r in customerGroupRules.filter(x => x.groupId || x.groupName)"
+                                :key="'cgtab_' + (r.groupId || r.groupName)"
+                                type="button"
+                                @click="cgSelectedGroupId = r.groupId || r.groupName"
+                                class="px-4 py-2 rounded-xl text-xs font-black transition-all flex items-center gap-1.5 border"
+                                :class="cgSelectedGroupId === (r.groupId || r.groupName) ? 'bg-[#0082C3] text-white border-[#0082C3] shadow-sm' : 'bg-white text-slate-700 border-slate-200 hover:bg-sky-50 hover:border-sky-300'"
+                            >
+                                <span>{{ r.groupName || r.groupId }}</span>
+                                <span
+                                    v-if="(customerGroupCountMap[r.groupId || r.groupName]?.active || 0) > 0"
+                                    class="px-1.5 py-0.5 rounded-full text-[10px] font-black"
+                                    :class="cgSelectedGroupId === (r.groupId || r.groupName) ? 'bg-amber-400 text-[#0F1B44]' : 'bg-rose-100 text-rose-700'"
+                                    title="未完修案件數"
+                                >
+                                    未完 {{ customerGroupCountMap[r.groupId || r.groupName]?.active || 0 }}
+                                </span>
+                                <span class="px-1.5 py-0.5 rounded-full text-[10px]" :class="cgSelectedGroupId === (r.groupId || r.groupName) ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'">
+                                    {{ customerGroupCountMap[r.groupId || r.groupName]?.total || 0 }}
+                                </span>
+                            </button>
+                            <span v-if="customerGroupRules.length === 0 && !isCustomerGroupLoading" class="text-xs font-bold text-amber-700">
+                                尚未設定任何客戶群組，請點擊右上角「設定群組與關鍵字」建立！
+                            </span>
+                        </div>
+                    </div>
+
+                    <!-- 通知訊息條 -->
+                    <div v-if="cgNotice" class="bg-emerald-50 border border-emerald-200 text-emerald-800 px-4 py-3 rounded-xl text-xs font-bold flex items-center justify-between gap-2">
+                        <span>{{ cgNotice }}</span>
+                        <button type="button" @click="cgNotice = ''" class="text-emerald-600"><l-icon name="x" class="w-4 h-4"></l-icon></button>
+                    </div>
+
+                    <!-- 4 大 KPI 摘要卡 -->
+                    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+                        <div @click="cgStatusFilter = 'ALL'" class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200/80 cursor-pointer hover:border-[#0082C3] transition-all">
+                            <div class="text-[11px] font-extrabold text-slate-400">區間總叫修件數</div>
+                            <div class="text-2xl font-black text-[#0F1B44] mt-1">{{ customerGroupKpi.total }} <span class="text-xs font-bold text-slate-400">件</span></div>
+                            <div class="text-[11px] text-slate-500 font-medium mt-1">{{ cgActiveGroupTitle }}</div>
+                        </div>
+                        <div @click="cgStatusFilter = 'ACTIVE'" class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200/80 cursor-pointer hover:border-amber-400 transition-all">
+                            <div class="text-[11px] font-extrabold text-amber-600">處理中／未完修（點擊快篩）</div>
+                            <div class="text-2xl font-black text-amber-600 mt-1">{{ customerGroupKpi.active }} <span class="text-xs font-bold text-amber-400">件</span></div>
+                            <div class="text-[11px] text-slate-500 font-medium mt-1">未執行 {{ customerGroupKpi.pending }} ・ 進行中 {{ customerGroupKpi.inProgress }}</div>
+                        </div>
+                        <div @click="cgStatusFilter = '報價'" class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200/80 cursor-pointer hover:border-purple-400 transition-all">
+                            <div class="text-[11px] font-extrabold text-purple-600">報價追蹤中（點擊快篩）</div>
+                            <div class="text-2xl font-black text-purple-700 mt-1">{{ customerGroupKpi.quoting }} <span class="text-xs font-bold text-purple-400">件</span></div>
+                            <div class="text-[11px] text-slate-500 font-medium mt-1">未報 {{ customerGroupKpi.quoteUnquoted }} ・ 已報 {{ customerGroupKpi.quoteQuoted }} ・ 同意 {{ customerGroupKpi.quoteApproved }}</div>
+                        </div>
+                        <div @click="cgStatusFilter = '完修'" class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200/80 cursor-pointer hover:border-emerald-400 transition-all">
+                            <div class="text-[11px] font-extrabold text-emerald-600">已完修與完修率</div>
+                            <div class="text-2xl font-black text-emerald-700 mt-1">{{ customerGroupKpi.completed }} <span class="text-xs font-bold text-emerald-500">({{ customerGroupKpi.completionRate }}%)</span></div>
+                            <div class="text-[11px] text-slate-500 font-medium mt-1">取消叫修 {{ customerGroupKpi.cancelled }} 件</div>
+                        </div>
+                    </div>
+
+                    <!-- 篩選條件 ＋ 雙版本報表下載列 -->
+                    <div class="bg-white p-4 md:p-5 rounded-2xl shadow-sm border border-slate-200/80 space-y-3.5">
+                        <div class="flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between">
+                            <!-- 日期區間快捷與自訂 -->
+                            <div class="flex flex-wrap items-center gap-1.5">
+                                <span class="text-[11px] font-black text-slate-500 mr-1">📅 區間：</span>
+                                <button
+                                    v-for="pr in [{k:'thisMonth', l:'本月'}, {k:'lastMonth', l:'上個月'}, {k:'last30', l:'近 30 天'}, {k:'all', l:'全部'}]"
+                                    :key="'cgp_' + pr.k"
+                                    type="button"
+                                    @click="applyCustomerGroupDatePreset(pr.k)"
+                                    class="px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold border transition-all"
+                                    :class="cgDatePreset === pr.k ? 'bg-[#0F1B44] text-white border-[#0F1B44]' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-sky-50'"
+                                >
+                                    {{ pr.l }}
+                                </button>
+                                <input type="date" v-model="cgStartDate" @change="cgDatePreset = 'custom'" class="input-style py-1 px-2 text-xs font-bold w-32" />
+                                <span class="text-xs text-slate-400 font-bold">～</span>
+                                <input type="date" v-model="cgEndDate" @change="cgDatePreset = 'custom'" class="input-style py-1 px-2 text-xs font-bold w-32" />
+                            </div>
+
+                            <!-- 報表模式切換 ＋ Excel / PDF 下載 -->
+                            <div class="flex flex-wrap items-center gap-2 justify-end">
+                                <div class="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200">
+                                    <button
+                                        type="button"
+                                        @click="cgReportMode = 'internal'"
+                                        class="px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition-all"
+                                        :class="cgReportMode === 'internal' ? 'bg-white text-[#0F1B44] shadow-xs' : 'text-slate-500 hover:text-slate-700'"
+                                        title="包含負責工程師與內部維修備註"
+                                    >
+                                        👔 內部完整版
+                                    </button>
+                                    <button
+                                        type="button"
+                                        @click="cgReportMode = 'external'"
+                                        class="px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition-all"
+                                        :class="cgReportMode === 'external' ? 'bg-[#0082C3] text-white shadow-xs' : 'text-slate-500 hover:text-slate-700'"
+                                        title="自動隱藏工程師姓名與內部備註，適合直接傳給客戶"
+                                    >
+                                        🔒 客戶對外版
+                                    </button>
+                                </div>
+                                <button
+                                    type="button"
+                                    @click="exportCustomerGroupExcel"
+                                    :disabled="isCgExporting || customerGroupFilteredTickets.length === 0"
+                                    class="bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-sm"
+                                >
+                                    <l-icon name="file-spreadsheet" class="w-4 h-4"></l-icon>
+                                    下載 Excel
+                                </button>
+                                <button
+                                    type="button"
+                                    @click="exportCustomerGroupPdf"
+                                    :disabled="isCgExporting || customerGroupFilteredTickets.length === 0"
+                                    class="bg-gradient-to-r from-[#132356] to-[#009CE0] hover:opacity-95 disabled:opacity-40 text-white px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-sm"
+                                >
+                                    <l-icon :name="isCgExporting ? 'refresh-cw' : 'file-down'" class="w-4 h-4" :class="isCgExporting ? 'animate-spin' : ''"></l-icon>
+                                    {{ isCgExporting ? '產出中...' : '下載 A4 PDF' }}
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- 狀態篩選 ＋ 關鍵字快篩 -->
+                        <div class="flex flex-col md:flex-row gap-2.5 items-stretch md:items-center justify-between pt-2 border-t border-slate-100">
+                            <div class="flex items-center gap-1.5 flex-wrap">
+                                <button
+                                    v-for="st in [{k:'ALL', l:'全部狀態'}, {k:'ACTIVE', l:'全部未完修'}, {k:'未執行', l:'未執行'}, {k:'進行中', l:'進行中'}, {k:'報價', l:'報價中'}, {k:'完修', l:'已完修'}, {k:'取消叫修', l:'取消叫修'}]"
+                                    :key="'cgst_' + st.k"
+                                    type="button"
+                                    @click="cgStatusFilter = st.k"
+                                    class="px-2.5 py-1 rounded-lg text-[11px] font-extrabold border transition-all"
+                                    :class="cgStatusFilter === st.k ? 'bg-[#0082C3] text-white border-[#0082C3]' : 'bg-white text-slate-600 border-slate-200 hover:bg-sky-50'"
+                                >
+                                    {{ st.l }}
+                                </button>
+                            </div>
+                            <div class="relative md:w-80">
+                                <l-icon name="search" class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></l-icon>
+                                <input
+                                    type="text"
+                                    v-model="cgSearchQuery"
+                                    placeholder="搜分店名、單號、機型、序號、問題或工程師..."
+                                    style="padding-left: 2.15rem;"
+                                    class="input-style py-1.5 text-xs font-bold w-full"
+                                />
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 叫修狀況明細清單 -->
+                    <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden">
+                        <div class="px-5 py-3 bg-slate-50 border-b border-slate-200/80 flex items-center justify-between gap-2 flex-wrap">
+                            <span class="text-xs font-black text-[#0F1B44]">
+                                📋 {{ cgActiveGroupTitle }} — 符合條件共 {{ customerGroupFilteredTickets.length }} 筆叫修紀錄
+                            </span>
+                            <span class="text-[11px] font-bold text-slate-400">
+                                點擊任一列即可開啟「派單詳細資訊」查看照片、報價單或修改歸屬
+                            </span>
+                        </div>
+                        <div v-if="customerGroupFilteredTickets.length === 0" class="py-14 text-center space-y-2">
+                            <div class="text-3xl">📭</div>
+                            <div class="text-sm font-black text-slate-600">此篩選條件下尚無叫修紀錄</div>
+                            <p class="text-xs text-slate-400">可嘗試切換「全部」日期區間、切換其他客戶群組，或至「設定群組與關鍵字」確認關鍵字設定。</p>
+                        </div>
+                        <div v-else class="overflow-x-auto">
+                            <table class="w-full text-left border-collapse text-xs min-w-[920px]">
+                                <thead>
+                                    <tr class="bg-slate-100/90 text-slate-600 border-b border-slate-200">
+                                        <th class="py-2.5 px-3 font-extrabold whitespace-nowrap">報修日期</th>
+                                        <th class="py-2.5 px-3 font-extrabold whitespace-nowrap">單號 / 群組</th>
+                                        <th class="py-2.5 px-3 font-extrabold">客戶 / 分店</th>
+                                        <th class="py-2.5 px-3 font-extrabold">機型 / 序號</th>
+                                        <th class="py-2.5 px-3 font-extrabold">問題狀況</th>
+                                        <th v-if="cgReportMode === 'internal'" class="py-2.5 px-3 font-extrabold whitespace-nowrap">負責工程師</th>
+                                        <th class="py-2.5 px-3 font-extrabold whitespace-nowrap">目前狀態</th>
+                                        <th class="py-2.5 px-3 font-extrabold whitespace-nowrap">完修日期</th>
+                                        <th class="py-2.5 px-3 font-extrabold whitespace-nowrap">歸屬來源</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-slate-100">
+                                    <tr
+                                        v-for="row in customerGroupFilteredTickets"
+                                        :key="'cgr_row_' + row.ticket.id + '_' + row.groupId"
+                                        @click="openTicketModal(row.ticket)"
+                                        class="hover:bg-sky-50/70 cursor-pointer transition-colors"
+                                    >
+                                        <td class="py-2.5 px-3 font-mono font-bold text-slate-600 whitespace-nowrap">{{ row.ticket.reportTime }}</td>
+                                        <td class="py-2.5 px-3 whitespace-nowrap">
+                                            <div class="font-mono font-black text-[#0F1B44]">{{ row.ticket.id }}</div>
+                                            <div v-if="cgSelectedGroupId === 'ALL'" class="text-[10px] font-extrabold text-[#0082C3] truncate max-w-[140px]">{{ row.groupName }}</div>
+                                        </td>
+                                        <td class="py-2.5 px-3 font-extrabold text-slate-800">{{ row.ticket.customer }}</td>
+                                        <td class="py-2.5 px-3">
+                                            <div class="font-bold text-slate-700">{{ row.ticket.model || '-' }}</div>
+                                            <div v-if="row.ticket.serialNumber" class="text-[10px] font-mono text-slate-400">{{ row.ticket.serialNumber }}</div>
+                                        </td>
+                                        <td class="py-2.5 px-3 max-w-[240px]">
+                                            <div class="text-slate-700 font-medium line-clamp-2">{{ row.ticket.issue || '-' }}</div>
+                                            <div v-if="cgReportMode === 'internal' && row.ticket.repairNote" class="text-[10px] text-emerald-700 font-bold mt-0.5 line-clamp-1">📝 {{ row.ticket.repairNote }}</div>
+                                        </td>
+                                        <td v-if="cgReportMode === 'internal'" class="py-2.5 px-3 font-bold text-slate-700 whitespace-nowrap">{{ row.ticket.engineer || '未指派' }}</td>
+                                        <td class="py-2.5 px-3 whitespace-nowrap">
+                                            <span
+                                                class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-black border"
+                                                :class="normalizeStatus(row.ticket.status) === '完修'
+                                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                                    : (normalizeStatus(row.ticket.status) === '報價'
+                                                        ? 'bg-purple-50 text-purple-700 border-purple-200'
+                                                        : (normalizeStatus(row.ticket.status) === '取消叫修'
+                                                            ? 'bg-slate-100 text-slate-500 border-slate-200'
+                                                            : (normalizeStatus(row.ticket.status) === '進行中'
+                                                                ? 'bg-sky-50 text-sky-700 border-sky-200'
+                                                                : 'bg-amber-50 text-amber-800 border-amber-200')))"
+                                            >
+                                                {{ normalizeStatus(row.ticket.status) === '報價' ? ('報價・' + (row.ticket.quoteState || '未報價')) : normalizeStatus(row.ticket.status) }}
+                                            </span>
+                                        </td>
+                                        <td class="py-2.5 px-3 font-mono text-slate-500 whitespace-nowrap">{{ row.ticket.completedDate || '-' }}</td>
+                                        <td class="py-2.5 px-3 whitespace-nowrap">
+                                            <span
+                                                class="text-[10px] font-extrabold px-2 py-0.5 rounded-full border"
+                                                :class="row.source === '原群組報修'
+                                                    ? 'bg-teal-50 text-teal-700 border-teal-200'
+                                                    : (row.source === '手動指定'
+                                                        ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                                                        : 'bg-sky-50 text-[#0077B6] border-sky-200')"
+                                            >
+                                                {{ row.source }}
+                                            </span>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
                     </div>
                 </div>
             </template>
@@ -6857,6 +7176,375 @@ window.onerror = function(msg, url, line, col, error) {
                         }
                     }
                     return '';
+                };
+
+                // =========================================================================
+                // 內部專用：客戶群組叫修總覽（多群組切換 + KPI + 內部完整版 / 客戶對外版 Excel & PDF 報表）
+                // =========================================================================
+                const cgSelectedGroupId = ref('ALL');
+                const cgStatusFilter = ref('ALL');
+                const cgDatePreset = ref('thisMonth');
+                const cgStartDate = ref('');
+                const cgEndDate = ref('');
+                const cgSearchQuery = ref('');
+                const cgReportMode = ref('internal'); // 'internal' | 'external'
+                const isCgExporting = ref(false);
+                const cgNotice = ref('');
+
+                const applyCustomerGroupDatePreset = (preset) => {
+                    cgDatePreset.value = preset;
+                    const now = new Date();
+                    const pad2 = n => String(n).padStart(2, '0');
+                    const fmt = d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+                    if (preset === 'thisMonth') {
+                        cgStartDate.value = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-01`;
+                        cgEndDate.value = fmt(now);
+                    } else if (preset === 'lastMonth') {
+                        const first = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+                        const last = new Date(now.getFullYear(), now.getMonth(), 0);
+                        cgStartDate.value = fmt(first);
+                        cgEndDate.value = fmt(last);
+                    } else if (preset === 'last30') {
+                        const d30 = new Date(now.getTime() - 29 * 86400000);
+                        cgStartDate.value = fmt(d30);
+                        cgEndDate.value = fmt(now);
+                    } else {
+                        cgStartDate.value = '';
+                        cgEndDate.value = '';
+                    }
+                };
+                applyCustomerGroupDatePreset('thisMonth');
+
+                const openCustomerGroupsView = async () => {
+                    activeView.value = 'customerGroups';
+                    cgNotice.value = '';
+                    if (!customerGroupRules.value.length) {
+                        await fetchCustomerGroupRules(false);
+                    } else {
+                        fetchCustomerGroupRules(true);
+                    }
+                    // 若目前僅載入活躍單據，背景補拉全量歷史以便統計與報表完整
+                    if (apiUrl.value && adminAuthToken.value && typeof syncFromApi === 'function') {
+                        syncFromApi(true);
+                    }
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                };
+
+                const matchTicketToRule = (ticket, rule) => {
+                    if (!ticket || !rule) return null;
+                    const gid = String(rule.groupId || '').trim();
+                    const gname = String(rule.groupName || '').trim();
+                    const dStr = String(ticket.details || '');
+                    if (dStr.includes('[PUBLIC_HIDE]')) return null;
+
+                    const pubMatch = dStr.match(/\[PUBLIC_GID:([^\]]+)\]/);
+                    if (pubMatch) {
+                        return (gid && String(pubMatch[1]).trim() === gid) ? '手動指定' : null;
+                    }
+                    if ((gid && dStr.includes(`[GID:${gid}]`)) || (gname && gname !== '客戶群組' && dStr.includes(`【LINE 自動進件｜${gname}】`))) {
+                        return '原群組報修';
+                    }
+                    if (rule.enabled === false) return null;
+                    const kws = Array.isArray(rule.keywords)
+                        ? rule.keywords
+                        : String(rule.keywordsText || '').split(/[,，、\n]+/).map(k => k.trim()).filter(Boolean);
+                    if (kws.length === 0) return null;
+                    const custLow = String(ticket.customer || '').trim().toLowerCase();
+                    if (!custLow) return null;
+                    if (kws.some(kw => kw && custLow.includes(String(kw).toLowerCase()))) {
+                        return '關鍵字歸屬';
+                    }
+                    return null;
+                };
+
+                const customerGroupAllMatchedRows = computed(() => {
+                    const rules = (customerGroupRules.value || []).filter(r => r && (r.groupId || r.groupName));
+                    if (rules.length === 0) return [];
+                    const rows = [];
+                    const seen = new Set();
+                    (tickets.value || []).forEach(t => {
+                        if (!t || !t.id) return;
+                        for (const r of rules) {
+                            const src = matchTicketToRule(t, r);
+                            if (src) {
+                                const key = `${t.id}__${r.groupId || r.groupName}`;
+                                if (!seen.has(key)) {
+                                    seen.add(key);
+                                    rows.push({
+                                        ticket: t,
+                                        groupId: r.groupId || r.groupName,
+                                        groupName: r.groupName || r.groupId,
+                                        source: src
+                                    });
+                                }
+                                break; // 每筆單歸屬一個主客戶群組避免重複計數
+                            }
+                        }
+                    });
+                    rows.sort((a, b) => String(b.ticket.reportTime || '').localeCompare(String(a.ticket.reportTime || '')) || String(b.ticket.id).localeCompare(String(a.ticket.id)));
+                    return rows;
+                });
+
+                const customerGroupCountMap = computed(() => {
+                    const map = {};
+                    customerGroupAllMatchedRows.value.forEach(row => {
+                        if (!map[row.groupId]) map[row.groupId] = { total: 0, active: 0 };
+                        map[row.groupId].total++;
+                        const st = normalizeStatus(row.ticket.status);
+                        if (!row.ticket.isArchived && st !== '完修' && st !== '取消叫修') {
+                            map[row.groupId].active++;
+                        }
+                    });
+                    return map;
+                });
+
+                const activeSelectedCustomerGroupObj = computed(() => {
+                    if (cgSelectedGroupId.value === 'ALL') return null;
+                    return (customerGroupRules.value || []).find(r => (r.groupId || r.groupName) === cgSelectedGroupId.value) || null;
+                });
+
+                const cgActiveGroupTitle = computed(() => {
+                    if (cgSelectedGroupId.value === 'ALL') return '全部納管客戶群組';
+                    const obj = activeSelectedCustomerGroupObj.value;
+                    return obj ? (obj.groupName || obj.groupId) : cgSelectedGroupId.value;
+                });
+
+                const customerGroupDateScopedRows = computed(() => {
+                    const start = String(cgStartDate.value || '').trim();
+                    const end = String(cgEndDate.value || '').trim();
+                    return customerGroupAllMatchedRows.value.filter(row => {
+                        if (cgSelectedGroupId.value !== 'ALL' && row.groupId !== cgSelectedGroupId.value) return false;
+                        const dt = String(row.ticket.reportTime || '').slice(0, 10);
+                        if (start && dt && dt < start) return false;
+                        if (end && dt && dt > end) return false;
+                        return true;
+                    });
+                });
+
+                const customerGroupKpi = computed(() => {
+                    const list = customerGroupDateScopedRows.value;
+                    let pending = 0, inProgress = 0, quoting = 0, quoteUnquoted = 0, quoteQuoted = 0, quoteApproved = 0, completed = 0, cancelled = 0;
+                    list.forEach(({ ticket }) => {
+                        const st = normalizeStatus(ticket.status);
+                        if (st === '完修') completed++;
+                        else if (st === '取消叫修') cancelled++;
+                        else if (st === '報價') {
+                            quoting++;
+                            const qs = ticket.quoteState || '未報價';
+                            if (qs === '同意報價') quoteApproved++;
+                            else if (qs === '已報價') quoteQuoted++;
+                            else quoteUnquoted++;
+                        } else if (st === '進行中') inProgress++;
+                        else pending++;
+                    });
+                    const total = list.length;
+                    const active = pending + inProgress + quoting;
+                    const denom = total - cancelled;
+                    const completionRate = denom > 0 ? Math.round((completed / denom) * 100) : 0;
+                    return { total, active, pending, inProgress, quoting, quoteUnquoted, quoteQuoted, quoteApproved, completed, cancelled, completionRate };
+                });
+
+                const customerGroupFilteredTickets = computed(() => {
+                    const stFilter = cgStatusFilter.value;
+                    const tokens = String(cgSearchQuery.value || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+                    return customerGroupDateScopedRows.value.filter(row => {
+                        const t = row.ticket;
+                        const st = normalizeStatus(t.status);
+                        if (stFilter === 'ACTIVE') {
+                            if (st === '完修' || st === '取消叫修') return false;
+                        } else if (stFilter !== 'ALL' && st !== stFilter) {
+                            return false;
+                        }
+                        if (tokens.length > 0) {
+                            const hay = `${t.id || ''} ${t.customer || ''} ${t.model || ''} ${t.serialNumber || ''} ${t.issue || ''} ${t.engineer || ''} ${t.repairNote || ''} ${row.groupName || ''} ${st} ${t.quoteState || ''}`.toLowerCase();
+                            if (!tokens.every(tk => hay.includes(tk))) return false;
+                        }
+                        return true;
+                    });
+                });
+
+                const getCgDateRangeLabel = () => {
+                    if (cgStartDate.value && cgEndDate.value) return `${cgStartDate.value} ～ ${cgEndDate.value}`;
+                    if (cgStartDate.value) return `${cgStartDate.value} 起`;
+                    if (cgEndDate.value) return `至 ${cgEndDate.value}`;
+                    return '全部歷史期間';
+                };
+
+                const exportCustomerGroupExcel = async () => {
+                    if (isCgExporting.value || customerGroupFilteredTickets.value.length === 0) return;
+                    if (!window.ExcelJS) {
+                        alert('Excel 匯出元件尚未載入完成，請重新整理後再試。');
+                        return;
+                    }
+                    isCgExporting.value = true;
+                    try {
+                        const isInternal = cgReportMode.value === 'internal';
+                        const wb = new window.ExcelJS.Workbook();
+                        const ws = wb.addWorksheet('叫修狀況報表');
+                        const title = `${cgActiveGroupTitle.value} — 叫修狀況報表（${isInternal ? '內部完整版' : '客戶對外版'}）`;
+                        const headers = isInternal
+                            ? ['項次', '報修日期', '叫修單號', '客戶群組', '客戶 / 分店', '設備機型', '設備序號', '問題狀況', '負責工程師', '目前狀態', '報價進度', '完修日期', '維修備註', '歸屬來源']
+                            : ['項次', '報修日期', '叫修單號', '客戶 / 分店', '設備機型', '設備序號', '問題狀況', '處理狀態', '報價進度', '完修日期'];
+                        const colCount = headers.length;
+
+                        ws.mergeCells(1, 1, 1, colCount);
+                        ws.getCell(1, 1).value = title;
+                        ws.getCell(1, 1).font = { name: '微軟正黑體', size: 15, bold: true, color: { argb: 'FF0F1B44' } };
+                        ws.getCell(1, 1).alignment = { horizontal: 'center', vertical: 'middle' };
+                        ws.getRow(1).height = 28;
+
+                        const kpi = customerGroupKpi.value;
+                        ws.mergeCells(2, 1, 2, colCount);
+                        ws.getCell(2, 1).value = `統計期間：${getCgDateRangeLabel()} ｜ 總件數：${kpi.total} 件 ｜ 未完修：${kpi.active} 件 ｜ 報價中：${kpi.quoting} 件 ｜ 已完修：${kpi.completed} 件（完修率 ${kpi.completionRate}%）`;
+                        ws.getCell(2, 1).font = { name: '微軟正黑體', size: 10, bold: true, color: { argb: 'FF334155' } };
+                        ws.getCell(2, 1).alignment = { horizontal: 'center', vertical: 'middle' };
+                        ws.getRow(2).height = 22;
+
+                        const headerRow = ws.addRow(headers);
+                        headerRow.height = 24;
+                        headerRow.eachCell(cell => {
+                            cell.font = { name: '微軟正黑體', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+                            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F1B44' } };
+                            cell.alignment = { horizontal: 'center', vertical: 'middle' };
+                            cell.border = { top: { style: 'thin' }, left: { style: 'thin' }, bottom: { style: 'thin' }, right: { style: 'thin' } };
+                        });
+
+                        customerGroupFilteredTickets.value.forEach((row, idx) => {
+                            const t = row.ticket;
+                            const st = normalizeStatus(t.status);
+                            const pubStage = st === '完修' ? '已完修' : (st === '取消叫修' ? '已取消' : (st === '報價' ? '報價中' : (t.engineer && t.engineer !== '未指派' ? '工程師安排處理' : '已受理')));
+                            const vals = isInternal
+                                ? [idx + 1, t.reportTime || '', t.id || '', row.groupName || '', t.customer || '', t.model || '', t.serialNumber || '', t.issue || '', t.engineer || '未指派', st, st === '報價' ? (t.quoteState || '未報價') : '', t.completedDate || '', t.repairNote || '', row.source || '']
+                                : [idx + 1, t.reportTime || '', t.id || '', t.customer || '', t.model || '', t.serialNumber || '', t.issue || '', pubStage, st === '報價' ? (t.quoteState || '未報價') : '', t.completedDate || ''];
+                            const r = ws.addRow(vals);
+                            r.eachCell((cell, colNum) => {
+                                cell.font = { name: '微軟正黑體', size: 10 };
+                                cell.alignment = { vertical: 'middle', horizontal: [1, 2, 3, 10, 11, 12].includes(colNum) ? 'center' : 'left', wrapText: true };
+                                cell.border = { top: { style: 'thin', color: { argb: 'FFCBD5E1' } }, left: { style: 'thin', color: { argb: 'FFCBD5E1' } }, bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } }, right: { style: 'thin', color: { argb: 'FFCBD5E1' } } };
+                            });
+                        });
+
+                        const widths = isInternal
+                            ? [6, 12, 12, 20, 20, 16, 18, 28, 14, 10, 11, 12, 24, 12]
+                            : [6, 12, 12, 22, 16, 18, 32, 16, 12, 12];
+                        widths.forEach((w, i) => { ws.getColumn(i + 1).width = w; });
+
+                        const buf = await wb.xlsx.writeBuffer();
+                        const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        const safeGrp = cgActiveGroupTitle.value.replace(/[\\/:*?"<>|]/g, '_');
+                        const dateTag = getTodayIso().replace(/-/g, '');
+                        const fileName = `${safeGrp}_叫修狀況報表_${isInternal ? '內部版' : '客戶版'}_${dateTag}.xlsx`;
+                        a.href = url;
+                        a.download = fileName;
+                        a.click();
+                        URL.revokeObjectURL(url);
+                        cgNotice.value = `✅ 已下載 Excel 報表：${fileName}（共 ${customerGroupFilteredTickets.value.length} 筆）`;
+                    } catch (err) {
+                        alert('匯出 Excel 失敗：' + (err.message || err));
+                    } finally {
+                        isCgExporting.value = false;
+                    }
+                };
+
+                const exportCustomerGroupPdf = async () => {
+                    if (isCgExporting.value || customerGroupFilteredTickets.value.length === 0) return;
+                    if (!window.html2canvas || !window.jspdf || !window.jspdf.jsPDF) {
+                        alert('PDF 匯出元件尚未載入完成，請重新整理後再試。');
+                        return;
+                    }
+                    isCgExporting.value = true;
+                    try {
+                        const isInternal = cgReportMode.value === 'internal';
+                        const kpi = customerGroupKpi.value;
+                        const rows = customerGroupFilteredTickets.value;
+                        const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                        const { jsPDF } = window.jspdf;
+                        const pdf = new jsPDF({ orientation: 'l', unit: 'mm', format: 'a4' }); // 橫式 A4 表格寬敞清楚
+                        const perPage = 16;
+                        const totalPages = Math.max(1, Math.ceil(rows.length / perPage));
+
+                        for (let p = 0; p < totalPages; p++) {
+                            const chunk = rows.slice(p * perPage, (p + 1) * perPage);
+                            const host = document.createElement('div');
+                            host.style.cssText = 'position:fixed; left:-9999px; top:0; width:1120px; background:#fff; padding:26px 30px; font-family:"Microsoft JhengHei","Noto Sans TC",sans-serif; color:#0f172a;';
+                            const tbodyHtml = chunk.map((row, i) => {
+                                const t = row.ticket;
+                                const st = normalizeStatus(t.status);
+                                const pubStage = st === '完修' ? '已完修' : (st === '取消叫修' ? '已取消' : (st === '報價' ? ('報價中 (' + (t.quoteState || '未報價') + ')') : (t.engineer && t.engineer !== '未指派' ? '工程師安排處理' : '已受理')));
+                                const stLabel = isInternal ? (st === '報價' ? `報價・${t.quoteState || '未報價'}` : st) : pubStage;
+                                const bg = i % 2 === 1 ? '#f8fafc' : '#ffffff';
+                                return `<tr style="background:${bg};">
+                                    <td style="border:1px solid #cbd5e1;padding:6px;text-align:center;">${p * perPage + i + 1}</td>
+                                    <td style="border:1px solid #cbd5e1;padding:6px;text-align:center;white-space:nowrap;">${esc(t.reportTime)}</td>
+                                    <td style="border:1px solid #cbd5e1;padding:6px;text-align:center;font-weight:700;white-space:nowrap;">${esc(t.id)}</td>
+                                    <td style="border:1px solid #cbd5e1;padding:6px;font-weight:700;">${esc(t.customer)}</td>
+                                    <td style="border:1px solid #cbd5e1;padding:6px;">${esc(t.model || '-')}${t.serialNumber ? `<div style="font-size:10px;color:#64748b;">${esc(t.serialNumber)}</div>` : ''}</td>
+                                    <td style="border:1px solid #cbd5e1;padding:6px;">${esc(t.issue || '-')}${isInternal && t.repairNote ? `<div style="font-size:10px;color:#047857;">備註：${esc(t.repairNote)}</div>` : ''}</td>
+                                    ${isInternal ? `<td style="border:1px solid #cbd5e1;padding:6px;text-align:center;white-space:nowrap;">${esc(t.engineer || '未指派')}</td>` : ''}
+                                    <td style="border:1px solid #cbd5e1;padding:6px;text-align:center;font-weight:700;white-space:nowrap;">${esc(stLabel)}</td>
+                                    <td style="border:1px solid #cbd5e1;padding:6px;text-align:center;white-space:nowrap;">${esc(t.completedDate || '-')}</td>
+                                </tr>`;
+                            }).join('');
+
+                            host.innerHTML = `
+                                <div style="display:flex;align-items:center;justify-content:space-between;border-bottom:2px solid #0f1b44;padding-bottom:10px;margin-bottom:12px;">
+                                    <div style="display:flex;align-items:center;gap:12px;">
+                                        <img src="./logo.png" style="width:44px;height:44px;object-fit:contain;" />
+                                        <div>
+                                            <div style="font-size:18px;font-weight:900;color:#0f1b44;">立智傑國際股份有限公司 — ${esc(cgActiveGroupTitle.value)} 叫修狀況報表</div>
+                                            <div style="font-size:11px;color:#475569;margin-top:2px;">統計期間：${esc(getCgDateRangeLabel())} ｜ 報表版本：${isInternal ? '內部完整版' : '客戶對外版'} ｜ 產出日期：${esc(getTodayIso())}</div>
+                                        </div>
+                                    </div>
+                                    <div style="font-size:11px;font-weight:700;color:#64748b;">第 ${p + 1} / ${totalPages} 頁</div>
+                                </div>
+                                ${p === 0 ? `
+                                <div style="display:flex;gap:10px;margin-bottom:12px;">
+                                    <div style="flex:1;background:#f1f5f9;border:1px solid #cbd5e1;border-radius:8px;padding:8px 12px;"><div style="font-size:10px;color:#64748b;font-weight:700;">區間總叫修</div><div style="font-size:18px;font-weight:900;color:#0f1b44;">${kpi.total} 件</div></div>
+                                    <div style="flex:1;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:8px 12px;"><div style="font-size:10px;color:#b45309;font-weight:700;">處理中 / 未完修</div><div style="font-size:18px;font-weight:900;color:#b45309;">${kpi.active} 件</div></div>
+                                    <div style="flex:1;background:#faf5ff;border:1px solid #e9d5ff;border-radius:8px;padding:8px 12px;"><div style="font-size:10px;color:#7e22ce;font-weight:700;">報價追蹤中</div><div style="font-size:18px;font-weight:900;color:#7e22ce;">${kpi.quoting} 件</div></div>
+                                    <div style="flex:1;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;padding:8px 12px;"><div style="font-size:10px;color:#047857;font-weight:700;">已完修（完修率）</div><div style="font-size:18px;font-weight:900;color:#047857;">${kpi.completed} 件 (${kpi.completionRate}%)</div></div>
+                                </div>` : ''}
+                                <table style="width:100%;border-collapse:collapse;font-size:11px;">
+                                    <thead>
+                                        <tr style="background:#0f1b44;color:#ffffff;">
+                                            <th style="border:1px solid #0f1b44;padding:7px 6px;width:42px;">#</th>
+                                            <th style="border:1px solid #0f1b44;padding:7px 6px;width:86px;">報修日期</th>
+                                            <th style="border:1px solid #0f1b44;padding:7px 6px;width:86px;">單號</th>
+                                            <th style="border:1px solid #0f1b44;padding:7px 6px;width:150px;">客戶 / 分店</th>
+                                            <th style="border:1px solid #0f1b44;padding:7px 6px;width:130px;">機型 / 序號</th>
+                                            <th style="border:1px solid #0f1b44;padding:7px 6px;">問題狀況</th>
+                                            ${isInternal ? '<th style="border:1px solid #0f1b44;padding:7px 6px;width:100px;">負責工程師</th>' : ''}
+                                            <th style="border:1px solid #0f1b44;padding:7px 6px;width:120px;">處理狀態</th>
+                                            <th style="border:1px solid #0f1b44;padding:7px 6px;width:86px;">完修日期</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>${tbodyHtml}</tbody>
+                                </table>
+                            `;
+                            document.body.appendChild(host);
+                            const canvas = await window.html2canvas(host, { scale: 2, useCORS: true, backgroundColor: '#ffffff', logging: false });
+                            document.body.removeChild(host);
+
+                            if (p > 0) pdf.addPage('a4', 'l');
+                            const pageW = 297, pageH = 210, margin = 8;
+                            const maxW = pageW - margin * 2, maxH = pageH - margin * 2;
+                            let rW = maxW, rH = (canvas.height * rW) / canvas.width;
+                            if (rH > maxH) { rH = maxH; rW = (canvas.width * rH) / canvas.height; }
+                            pdf.addImage(canvas.toDataURL('image/png'), 'PNG', (pageW - rW) / 2, margin, rW, rH, undefined, 'FAST');
+                        }
+
+                        const safeGrp = cgActiveGroupTitle.value.replace(/[\\/:*?"<>|]/g, '_');
+                        const dateTag = getTodayIso().replace(/-/g, '');
+                        const fileName = `${safeGrp}_叫修狀況報表_${isInternal ? '內部版' : '客戶版'}_${dateTag}.pdf`;
+                        pdf.save(fileName);
+                        cgNotice.value = `✅ 已下載正式 A4 PDF 報表：${fileName}（共 ${rows.length} 筆，${totalPages} 頁）`;
+                    } catch (err) {
+                        alert('匯出 PDF 失敗：' + (err.message || err));
+                    } finally {
+                        isCgExporting.value = false;
+                    }
                 };
                 const newEngName = ref("");
                 const editEngIndex = ref(-1);
@@ -15129,7 +15817,11 @@ window.onerror = function(msg, url, line, col, error) {
                     showCustomerGroupModal, customerGroupRules, knownLineGroups, isCustomerGroupLoading, isCustomerGroupSaving,
                     customerGroupMsg, customerGroupErr, fetchCustomerGroupRules, openCustomerGroupModal,
                     addCustomerGroupRule, removeCustomerGroupRule, onCustomerGroupSelectChange,
-                    saveCustomerGroupRulesToCloud, copyCustomerGroupUrl, getAutoMatchedCustomerGroup, saveEngineerEdit, confirmDeleteEngineer,
+                    saveCustomerGroupRulesToCloud, copyCustomerGroupUrl, getAutoMatchedCustomerGroup,
+                    cgSelectedGroupId, cgStatusFilter, cgDatePreset, cgStartDate, cgEndDate, cgSearchQuery, cgReportMode, isCgExporting, cgNotice,
+                    applyCustomerGroupDatePreset, openCustomerGroupsView, customerGroupAllMatchedRows, customerGroupCountMap,
+                    activeSelectedCustomerGroupObj, cgActiveGroupTitle, customerGroupKpi, customerGroupFilteredTickets,
+                    exportCustomerGroupExcel, exportCustomerGroupPdf, saveEngineerEdit, confirmDeleteEngineer,
                     draggingEngIndex, dragOverEngIndex, moveEngineer, onEngDragStart, onEngDrop,
                     engineerAccounts, authEditEngName, authEditForm, getEngineerAccount, openEngAuthEditor, saveEngAuthSettings,
                     selectedTicket, editData, openTicketModal, closeTicketModal, saveTicketModal, getDisplayLogs,
