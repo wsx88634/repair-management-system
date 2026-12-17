@@ -343,6 +343,14 @@ window.onerror = function(msg, url, line, col, error) {
                         <l-icon name="chevron-right" class="w-4 h-4 text-slate-400 group-hover:translate-x-0.5 transition-transform"></l-icon>
                     </button>
 
+                    <button @click="openCustomerGroupModal(); isSidebarOpen = false" class="w-full flex items-center justify-between bg-slate-100/90 hover:bg-sky-50 text-slate-700 hover:text-[#0077B6] border border-slate-200/90 hover:border-sky-200 px-3.5 py-2.5 rounded-xl text-sm font-bold transition-all shadow-2xs active:scale-[0.99] group">
+                        <span class="flex items-center gap-2.5 whitespace-nowrap">
+                            <l-icon name="globe" class="w-4 h-4 text-[#0082C3]"></l-icon>
+                            <span>客戶群組查詢設定</span>
+                        </span>
+                        <l-icon name="chevron-right" class="w-4 h-4 text-slate-400 group-hover:translate-x-0.5 transition-transform"></l-icon>
+                    </button>
+
                     <button @click="openSettingsModal(); isSidebarOpen = false" class="w-full flex items-center justify-between bg-slate-100/90 hover:bg-slate-200/90 text-slate-700 border border-slate-200/90 px-3.5 py-2.5 rounded-xl text-sm font-bold transition-all shadow-2xs active:scale-[0.99] group">
                         <span class="flex items-center gap-2.5 whitespace-nowrap">
                             <l-icon name="sliders" class="w-4 h-4 text-slate-500"></l-icon>
@@ -5773,6 +5781,33 @@ window.onerror = function(msg, url, line, col, error) {
                         </div>
                     </div>
 
+                    <!-- 🌐 客戶進度查詢頁歸屬設定（A+C：預設自動關鍵字歸屬，亦可單筆指定或強制隱藏） -->
+                    <div class="bg-sky-50/70 p-3.5 rounded-xl border border-sky-200/90 space-y-1.5">
+                        <div class="flex items-center justify-between gap-2 flex-wrap">
+                            <label class="label-style text-[#0077B6] font-bold flex items-center gap-1.5">
+                                <l-icon name="globe" class="w-3.5 h-3.5"></l-icon>
+                                客戶進度查詢頁歸屬（status.html）
+                            </label>
+                            <button type="button" @click="openCustomerGroupModal" class="text-[11px] font-extrabold text-[#0082C3] hover:underline">
+                                ⚙️ 管理關鍵字規則
+                            </button>
+                        </div>
+                        <select v-model="editData._publicGroupOverride" class="input-style bg-white text-xs font-bold text-slate-800">
+                            <option value="">✨ 自動判斷（依原進件群組或客戶名稱關鍵字自動歸屬）</option>
+                            <option v-for="r in customerGroupRules.filter(x => x.groupId)" :key="'pub_opt_' + r.groupId" :value="r.groupId">
+                                🌐 指定顯示於：{{ r.groupName || r.groupId }}
+                            </option>
+                            <option value="__HIDE__">🔒 強制隱藏（不顯示於任何客戶查詢頁）</option>
+                        </select>
+                        <div v-if="!editData._publicGroupOverride && getAutoMatchedCustomerGroup(editData)" class="text-[11px] font-bold text-emerald-700 flex items-center gap-1">
+                            <span>✅ 目前自動對應至客戶群組：</span>
+                            <span class="bg-emerald-100 px-2 py-0.5 rounded-full">{{ getAutoMatchedCustomerGroup(editData) }}</span>
+                        </div>
+                        <div v-else-if="editData._publicGroupOverride === '__HIDE__'" class="text-[11px] font-bold text-rose-600">
+                            🔒 此筆單據將不會顯示於任何客戶端查詢網頁與群組「查進度」。
+                        </div>
+                    </div>
+
 
 
                     <!-- 附件圖片 (報價單、故障照片等) -->
@@ -6113,6 +6148,146 @@ window.onerror = function(msg, url, line, col, error) {
                                 <l-icon name="database" class="w-4 h-4"></l-icon> 匯出全域完整資料庫
                             </button>
                         </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 🌐 客戶群組進度查詢與自動歸屬設定 Modal（A+C 作法） -->
+        <div v-if="showCustomerGroupModal" class="fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
+            <div class="bg-white w-full max-w-3xl max-h-[88vh] rounded-2xl shadow-2xl overflow-hidden flex flex-col">
+                <div class="bg-gradient-to-r from-[#0F1B44] to-[#0082C3] px-6 py-4 flex justify-between items-center text-white shrink-0">
+                    <div>
+                        <h2 class="text-lg font-black flex items-center gap-2">
+                            <l-icon name="globe" class="w-5 h-5"></l-icon>
+                            客戶群組進度查詢與自動歸屬設定
+                        </h2>
+                        <p class="text-[11px] text-sky-100 mt-0.5">工程群組報修或手動建單時，客戶名稱命中關鍵字即自動顯示於該客戶專屬查詢頁；亦可在任一叫修單內手動改掛或隱藏。</p>
+                    </div>
+                    <button type="button" @click="showCustomerGroupModal = false" class="text-white/80 hover:text-white bg-white/15 p-1.5 rounded-full">
+                        <l-icon name="x" class="w-4 h-4"></l-icon>
+                    </button>
+                </div>
+
+                <div class="p-5 overflow-y-auto space-y-4 flex-1 custom-scrollbar">
+                    <div v-if="customerGroupMsg" class="bg-emerald-50 border border-emerald-200 text-emerald-800 px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center justify-between">
+                        <span>{{ customerGroupMsg }}</span>
+                        <button type="button" @click="customerGroupMsg = ''" class="text-emerald-600"><l-icon name="x" class="w-3.5 h-3.5"></l-icon></button>
+                    </div>
+                    <div v-if="customerGroupErr" class="bg-rose-50 border border-rose-200 text-rose-700 px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center justify-between">
+                        <span>{{ customerGroupErr }}</span>
+                        <button type="button" @click="customerGroupErr = ''" class="text-rose-500"><l-icon name="x" class="w-3.5 h-3.5"></l-icon></button>
+                    </div>
+
+                    <div class="bg-amber-50/80 border border-amber-200 rounded-xl px-4 py-3 text-xs text-amber-900 space-y-1">
+                        <div class="font-black">💡 新增客戶群組（如 MINI.D）超簡單步驟：</div>
+                        <div>1. 將叫修機器人加入該客戶 LINE 群組，並在群組內發一次 <b>「查進度」</b>，系統就會自動偵測並列出該群組 ID。</div>
+                        <div>2. 在下方點 <b>「＋ 新增客戶群組」</b> 選取該群組、填入客戶關鍵字（用逗號分隔）並按儲存，之後在工程群組報修就會自動同步！</div>
+                    </div>
+
+                    <div v-if="isCustomerGroupLoading" class="py-10 text-center text-xs font-bold text-slate-400">
+                        ⏳ 正在讀取雲端客戶群組清單與歸屬規則...
+                    </div>
+
+                    <div v-else class="space-y-3">
+                        <div
+                            v-for="(rule, idx) in customerGroupRules"
+                            :key="'cgr_' + idx"
+                            class="border border-slate-200 rounded-2xl p-4 bg-slate-50/70 space-y-3"
+                        >
+                            <div class="flex items-center justify-between gap-2 flex-wrap">
+                                <label class="inline-flex items-center gap-2 text-xs font-black text-[#0F1B44] cursor-pointer">
+                                    <input type="checkbox" v-model="rule.enabled" class="w-4 h-4 rounded accent-[#0082C3]" />
+                                    <span>群組 #{{ idx + 1 }}：啟用關鍵字自動歸屬</span>
+                                </label>
+                                <div class="flex items-center gap-1.5">
+                                    <button
+                                        v-if="rule.statusUrl"
+                                        type="button"
+                                        @click="copyCustomerGroupUrl(rule)"
+                                        class="bg-white hover:bg-sky-50 text-[#0077B6] border border-sky-200 px-2.5 py-1 rounded-lg text-[11px] font-extrabold flex items-center gap-1"
+                                    >
+                                        <l-icon name="copy" class="w-3 h-3"></l-icon> 複製查詢連結
+                                    </button>
+                                    <a
+                                        v-if="rule.statusUrl"
+                                        :href="rule.statusUrl"
+                                        target="_blank"
+                                        class="bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-1 rounded-lg text-[11px] font-extrabold flex items-center gap-1"
+                                    >
+                                        <l-icon name="external-link" class="w-3 h-3"></l-icon> 預覽頁面
+                                    </a>
+                                    <button
+                                        type="button"
+                                        @click="removeCustomerGroupRule(idx)"
+                                        class="bg-rose-50 hover:bg-rose-100 text-rose-600 px-2 py-1 rounded-lg text-[11px] font-extrabold"
+                                        title="移除此群組規則"
+                                    >
+                                        <l-icon name="trash-2" class="w-3.5 h-3.5"></l-icon>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                <div>
+                                    <label class="text-[11px] font-extrabold text-slate-600 block mb-1">選擇已偵測 LINE 群組（或手動輸入群組 ID）</label>
+                                    <select
+                                        v-if="knownLineGroups.length > 0"
+                                        v-model="rule.groupId"
+                                        @change="onCustomerGroupSelectChange(rule)"
+                                        class="input-style bg-white text-xs font-bold mb-1.5"
+                                    >
+                                        <option value="">-- 請選擇 LINE 群組（若尚未加機器人可先留空）--</option>
+                                        <option v-for="g in knownLineGroups" :key="'kg_' + g.groupId" :value="g.groupId">
+                                            {{ g.groupName }} ({{ g.groupId.slice(0, 10) }}...)
+                                        </option>
+                                    </select>
+                                    <input
+                                        type="text"
+                                        v-model="rule.groupName"
+                                        placeholder="群組顯示名稱（例：MINI.D 叫修群組）"
+                                        class="input-style bg-white text-xs font-bold"
+                                    />
+                                </div>
+                                <div>
+                                    <label class="text-[11px] font-extrabold text-slate-600 block mb-1">自動歸屬客戶關鍵字（逗號分隔，不分大小寫）</label>
+                                    <textarea
+                                        v-model="rule.keywordsText"
+                                        rows="3"
+                                        placeholder="例：金色三麥, 微兜, PETIT DOUX, 麥漢堡"
+                                        class="input-style bg-white text-xs font-bold resize-none"
+                                    ></textarea>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div v-if="customerGroupRules.length === 0" class="text-center py-8 border border-dashed border-slate-300 rounded-2xl text-xs font-bold text-slate-400">
+                            尚未設定任何客戶群組規則，請點擊下方「＋ 新增客戶群組」建立。
+                        </div>
+                    </div>
+                </div>
+
+                <div class="px-6 py-4 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
+                    <button
+                        type="button"
+                        @click="addCustomerGroupRule"
+                        class="bg-white hover:bg-sky-50 text-[#0077B6] border border-sky-200 px-4 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5"
+                    >
+                        <l-icon name="plus" class="w-4 h-4"></l-icon> 新增客戶群組
+                    </button>
+                    <div class="flex items-center gap-2">
+                        <button type="button" @click="showCustomerGroupModal = false" class="bg-slate-200 hover:bg-slate-300 text-slate-700 px-4 py-2 rounded-xl text-xs font-bold">
+                            關閉
+                        </button>
+                        <button
+                            type="button"
+                            @click="saveCustomerGroupRulesToCloud"
+                            :disabled="isCustomerGroupSaving"
+                            class="bg-gradient-to-r from-[#0F1B44] to-[#0082C3] hover:opacity-95 disabled:opacity-50 text-white px-5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-md"
+                        >
+                            <l-icon :name="isCustomerGroupSaving ? 'refresh-cw' : 'save'" class="w-4 h-4" :class="isCustomerGroupSaving ? 'animate-spin' : ''"></l-icon>
+                            {{ isCustomerGroupSaving ? '儲存中...' : '儲存規則至雲端' }}
+                        </button>
                     </div>
                 </div>
             </div>
@@ -6540,6 +6715,149 @@ window.onerror = function(msg, url, line, col, error) {
                 };
 
                 const showEngModal = ref(false);
+                const showCustomerGroupModal = ref(false);
+                const customerGroupRules = ref([]);
+                const knownLineGroups = ref([]);
+                const isCustomerGroupLoading = ref(false);
+                const isCustomerGroupSaving = ref(false);
+                const customerGroupMsg = ref('');
+                const customerGroupErr = ref('');
+
+                const hydrateCustomerGroupRules = (rulesArr) => {
+                    return (Array.isArray(rulesArr) ? rulesArr : []).map(r => ({
+                        groupId: String(r.groupId || '').trim(),
+                        groupName: String(r.groupName || '').trim(),
+                        keywords: Array.isArray(r.keywords) ? r.keywords : [],
+                        keywordsText: Array.isArray(r.keywords) ? r.keywords.join(', ') : String(r.keywords || ''),
+                        enabled: r.enabled !== false,
+                        statusUrl: String(r.statusUrl || '')
+                    }));
+                };
+
+                const fetchCustomerGroupRules = async (silent = true) => {
+                    if (!apiUrl.value || !adminAuthToken.value) return;
+                    if (!silent) isCustomerGroupLoading.value = true;
+                    customerGroupErr.value = '';
+                    try {
+                        const res = await fetchWithRetry(`${apiUrl.value}?action=getCustomerGroupRules&token=${encodeURIComponent(adminAuthToken.value)}&t=${Date.now()}`, {
+                            method: 'GET', redirect: 'follow', mode: 'cors', credentials: 'omit'
+                        }, 1, 500, 15000);
+                        const txt = await res.text();
+                        if (txt.trim().startsWith('<')) return;
+                        const data = JSON.parse(txt);
+                        if (data && data.status === 'success') {
+                            customerGroupRules.value = hydrateCustomerGroupRules(data.rules);
+                            knownLineGroups.value = Array.isArray(data.knownGroups) ? data.knownGroups : [];
+                        }
+                    } catch (err) {
+                        if (!silent) customerGroupErr.value = '讀取客戶群組設定失敗（請確認已部署最新版 Code.gs）：' + (err.message || err);
+                    } finally {
+                        isCustomerGroupLoading.value = false;
+                    }
+                };
+
+                const openCustomerGroupModal = () => {
+                    showCustomerGroupModal.value = true;
+                    customerGroupMsg.value = '';
+                    customerGroupErr.value = '';
+                    fetchCustomerGroupRules(false);
+                };
+
+                const addCustomerGroupRule = () => {
+                    customerGroupRules.value.push({
+                        groupId: '',
+                        groupName: '',
+                        keywords: [],
+                        keywordsText: '',
+                        enabled: true,
+                        statusUrl: ''
+                    });
+                };
+
+                const removeCustomerGroupRule = (idx) => {
+                    customerGroupRules.value.splice(idx, 1);
+                };
+
+                const onCustomerGroupSelectChange = (rule) => {
+                    const matched = knownLineGroups.value.find(g => g.groupId === rule.groupId);
+                    if (matched) {
+                        if (!rule.groupName) rule.groupName = matched.groupName;
+                        rule.statusUrl = matched.statusUrl || '';
+                        if (!rule.keywordsText) {
+                            if (/金色三麥/.test(matched.groupName)) rule.keywordsText = '金色三麥, 微兜, PETIT DOUX, 麥漢堡';
+                            else if (/卡啡那|咖啡那|caffaina/i.test(matched.groupName)) rule.keywordsText = '卡啡那, 咖啡那, CAFFAINA';
+                            else if (/mini\.?\s*d/i.test(matched.groupName)) rule.keywordsText = 'MINI.D, MINI D, MINID';
+                        }
+                    }
+                };
+
+                const saveCustomerGroupRulesToCloud = async () => {
+                    if (!apiUrl.value || !adminAuthToken.value) {
+                        customerGroupErr.value = '尚未連線雲端 GAS API，無法儲存。';
+                        return;
+                    }
+                    isCustomerGroupSaving.value = true;
+                    customerGroupMsg.value = '';
+                    customerGroupErr.value = '';
+                    try {
+                        const payloadRules = customerGroupRules.value.map(r => ({
+                            groupId: String(r.groupId || '').trim(),
+                            groupName: String(r.groupName || '').trim(),
+                            keywords: String(r.keywordsText || '').split(/[,，、\n]+/).map(k => k.trim()).filter(Boolean),
+                            enabled: r.enabled !== false
+                        })).filter(r => r.groupId || r.groupName);
+
+                        const res = await fetchWithRetry(apiUrl.value, {
+                            method: 'POST', redirect: 'follow', mode: 'cors', credentials: 'omit',
+                            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                            body: JSON.stringify({
+                                action: 'saveCustomerGroupRules',
+                                token: adminAuthToken.value,
+                                rules: payloadRules
+                            })
+                        }, 1, 600, 15000);
+                        const txt = await res.text();
+                        if (txt.trim().startsWith('<')) throw new Error('雲端尚未部署最新版 Code.gs');
+                        const data = JSON.parse(txt);
+                        if (!data || data.status !== 'success') throw new Error((data && data.message) || '儲存失敗');
+                        customerGroupRules.value = hydrateCustomerGroupRules(data.rules);
+                        customerGroupMsg.value = '✅ 已成功儲存客戶群組自動歸屬規則至雲端，立即生效！';
+                    } catch (err) {
+                        customerGroupErr.value = '儲存失敗：' + (err.message || err);
+                    } finally {
+                        isCustomerGroupSaving.value = false;
+                    }
+                };
+
+                const copyCustomerGroupUrl = async (rule) => {
+                    if (!rule || !rule.statusUrl) return;
+                    try {
+                        await navigator.clipboard.writeText(rule.statusUrl);
+                        customerGroupMsg.value = `📋 已複製「${rule.groupName || rule.groupId}」專屬查詢連結！`;
+                    } catch (e) {
+                        window.prompt('請複製此客戶群組專屬查詢連結：', rule.statusUrl);
+                    }
+                };
+
+                const getAutoMatchedCustomerGroup = (ticket) => {
+                    if (!ticket) return '';
+                    const dStr = String(ticket.details || '');
+                    const gidMatch = dStr.match(/\[GID:([^\]]+)\]/);
+                    if (gidMatch) {
+                        const found = customerGroupRules.value.find(r => r.groupId && r.groupId === gidMatch[1]);
+                        if (found) return `${found.groupName || found.groupId}（原群組報修）`;
+                    }
+                    const custLow = String(ticket.customer || '').trim().toLowerCase();
+                    if (!custLow) return '';
+                    for (const r of customerGroupRules.value) {
+                        if (r.enabled === false || !r.groupId) continue;
+                        const kws = Array.isArray(r.keywords) ? r.keywords : String(r.keywordsText || '').split(/[,，、\n]+/).map(k => k.trim()).filter(Boolean);
+                        if (kws.some(kw => kw && custLow.includes(kw.toLowerCase()))) {
+                            return `${r.groupName || r.groupId}（關鍵字自動歸屬）`;
+                        }
+                    }
+                    return '';
+                };
                 const newEngName = ref("");
                 const editEngIndex = ref(-1);
                 const editEngName = ref("");
@@ -7673,6 +7991,14 @@ window.onerror = function(msg, url, line, col, error) {
                     if (!copy.logs || !Array.isArray(copy.logs)) {
                         copy.logs = (ticket.logs && Array.isArray(ticket.logs)) ? [...ticket.logs] : [];
                     }
+                    const dStr = String(copy.details || '');
+                    if (dStr.includes('[PUBLIC_HIDE]')) {
+                        copy._publicGroupOverride = '__HIDE__';
+                    } else {
+                        const pubM = dStr.match(/\[PUBLIC_GID:([^\]]+)\]/);
+                        copy._publicGroupOverride = pubM ? pubM[1].trim() : '';
+                    }
+                    if (!customerGroupRules.value.length) fetchCustomerGroupRules(true);
                     editData.value = copy;
                 };
                 const closeTicketModal = () => { selectedTicket.value = null; };
@@ -7705,7 +8031,22 @@ window.onerror = function(msg, url, line, col, error) {
                             addTicketLog(editData.value, '完修紀錄', `更新完修日期為 ${editData.value.completedDate}`, '管理設定');
                         }
 
-                        tickets.value[index] = { ...editData.value };
+                        // 寫回客戶查詢頁歸屬標記（[PUBLIC_HIDE] / [PUBLIC_GID:xxx]）
+                        let cleanedDetails = String(editData.value.details || '')
+                            .replace(/\n?\[PUBLIC_HIDE\]/g, '')
+                            .replace(/\n?\[PUBLIC_GID:[^\]]+\]/g, '')
+                            .trimEnd();
+                        const pubOverride = String(editData.value._publicGroupOverride || '').trim();
+                        if (pubOverride === '__HIDE__') {
+                            cleanedDetails = cleanedDetails ? `${cleanedDetails}\n[PUBLIC_HIDE]` : '[PUBLIC_HIDE]';
+                        } else if (pubOverride) {
+                            cleanedDetails = cleanedDetails ? `${cleanedDetails}\n[PUBLIC_GID:${pubOverride}]` : `[PUBLIC_GID:${pubOverride}]`;
+                        }
+                        editData.value.details = cleanedDetails;
+                        const savePayload = { ...editData.value };
+                        delete savePayload._publicGroupOverride;
+
+                        tickets.value[index] = savePayload;
                     }
                     closeTicketModal();
                     await saveData();
@@ -14784,7 +15125,11 @@ window.onerror = function(msg, url, line, col, error) {
                     statuses, engineers, tickets, formData, getTickets, getStatusColor, normalizeStatus, handleDateAndStatus,
                     isOverdue, onDragStart, onDrop, handleAddTicket, unassignedTickets,
                     onFormDetailsInput, onFormIssueInput, onEditDetailsInput, onEditIssueInput,
-                    showEngModal, newEngName, editEngIndex, editEngName, addEngineer, startEditEngineer, saveEngineerEdit, confirmDeleteEngineer,
+                    showEngModal, newEngName, editEngIndex, editEngName, addEngineer, startEditEngineer,
+                    showCustomerGroupModal, customerGroupRules, knownLineGroups, isCustomerGroupLoading, isCustomerGroupSaving,
+                    customerGroupMsg, customerGroupErr, fetchCustomerGroupRules, openCustomerGroupModal,
+                    addCustomerGroupRule, removeCustomerGroupRule, onCustomerGroupSelectChange,
+                    saveCustomerGroupRulesToCloud, copyCustomerGroupUrl, getAutoMatchedCustomerGroup, saveEngineerEdit, confirmDeleteEngineer,
                     draggingEngIndex, dragOverEngIndex, moveEngineer, onEngDragStart, onEngDrop,
                     engineerAccounts, authEditEngName, authEditForm, getEngineerAccount, openEngAuthEditor, saveEngAuthSettings,
                     selectedTicket, editData, openTicketModal, closeTicketModal, saveTicketModal, getDisplayLogs,

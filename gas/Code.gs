@@ -364,6 +364,113 @@ function saveLineGroupNameMapping(sysSheet, groupId, groupName) {
   }
 }
 
+/**
+ * 取得客戶群組自動歸屬規則（支援 A+C：關鍵字自動歸屬 + 單筆手動指定/隱藏）
+ */
+function getCustomerGroupRules(sysSheet) {
+  const groupMap = getLineGroupNamesMap(sysSheet);
+  const lockedEngId = String(getSystemSetting(sysSheet, "LOCKED_ENGINEER_GROUP_ID") || ENGINEER_GROUP_ID || "").trim();
+  let saved = null;
+  try {
+    const raw = getSystemSetting(sysSheet, "CUSTOMER_GROUP_RULES");
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) saved = parsed;
+    }
+  } catch (e) {}
+
+  if (saved) {
+    return saved.map(r => {
+      const gid = String(r.groupId || "").trim();
+      const gname = String(r.groupName || groupMap[gid] || "").trim();
+      const kws = Array.isArray(r.keywords)
+        ? r.keywords.map(k => String(k || "").trim()).filter(Boolean)
+        : String(r.keywords || "").split(/[,，、\n]+/).map(k => k.trim()).filter(Boolean);
+      return {
+        groupId: gid,
+        groupName: gname,
+        keywords: kws,
+        enabled: r.enabled !== false,
+        statusUrl: gid ? buildGroupStatusUrl(gid) : ""
+      };
+    }).filter(r => r.groupId || r.groupName);
+  }
+
+  // 尚未儲存自訂規則時，自動從已知的 LINE 客戶群組建立智慧預設規則
+  const defaults = [];
+  Object.keys(groupMap).forEach(gid => {
+    if (!gid || gid === lockedEngId) return;
+    const gname = String(groupMap[gid] || "").trim();
+    if (!gname) return;
+    let kws = [];
+    if (/金色三麥/.test(gname)) kws = ["金色三麥", "微兜", "PETIT DOUX", "麥漢堡"];
+    else if (/卡啡那|咖啡那|caffaina/i.test(gname)) kws = ["卡啡那", "咖啡那", "CAFFAINA"];
+    else if (/mini\.?\s*d/i.test(gname)) kws = ["MINI.D", "MINI D", "MINID"];
+    defaults.push({
+      groupId: gid,
+      groupName: gname,
+      keywords: kws,
+      enabled: kws.length > 0,
+      statusUrl: buildGroupStatusUrl(gid)
+    });
+  });
+  return defaults;
+}
+
+/**
+ * 判斷單筆叫修單是否應顯示於指定客戶群組的查詢系統（status.html 與群組「查進度」共用）
+ * 優先序：1. [PUBLIC_HIDE] 強制隱藏 → 2. [PUBLIC_GID:xxx] 單筆手動指定 → 3. 原客戶群組 LINE 進件 → 4. 關鍵字自動歸屬
+ */
+function doesTicketRowBelongToCustomerGroup(row, targetGroupId, targetGroupName, rules, lockedEngGroupId) {
+  if (!row || !row[0] || !targetGroupId) return false;
+  const detailsStr = String(row[10] || "");
+
+  // 1. 單筆強制隱藏
+  if (detailsStr.indexOf("[PUBLIC_HIDE]") !== -1) return false;
+
+  // 2. 單筆手動指定公開群組（選項 C）
+  const explicitMatch = detailsStr.match(/\[PUBLIC_GID:([^\]]+)\]/);
+  if (explicitMatch) {
+    return String(explicitMatch[1] || "").trim() === targetGroupId;
+  }
+
+  // 3. 原客戶群組 LINE 直接進件
+  const nameTag = (targetGroupName && targetGroupName !== "客戶群組") ? ("【LINE 自動進件｜" + targetGroupName + "】") : "";
+  const gidTag = "[GID:" + targetGroupId + "]";
+  if ((nameTag && detailsStr.indexOf(nameTag) !== -1) || detailsStr.indexOf(gidTag) !== -1) {
+    return true;
+  }
+
+  // 4. 關鍵字自動歸屬（選項 A：僅針對工程群組報修或手動建單，不跨搶其他客戶群組原單）
+  const sourceGidMatch = detailsStr.match(/\[GID:([^\]]+)\]/);
+  if (sourceGidMatch) {
+    const srcGid = String(sourceGidMatch[1] || "").trim();
+    if (srcGid && srcGid !== targetGroupId && (!lockedEngGroupId || srcGid !== lockedEngGroupId)) {
+      return false;
+    }
+  }
+
+  const rule = (rules || []).find(r => r && r.enabled !== false && String(r.groupId || "").trim() === targetGroupId);
+  if (!rule || !Array.isArray(rule.keywords) || rule.keywords.length === 0) return false;
+
+  const customerLow = String(row[2] || "").trim().toLowerCase();
+  if (!customerLow) return false;
+  const matchedKw = rule.keywords.some(kw => {
+    const k = String(kw || "").trim().toLowerCase();
+    return k && customerLow.indexOf(k) !== -1;
+  });
+  if (!matchedKw) return false;
+
+  // 避免過度撈出陳年舊封存單：所有「未完修／進行中」或「2026-12-01 起之近期單」皆自動納入
+  const rawStatus = String(row[6] || "未執行").trim();
+  const isArchived = row[9] === true || row[9] === "TRUE";
+  const reportTime = row[1] ? formatDateOnly(row[1]) : "";
+  const isDone = rawStatus === "完修" || rawStatus === "取消叫修";
+  if (!isArchived && !isDone) return true;
+  if (reportTime && reportTime >= "2026-12-01") return true;
+  return false;
+}
+
 function mapTicketRowToPublicStatus(row) {
   const id = String(row[0] || "").trim();
   const reportTime = row[1] ? formatDateOnly(row[1]) : "";
@@ -443,15 +550,14 @@ function doGet(e) {
         let groupName = groupMap[g] || getLineGroupName(g) || "";
         if (groupName && groupMap[g] !== groupName) saveLineGroupNameMapping(sysSheet, g, groupName);
 
+        const rules = getCustomerGroupRules(sysSheet);
+        const lockedEngId = String(getSystemSetting(sysSheet, "LOCKED_ENGINEER_GROUP_ID") || ENGINEER_GROUP_ID || "").trim();
         const tData = ticketSheet.getDataRange().getValues();
         const matched = [];
-        const nameTag = groupName ? ("【LINE 自動進件｜" + groupName + "】") : "";
-        const gidTag = "[GID:" + g + "]";
         for (let i = tData.length - 1; i >= 1; i--) {
           const row = tData[i];
           if (!row[0]) continue;
-          const detailsStr = String(row[10] || "");
-          if ((nameTag && detailsStr.indexOf(nameTag) !== -1) || detailsStr.indexOf(gidTag) !== -1) {
+          if (doesTicketRowBelongToCustomerGroup(row, g, groupName, rules, lockedEngId)) {
             matched.push(mapTicketRowToPublicStatus(row));
             if (matched.length >= 80) break;
           }
@@ -617,6 +723,29 @@ function doGet(e) {
         });
       }
       return respondJSON({ status: "success", quotes: quotes });
+    } catch (err) {
+      return respondJSON({ status: "error", message: err.toString() });
+    }
+  }
+
+  if (action === "getCustomerGroupRules") {
+    try {
+      const { sysSheet } = getDbSheets();
+      const auth = verifyAuthToken(token, sysSheet);
+      if (!auth.ok || auth.role !== "admin") {
+        return respondJSON({ status: "unauthorized", message: "未授權存取，請先登入管理者帳號" });
+      }
+      const rules = getCustomerGroupRules(sysSheet);
+      const groupMap = getLineGroupNamesMap(sysSheet);
+      const lockedEngId = String(getSystemSetting(sysSheet, "LOCKED_ENGINEER_GROUP_ID") || ENGINEER_GROUP_ID || "").trim();
+      const knownGroups = Object.keys(groupMap)
+        .filter(gid => gid && gid !== lockedEngId)
+        .map(gid => ({
+          groupId: gid,
+          groupName: String(groupMap[gid] || ""),
+          statusUrl: buildGroupStatusUrl(gid)
+        }));
+      return respondJSON({ status: "success", rules: rules, knownGroups: knownGroups });
     } catch (err) {
       return respondJSON({ status: "error", message: err.toString() });
     }
@@ -1287,6 +1416,25 @@ function doPost(e) {
       return respondJSON({ status: "success", id: targetId, message: "已從報價單歷史庫刪除" });
     }
 
+    // 0.94 客戶群組進度查詢：儲存自動歸屬關鍵字規則 (saveCustomerGroupRules)
+    if (body.action === "saveCustomerGroupRules" && Array.isArray(body.rules)) {
+      const cleaned = body.rules.map(r => {
+        const gid = String(r.groupId || "").trim();
+        const gname = String(r.groupName || "").trim();
+        const kws = Array.isArray(r.keywords)
+          ? r.keywords.map(k => String(k || "").trim()).filter(Boolean)
+          : String(r.keywords || "").split(/[,，、\n]+/).map(k => k.trim()).filter(Boolean);
+        return {
+          groupId: gid,
+          groupName: gname,
+          keywords: kws,
+          enabled: r.enabled !== false
+        };
+      }).filter(r => r.groupId || r.groupName);
+      saveSystemSetting(sysSheet, "CUSTOMER_GROUP_RULES", JSON.stringify(cleaned));
+      return respondJSON({ status: "success", rules: getCustomerGroupRules(sysSheet), message: "客戶群組自動歸屬規則已儲存" });
+    }
+
     // 0.937 藥片管理：全量匯入／還原藥片客戶資料 (saveTabletClientsAll)
     if (body.action === "saveTabletClientsAll" && Array.isArray(body.clients)) {
       const { tabletSheet } = getTabletClientsSheet(ss);
@@ -1845,15 +1993,14 @@ function handleLineEvents(events, ticketSheet, sysSheet, ss) {
         const grpName = getLineGroupName(sourceGroupId) || getLineGroupNamesMap(sysSheet)[sourceGroupId] || "客戶群組";
         if (grpName && grpName !== "客戶群組") saveLineGroupNameMapping(sysSheet, sourceGroupId, grpName);
         const statusUrl = buildGroupStatusUrl(sourceGroupId);
+        const rules = getCustomerGroupRules(sysSheet);
+        const lockedEngId = String(getSystemSetting(sysSheet, "LOCKED_ENGINEER_GROUP_ID") || ENGINEER_GROUP_ID || "").trim();
         const tData = ticketSheet.getDataRange().getValues();
-        const nameTag = "【LINE 自動進件｜" + grpName + "】";
-        const gidTag = "[GID:" + sourceGroupId + "]";
         const activeList = [];
         for (let r = tData.length - 1; r >= 1; r--) {
           const row = tData[r];
           if (!row[0]) continue;
-          const dStr = String(row[10] || "");
-          if ((grpName !== "客戶群組" && dStr.indexOf(nameTag) !== -1) || dStr.indexOf(gidTag) !== -1) {
+          if (doesTicketRowBelongToCustomerGroup(row, sourceGroupId, grpName, rules, lockedEngId)) {
             const pub = mapTicketRowToPublicStatus(row);
             if (!pub.isArchived && pub.stageCode !== 4 && pub.stageCode !== 0) {
               activeList.push(pub);
