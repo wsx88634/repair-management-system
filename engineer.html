@@ -2325,7 +2325,7 @@ window.onerror = function(msg, url, line, col, error) {
                 const myCompletedTickets = computed(() => {
                     if (!currentEngineer.value) return [];
                     return tickets.value
-                        .filter(t => isSameEngineer(t.engineer, currentEngineer.value) && normalizeStatus(t.status) === '完修')
+                        .filter(t => isSameEngineer(t.engineer, currentEngineer.value) && !t.isArchived && normalizeStatus(t.status) === '完修')
                         .sort((a, b) => String(b.completedDate || b.reportTime || '').localeCompare(String(a.completedDate || a.reportTime || '')));
                 });
                 const filteredMyCompletedTickets = computed(() => {
