@@ -1087,6 +1087,13 @@ function doPost(e) {
           }
         }
       }
+      const stVal = String(t.status || "未執行").trim();
+      let compDateVal = String(t.completedDate || "").trim();
+      if (stVal === "完修" || stVal === "取消叫修") {
+        if (!compDateVal) compDateVal = formatDateOnly(new Date());
+      } else {
+        compDateVal = "";
+      }
       const rowData = [
         targetId,
         t.reportTime || "",
@@ -1094,8 +1101,8 @@ function doPost(e) {
         t.model || "",
         t.engineer || "未指派",
         t.slaDays || 5,
-        t.status || "未執行",
-        t.completedDate || "",
+        stVal,
+        compDateVal,
         t.quoteState || "",
         t.isArchived ? true : false,
         t.details || "",

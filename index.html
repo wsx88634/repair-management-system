@@ -884,6 +884,16 @@ window.onerror = function(msg, url, line, col, error) {
                                     </button>
                                 </div>
 
+                                <button
+                                    v-if="ticket.quoteState === '同意報價'"
+                                    type="button"
+                                    @click="completeQuotedTicket(ticket)"
+                                    class="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-2 rounded-xl text-xs font-extrabold shadow-sm transition-colors whitespace-nowrap"
+                                    title="將此筆同意報價案件轉為完修，並自動壓上今日完修日期"
+                                >
+                                    <l-icon name="check-circle-2" class="w-3.5 h-3.5"></l-icon> 轉完修
+                                </button>
+
                                 <button @click="openTicketModal(ticket)" class="flex items-center gap-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 px-3 py-2 rounded-xl text-xs font-bold shadow-2xs transition-colors whitespace-nowrap">
                                     <l-icon name="edit-3" class="w-3.5 h-3.5 text-blue-600"></l-icon> 編輯詳情/備註
                                 </button>
@@ -8522,16 +8532,32 @@ window.onerror = function(msg, url, line, col, error) {
                     }
                 };
 
+                const completeQuotedTicket = async (ticket) => {
+                    if (!ticket || !ticket.id) return;
+                    const index = tickets.value.findIndex(t => t.id === ticket.id);
+                    if (index === -1) return;
+                    const updated = { ...tickets.value[index], status: '完修' };
+                    handleDateAndStatus(updated, '完修');
+                    addTicketLog(updated, '完修紀錄', `由「報價（同意報價）」轉為「完修」 (完修日: ${updated.completedDate})`, '報價追蹤');
+                    tickets.value.splice(index, 1, updated);
+                    try {
+                        await syncSingleTicketToCloud(updated);
+                    } catch (e) {
+                        await saveData();
+                    }
+                };
+
                 const handleDateAndStatus = (ticket, newStatus) => {
-                    if (["完修", "取消叫修"].includes(newStatus)) {
-                        if (!ticket.completedDate) {
+                    const st = normalizeStatus(newStatus);
+                    if (["完修", "取消叫修"].includes(st)) {
+                        if (!String(ticket.completedDate || '').trim()) {
                             const d = new Date();
                             ticket.completedDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
                         }
                     } else {
                         ticket.completedDate = '';
                     }
-                    if (newStatus === "報價" && !ticket.quoteState) {
+                    if (st === "報價" && !ticket.quoteState) {
                         ticket.quoteState = "未報價";
                     }
                 };
@@ -15810,7 +15836,7 @@ window.onerror = function(msg, url, line, col, error) {
                 return {
                     isAdminAuthenticated, adminLoginPwd, showAdminLoginPwd, adminLoginError, isAdminLoggingIn, submitAdminLogin, adminLogout,
                     pwaInstallPrompt, triggerPwaInstall,
-                    statuses, engineers, tickets, formData, getTickets, getStatusColor, normalizeStatus, handleDateAndStatus,
+                    statuses, engineers, tickets, formData, getTickets, getStatusColor, normalizeStatus, completeQuotedTicket, handleDateAndStatus,
                     isOverdue, onDragStart, onDrop, handleAddTicket, unassignedTickets,
                     onFormDetailsInput, onFormIssueInput, onEditDetailsInput, onEditIssueInput,
                     showEngModal, newEngName, editEngIndex, editEngName, addEngineer, startEditEngineer,

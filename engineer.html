@@ -1976,15 +1976,16 @@ window.onerror = function(msg, url, line, col, error) {
                 };
 
                 const handleDateAndStatus = (ticket, newStatus) => {
-                    if (["完修", "取消叫修"].includes(newStatus)) {
-                        if (!ticket.completedDate) {
+                    const st = normalizeStatus(newStatus);
+                    if (["完修", "取消叫修"].includes(st)) {
+                        if (!String(ticket.completedDate || '').trim()) {
                             const d = new Date();
                             ticket.completedDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
                         }
                     } else {
                         ticket.completedDate = '';
                     }
-                    if (newStatus === "報價" && !ticket.quoteState) {
+                    if (st === "報價" && !ticket.quoteState) {
                         ticket.quoteState = "未報價";
                     }
                 };
@@ -2395,7 +2396,7 @@ window.onerror = function(msg, url, line, col, error) {
 
                 // 快捷改狀態 & 詳情編輯
                 const quickChangeStatus = (ticket, newStatus) => {
-                    if (ticket.engineer !== currentEngineer.value) return;
+                    if (!isSameEngineer(ticket.engineer, currentEngineer.value)) return;
                     confirmDialog.title = `確認變更狀態為「${newStatus}」`;
                     confirmDialog.message = `客戶：${ticket.customer}\n機型：${ticket.model || '未填寫'}\n\n確定要將此案件移至「${newStatus}」嗎？`;
                     confirmDialog.isWarning = false;
