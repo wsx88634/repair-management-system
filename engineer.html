@@ -25,6 +25,8 @@
     <!-- html2canvas & jsPDF (電子工單正式 A4 PDF 合成用) -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+    <!-- QRCode.js (客戶現場掃碼下載電子工單 PDF 用) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 
     <!-- 庫存與單據資料皆於工程師登入驗證後從 GAS 雲端安全載入 -->
 
@@ -214,29 +216,34 @@ window.onerror = function(msg, url, line, col, error) {
                 </div>
             </header>
 
-            <!-- 5 大分頁導覽列 (桌面與平板頂部顯示，手機底部固定顯示) -->
-            <nav class="hidden md:grid grid-cols-5 gap-2 bg-white p-2 rounded-2xl shadow-sm border border-slate-200/80">
-                <button @click="activeTab = 'todo'" class="py-2.5 px-2.5 rounded-xl text-sm font-extrabold flex items-center justify-center gap-1.5 transition-all" :class="activeTab === 'todo' ? 'bg-gradient-to-r from-[#132356] to-[#009CE0] text-white shadow-md shadow-[#132356]/20' : 'text-slate-600 hover:bg-slate-100'">
-                    <l-icon name="clipboard-list" class="w-4 h-4"></l-icon>
-                    <span>我的待辦</span>
-                    <span class="text-xs px-1.5 py-0.5 rounded-full" :class="activeTab === 'todo' ? 'bg-white/20 text-white' : 'bg-sky-100 text-[#132356]'">{{ myTodoTickets.length }}</span>
+            <!-- 6 大分頁導覽列 (桌面與平板頂部顯示，手機底部固定顯示) -->
+            <nav class="hidden md:grid grid-cols-6 gap-1.5 bg-white p-2 rounded-2xl shadow-sm border border-slate-200/80">
+                <button @click="activeTab = 'todo'" class="py-2.5 px-2 rounded-xl text-xs lg:text-sm font-extrabold flex items-center justify-center gap-1 transition-all" :class="activeTab === 'todo' ? 'bg-gradient-to-r from-[#132356] to-[#009CE0] text-white shadow-md shadow-[#132356]/20' : 'text-slate-600 hover:bg-slate-100'">
+                    <l-icon name="clipboard-list" class="w-4 h-4 shrink-0"></l-icon>
+                    <span>待辦</span>
+                    <span class="text-[11px] px-1.5 py-0.5 rounded-full" :class="activeTab === 'todo' ? 'bg-white/20 text-white' : 'bg-sky-100 text-[#132356]'">{{ myTodoTickets.length }}</span>
                 </button>
-                <button @click="activeTab = 'quote'" class="py-2.5 px-2.5 rounded-xl text-sm font-extrabold flex items-center justify-center gap-1.5 transition-all" :class="activeTab === 'quote' ? 'bg-purple-600 text-white shadow-md shadow-purple-600/20' : 'text-slate-600 hover:bg-slate-100'">
-                    <l-icon name="file-spreadsheet" class="w-4 h-4"></l-icon>
-                    <span>我的報價</span>
-                    <span class="text-xs px-1.5 py-0.5 rounded-full" :class="activeTab === 'quote' ? 'bg-white/20 text-white' : 'bg-purple-100 text-purple-700'">{{ myQuotingTickets.length }}</span>
+                <button @click="activeTab = 'quote'" class="py-2.5 px-2 rounded-xl text-xs lg:text-sm font-extrabold flex items-center justify-center gap-1 transition-all" :class="activeTab === 'quote' ? 'bg-purple-600 text-white shadow-md shadow-purple-600/20' : 'text-slate-600 hover:bg-slate-100'">
+                    <l-icon name="file-spreadsheet" class="w-4 h-4 shrink-0"></l-icon>
+                    <span>報價</span>
+                    <span class="text-[11px] px-1.5 py-0.5 rounded-full" :class="activeTab === 'quote' ? 'bg-white/20 text-white' : 'bg-purple-100 text-purple-700'">{{ myQuotingTickets.length }}</span>
                 </button>
-                <button @click="activeTab = 'history'" class="py-2.5 px-2.5 rounded-xl text-sm font-extrabold flex items-center justify-center gap-1.5 transition-all" :class="activeTab === 'history' ? 'bg-[#009CE0] text-white shadow-md shadow-[#009CE0]/25' : 'text-slate-600 hover:bg-slate-100'">
-                    <l-icon name="search" class="w-4 h-4"></l-icon>
-                    <span>歷史查詢</span>
+                <button @click="activeTab = 'completed'" class="py-2.5 px-2 rounded-xl text-xs lg:text-sm font-extrabold flex items-center justify-center gap-1 transition-all" :class="activeTab === 'completed' ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/20' : 'text-slate-600 hover:bg-slate-100'">
+                    <l-icon name="check-circle-2" class="w-4 h-4 shrink-0"></l-icon>
+                    <span>已完修</span>
+                    <span class="text-[11px] px-1.5 py-0.5 rounded-full" :class="activeTab === 'completed' ? 'bg-white/20 text-white' : 'bg-emerald-100 text-emerald-700'">{{ myCompletedTickets.length }}</span>
                 </button>
-                <button @click="openEngInventoryTab" class="py-2.5 px-2.5 rounded-xl text-sm font-extrabold flex items-center justify-center gap-1.5 transition-all" :class="activeTab === 'inventory' ? 'bg-orange-600 text-white shadow-md shadow-orange-600/20' : 'text-slate-600 hover:bg-slate-100'">
-                    <l-icon name="boxes" class="w-4 h-4"></l-icon>
+                <button @click="activeTab = 'history'" class="py-2.5 px-2 rounded-xl text-xs lg:text-sm font-extrabold flex items-center justify-center gap-1 transition-all" :class="activeTab === 'history' ? 'bg-[#009CE0] text-white shadow-md shadow-[#009CE0]/25' : 'text-slate-600 hover:bg-slate-100'">
+                    <l-icon name="search" class="w-4 h-4 shrink-0"></l-icon>
+                    <span>歷史</span>
+                </button>
+                <button @click="openEngInventoryTab" class="py-2.5 px-2 rounded-xl text-xs lg:text-sm font-extrabold flex items-center justify-center gap-1 transition-all" :class="activeTab === 'inventory' ? 'bg-orange-600 text-white shadow-md shadow-orange-600/20' : 'text-slate-600 hover:bg-slate-100'">
+                    <l-icon name="boxes" class="w-4 h-4 shrink-0"></l-icon>
                     <span>查庫存</span>
                 </button>
-                <button @click="activeTab = 'stats'" class="py-2.5 px-2.5 rounded-xl text-sm font-extrabold flex items-center justify-center gap-1.5 transition-all" :class="activeTab === 'stats' ? 'bg-[#132356] text-white shadow-md shadow-[#132356]/20' : 'text-slate-600 hover:bg-slate-100'">
-                    <l-icon name="bar-chart-3" class="w-4 h-4"></l-icon>
-                    <span>我的績效</span>
+                <button @click="activeTab = 'stats'" class="py-2.5 px-2 rounded-xl text-xs lg:text-sm font-extrabold flex items-center justify-center gap-1 transition-all" :class="activeTab === 'stats' ? 'bg-[#132356] text-white shadow-md shadow-[#132356]/20' : 'text-slate-600 hover:bg-slate-100'">
+                    <l-icon name="bar-chart-3" class="w-4 h-4 shrink-0"></l-icon>
+                    <span>績效</span>
                 </button>
             </nav>
 
@@ -410,7 +417,10 @@ window.onerror = function(msg, url, line, col, error) {
                         <div class="pt-2 border-t border-slate-100 flex items-center justify-between gap-2 flex-wrap">
                             <div class="flex items-center gap-1.5 flex-wrap">
                                 <button @click="openEwoModal(ticket)" class="bg-gradient-to-r from-[#0F1B44] to-[#0082C3] hover:opacity-95 text-white px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1 shadow-sm active:scale-95">
-                                    <l-icon name="file-signature" class="w-3.5 h-3.5"></l-icon> 電子工單
+                                    <l-icon name="file-signature" class="w-3.5 h-3.5"></l-icon> 電子工單<span v-if="getTicketEwoRecords(ticket).length > 0"> ({{ getTicketEwoRecords(ticket).length }})</span>
+                                </button>
+                                <button v-if="getTicketPdfAttachments(ticket).length > 0" type="button" @click="openQrModalForTicket(ticket)" class="bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 px-3 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1">
+                                    <l-icon name="qr-code" class="w-3.5 h-3.5"></l-icon> QR 碼
                                 </button>
                                 <button @click="openTicketModal(ticket)" class="bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1">
                                     <l-icon name="edit-3" class="w-3.5 h-3.5"></l-icon> 編輯備註 / 附件
@@ -430,6 +440,99 @@ window.onerror = function(msg, url, line, col, error) {
                     <div v-if="myQuotingTickets.length === 0" class="bg-white rounded-2xl border border-slate-200 p-12 text-center space-y-2">
                         <l-icon name="file-spreadsheet" class="w-8 h-8 text-slate-300 mx-auto"></l-icon>
                         <div class="text-sm font-bold text-slate-500">您目前沒有報價中的案件</div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- =================================================== -->
+            <!-- 分頁 2.5：已完修案件（可查看、隨時點出 QR 碼給客戶下載工單、修改重傳） -->
+            <!-- =================================================== -->
+            <section v-else-if="activeTab === 'completed'" class="space-y-4">
+                <div class="bg-white p-4 rounded-2xl shadow-sm border border-emerald-200/80 space-y-3">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div>
+                            <h2 class="text-base font-black text-emerald-800 flex items-center gap-2">
+                                <l-icon name="check-circle-2" class="w-5 h-5 text-emerald-600"></l-icon>
+                                我的已完修案件（共 {{ myCompletedTickets.length }} 筆）
+                            </h2>
+                            <p class="text-xs text-slate-500 mt-0.5">可隨時點選「📱 工單 QR 碼」讓客戶掃描下載簽收工單，或點「📝 電子工單」查看／修改重傳。</p>
+                        </div>
+                    </div>
+                    <div class="relative">
+                        <l-icon name="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></l-icon>
+                        <input
+                            type="text"
+                            v-model="completedSearchQuery"
+                            placeholder="搜尋客戶名稱、單號、機型、序號或維修備註..."
+                            style="padding-left: 2.2rem;"
+                            class="input-style bg-slate-50 py-2 text-xs font-bold w-full"
+                        />
+                    </div>
+                </div>
+
+                <div class="space-y-3">
+                    <div v-for="ticket in filteredMyCompletedTickets.slice(0, completedDisplayLimit)" :key="'cmp_' + ticket.id" class="bg-white rounded-2xl shadow-sm border border-emerald-200/70 p-4 space-y-3">
+                        <div class="flex items-start justify-between gap-2 flex-wrap">
+                            <div class="min-w-0 flex-1">
+                                <div class="flex items-center gap-1.5 flex-wrap">
+                                    <span class="font-mono text-xs font-black text-slate-500 bg-slate-100 px-2 py-0.5 rounded">{{ ticket.id }}</span>
+                                    <span class="text-[11px] font-black bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-full">✅ 已完修</span>
+                                    <span v-if="ticket.completedDate" class="text-[11px] font-bold text-emerald-700">完工日：{{ ticket.completedDate }}</span>
+                                    <span v-if="getTicketEwoRecords(ticket).length > 0" class="text-[10px] font-extrabold bg-sky-50 text-[#0077B6] border border-sky-200 px-2 py-0.5 rounded-full">
+                                        📄 已開立 {{ getTicketEwoRecords(ticket).length }} 張工單
+                                    </span>
+                                </div>
+                                <h3 class="text-base font-black text-[#0F1B44] mt-1">{{ ticket.customer }}</h3>
+                                <div class="text-xs font-bold text-slate-600 mt-0.5">
+                                    {{ ticket.model || '未填機型' }}
+                                    <span v-if="ticket.serialNumber" class="font-mono text-slate-400"> · SN: {{ ticket.serialNumber }}</span>
+                                </div>
+                            </div>
+                            <span class="text-[11px] font-bold text-slate-400 shrink-0">報修：{{ ticket.reportTime }}</span>
+                        </div>
+
+                        <div v-if="ticket.issue" class="text-xs text-slate-600 bg-slate-50 rounded-xl px-3 py-2 border border-slate-100">
+                            <span class="font-extrabold text-slate-500">問題：</span>{{ ticket.issue }}
+                        </div>
+                        <div v-if="ticket.repairNote" class="text-xs text-emerald-800 bg-emerald-50/60 rounded-xl px-3 py-2 border border-emerald-100 whitespace-pre-line">
+                            <span class="font-extrabold">維修紀錄：</span>{{ ticket.repairNote }}
+                        </div>
+
+                        <div class="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                            <div class="flex flex-wrap items-center gap-1.5">
+                                <button
+                                    v-if="getTicketPdfAttachments(ticket).length > 0"
+                                    type="button"
+                                    @click="openQrModalForTicket(ticket)"
+                                    class="bg-gradient-to-r from-emerald-600 to-teal-600 hover:opacity-95 text-white px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-sm active:scale-95"
+                                >
+                                    <l-icon name="qr-code" class="w-3.5 h-3.5"></l-icon>
+                                    顯示工單 QR 碼
+                                </button>
+                                <button
+                                    type="button"
+                                    @click="openEwoModal(ticket)"
+                                    class="bg-gradient-to-r from-[#0F1B44] to-[#0082C3] hover:opacity-95 text-white px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-sm active:scale-95"
+                                >
+                                    <l-icon name="file-signature" class="w-3.5 h-3.5"></l-icon>
+                                    {{ getTicketEwoRecords(ticket).length > 0 ? '檢視 / 修改工單' : '補開電子工單' }}
+                                </button>
+                            </div>
+                            <button type="button" @click="openTicketModal(ticket)" class="bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1">
+                                <l-icon name="eye" class="w-3.5 h-3.5"></l-icon> 詳情 / 附件
+                            </button>
+                        </div>
+                    </div>
+
+                    <div v-if="filteredMyCompletedTickets.length > completedDisplayLimit" class="text-center pt-1">
+                        <button type="button" @click="completedDisplayLimit += 30" class="bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-200 px-5 py-2 rounded-xl text-xs font-extrabold">
+                            載入更多已完修案件（尚有 {{ filteredMyCompletedTickets.length - completedDisplayLimit }} 筆）
+                        </button>
+                    </div>
+
+                    <div v-if="filteredMyCompletedTickets.length === 0" class="bg-white rounded-2xl border border-slate-200 p-12 text-center space-y-2">
+                        <l-icon name="check-circle-2" class="w-8 h-8 text-slate-300 mx-auto"></l-icon>
+                        <div class="text-sm font-bold text-slate-500">查無符合條件的已完修案件</div>
                     </div>
                 </div>
             </section>
@@ -771,28 +874,32 @@ window.onerror = function(msg, url, line, col, error) {
                 </div>
             </section>
 
-            <!-- 手機底部固定導覽列 (5大分頁) -->
-            <nav class="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-lg z-30 grid grid-cols-5 px-1 py-1.5">
+            <!-- 手機底部固定導覽列 (6大分頁) -->
+            <nav class="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-lg z-30 grid grid-cols-6 px-0.5 py-1.5">
                 <button @click="activeTab = 'todo'" class="flex flex-col items-center justify-center py-1.5 rounded-xl relative" :class="activeTab === 'todo' ? 'text-[#132356] font-extrabold bg-sky-50' : 'text-slate-500 font-bold'">
-                    <l-icon name="clipboard-list" class="w-5 h-5"></l-icon>
+                    <l-icon name="clipboard-list" class="w-4 h-4"></l-icon>
                     <span class="text-[10px] mt-0.5">待辦</span>
-                    <span v-if="myTodoTickets.length > 0" class="absolute top-0.5 right-1.5 text-[9px] font-black px-1 rounded-full" :class="myTodoCounts.overdue > 0 ? 'bg-rose-600 text-white' : 'bg-[#009CE0] text-white'">{{ myTodoTickets.length }}</span>
+                    <span v-if="myTodoTickets.length > 0" class="absolute top-0.5 right-1 text-[9px] font-black px-1 rounded-full" :class="myTodoCounts.overdue > 0 ? 'bg-rose-600 text-white' : 'bg-[#009CE0] text-white'">{{ myTodoTickets.length }}</span>
                 </button>
                 <button @click="activeTab = 'quote'" class="flex flex-col items-center justify-center py-1.5 rounded-xl relative" :class="activeTab === 'quote' ? 'text-purple-600 font-extrabold bg-purple-50/70' : 'text-slate-500 font-bold'">
-                    <l-icon name="file-spreadsheet" class="w-5 h-5"></l-icon>
+                    <l-icon name="file-spreadsheet" class="w-4 h-4"></l-icon>
                     <span class="text-[10px] mt-0.5">報價</span>
-                    <span v-if="myQuotingTickets.length > 0" class="absolute top-0.5 right-1.5 text-[9px] font-black bg-purple-600 text-white px-1 rounded-full">{{ myQuotingTickets.length }}</span>
+                    <span v-if="myQuotingTickets.length > 0" class="absolute top-0.5 right-1 text-[9px] font-black bg-purple-600 text-white px-1 rounded-full">{{ myQuotingTickets.length }}</span>
+                </button>
+                <button @click="activeTab = 'completed'" class="flex flex-col items-center justify-center py-1.5 rounded-xl relative" :class="activeTab === 'completed' ? 'text-emerald-700 font-extrabold bg-emerald-50' : 'text-slate-500 font-bold'">
+                    <l-icon name="check-circle-2" class="w-4 h-4"></l-icon>
+                    <span class="text-[10px] mt-0.5">已完修</span>
                 </button>
                 <button @click="activeTab = 'history'" class="flex flex-col items-center justify-center py-1.5 rounded-xl" :class="activeTab === 'history' ? 'text-[#009CE0] font-extrabold bg-sky-50' : 'text-slate-500 font-bold'">
-                    <l-icon name="search" class="w-5 h-5"></l-icon>
+                    <l-icon name="search" class="w-4 h-4"></l-icon>
                     <span class="text-[10px] mt-0.5">歷史</span>
                 </button>
                 <button @click="openEngInventoryTab" class="flex flex-col items-center justify-center py-1.5 rounded-xl" :class="activeTab === 'inventory' ? 'text-orange-600 font-extrabold bg-orange-50' : 'text-slate-500 font-bold'">
-                    <l-icon name="boxes" class="w-5 h-5"></l-icon>
+                    <l-icon name="boxes" class="w-4 h-4"></l-icon>
                     <span class="text-[10px] mt-0.5">查庫存</span>
                 </button>
                 <button @click="activeTab = 'stats'" class="flex flex-col items-center justify-center py-1.5 rounded-xl" :class="activeTab === 'stats' ? 'text-[#132356] font-extrabold bg-slate-100' : 'text-slate-500 font-bold'">
-                    <l-icon name="bar-chart-3" class="w-5 h-5"></l-icon>
+                    <l-icon name="bar-chart-3" class="w-4 h-4"></l-icon>
                     <span class="text-[10px] mt-0.5">績效</span>
                 </button>
             </nav>
@@ -988,28 +1095,42 @@ window.onerror = function(msg, url, line, col, error) {
                     </button>
                 </div>
 
-                <!-- 完成成功畫面 -->
-                <div v-if="ewoCompletedResult" class="p-6 md:p-8 text-center space-y-4 overflow-y-auto flex-1">
-                    <div class="w-16 h-16 rounded-full bg-emerald-100 text-emerald-600 mx-auto flex items-center justify-center">
-                        <l-icon name="check-circle-2" class="w-10 h-10"></l-icon>
+                <!-- 完成成功畫面（含客戶掃碼下載 QR Code！） -->
+                <div v-if="ewoCompletedResult" class="p-5 md:p-7 text-center space-y-4 overflow-y-auto flex-1">
+                    <div class="flex items-center justify-center gap-2 text-emerald-700">
+                        <l-icon name="check-circle-2" class="w-7 h-7"></l-icon>
+                        <h3 class="text-lg md:text-xl font-black text-[#0F1B44]">電子工單已簽收並同步完成！</h3>
                     </div>
-                    <div class="space-y-1">
-                        <h3 class="text-xl font-black text-[#0F1B44]">電子工單已簽收並同步完成！</h3>
-                        <p class="text-xs text-slate-500 font-bold">
-                            單號 <span class="font-mono text-[#0082C3]">{{ ewoCompletedResult.ticketId }}</span>（{{ ewoCompletedResult.customer }}）已自動更新狀態為：
-                            <span class="inline-block bg-emerald-100 text-emerald-800 px-2.5 py-0.5 rounded-full font-black ml-1">{{ ewoCompletedResult.newStatusLabel }}</span>
-                        </p>
+                    <p class="text-xs text-slate-500 font-bold">
+                        單號 <span class="font-mono text-[#0082C3]">{{ ewoCompletedResult.ticketId }}</span>（{{ ewoCompletedResult.customer }}）已自動更新狀態為：
+                        <span class="inline-block bg-emerald-100 text-emerald-800 px-2.5 py-0.5 rounded-full font-black ml-1">{{ ewoCompletedResult.newStatusLabel }}</span>
+                    </p>
+
+                    <!-- 客戶掃描下載 QR Code 卡片 -->
+                    <div v-if="ewoCompletedResult.pdfUrl" class="bg-gradient-to-b from-sky-50/80 to-white border-2 border-[#0082C3]/40 rounded-2xl p-4 max-w-sm mx-auto space-y-2.5 shadow-sm">
+                        <div class="text-xs font-black text-[#0F1B44] flex items-center justify-center gap-1.5">
+                            <l-icon name="qr-code" class="w-4 h-4 text-[#0082C3]"></l-icon>
+                            請客戶掃描 QR 碼直接下載工單留存
+                        </div>
+                        <div class="bg-white p-3 rounded-xl border border-slate-200 inline-flex items-center justify-center mx-auto shadow-2xs">
+                            <div id="ewo-completed-qr" class="w-[196px] h-[196px] flex items-center justify-center"></div>
+                        </div>
+                        <div class="text-[11px] font-mono text-slate-500 truncate px-2">{{ ewoCompletedResult.fileName }}</div>
                     </div>
-                    <div class="bg-slate-50 border border-slate-200 rounded-2xl p-4 text-xs text-left space-y-1.5 max-w-md mx-auto">
-                        <div class="font-bold text-slate-700">📄 雲端 PDF 檔名：<span class="font-mono text-slate-600">{{ ewoCompletedResult.fileName }}</span></div>
+
+                    <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs text-left space-y-1 max-w-sm mx-auto">
                         <div class="font-bold text-slate-700">🕒 簽收時間：{{ ewoCompletedResult.signedAt }}</div>
                         <div v-if="ewoCompletedResult.signerName" class="font-bold text-slate-700">✍️ 客戶簽收人：{{ ewoCompletedResult.signerName }}</div>
                     </div>
-                    <div class="flex flex-wrap items-center justify-center gap-2.5 pt-2">
-                        <button v-if="ewoCompletedResult.pdfUrl" type="button" @click="openPdf(ewoCompletedResult.pdfUrl)" class="bg-[#0082C3] hover:bg-[#006DA6] text-white px-5 py-2.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-sm">
-                            <l-icon name="external-link" class="w-4 h-4"></l-icon> 開啟雲端工單 PDF
+
+                    <div class="flex flex-wrap items-center justify-center gap-2 pt-1">
+                        <button v-if="ewoCompletedResult.pdfUrl" type="button" @click="copyEwoPdfUrl(ewoCompletedResult.pdfUrl)" class="bg-white hover:bg-sky-50 text-[#0077B6] border border-sky-200 px-4 py-2.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5">
+                            <l-icon name="copy" class="w-4 h-4"></l-icon> 複製下載連結
                         </button>
-                        <button type="button" @click="closeEwoModal" class="bg-slate-800 hover:bg-slate-900 text-white px-6 py-2.5 rounded-xl text-xs font-extrabold">
+                        <button v-if="ewoCompletedResult.pdfUrl" type="button" @click="openPdf(ewoCompletedResult.pdfUrl)" class="bg-[#0082C3] hover:bg-[#006DA6] text-white px-4 py-2.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-sm">
+                            <l-icon name="external-link" class="w-4 h-4"></l-icon> 直接開啟 PDF
+                        </button>
+                        <button type="button" @click="closeEwoModal" class="bg-slate-800 hover:bg-slate-900 text-white px-5 py-2.5 rounded-xl text-xs font-extrabold">
                             返回工作台
                         </button>
                     </div>
@@ -1017,6 +1138,74 @@ window.onerror = function(msg, url, line, col, error) {
 
                 <!-- 填寫表單本體 -->
                 <div v-else class="p-4 md:p-5 overflow-y-auto space-y-4 flex-1 custom-scrollbar">
+                    <!-- 📂 本案已開立電子工單紀錄（支援產生新工單 or 載入舊工單修改重傳 or 顯示 QR 碼） -->
+                    <div v-if="ewoExistingRecords.length > 0" class="bg-indigo-50/70 border border-indigo-200 rounded-2xl p-3.5 space-y-2.5">
+                        <div class="flex items-center justify-between gap-2 flex-wrap">
+                            <div class="text-xs font-black text-indigo-900 flex items-center gap-1.5">
+                                <l-icon name="folder-clock" class="w-4 h-4 text-indigo-600"></l-icon>
+                                本案已開立工單（{{ ewoExistingRecords.length }} 張）— 可開立新工單或選取舊單修改重傳
+                            </div>
+                            <button
+                                v-if="ewoEditingRecordId"
+                                type="button"
+                                @click="startNewEwoForCurrentTicket"
+                                class="bg-indigo-600 hover:bg-indigo-700 text-white px-2.5 py-1 rounded-lg text-[11px] font-extrabold"
+                            >
+                                ＋ 改為開立全新工單
+                            </button>
+                        </div>
+                        <div v-if="ewoEditingRecordId" class="bg-amber-50 border border-amber-300 text-amber-900 px-3 py-2 rounded-xl text-[11px] font-extrabold">
+                            ✏️ 目前為「修改重傳」模式（送出後將以新版 PDF 替換原工單紀錄，並產生新 QR 碼）
+                        </div>
+                        <div v-else class="text-[11px] font-bold text-indigo-700">
+                            ✨ 目前模式：開立本案 <b>第 {{ ewoExistingRecords.length + 1 }} 張全新電子工單</b>（例如報價同意後再次到場完修）
+                        </div>
+                        <div class="space-y-1.5">
+                            <div
+                                v-for="(rec, rIdx) in ewoExistingRecords"
+                                :key="'ehist_' + rec.ewoId"
+                                class="bg-white border rounded-xl px-3 py-2 flex items-center justify-between gap-2 flex-wrap"
+                                :class="ewoEditingRecordId === rec.ewoId ? 'border-amber-400 ring-2 ring-amber-200' : 'border-indigo-100'"
+                            >
+                                <div class="min-w-0 flex-1">
+                                    <div class="flex items-center gap-1.5 flex-wrap">
+                                        <span class="text-[10px] font-black bg-indigo-100 text-indigo-800 px-1.5 py-0.5 rounded">工單 #{{ rIdx + 1 }}</span>
+                                        <span class="text-[11px] font-black text-slate-800">{{ rec.resultStatus || '已開立' }}</span>
+                                        <span class="text-[10px] text-slate-400 font-bold">{{ rec.signedAt }}</span>
+                                        <span v-if="rec.signerName" class="text-[10px] text-slate-500 font-bold">· {{ rec.signerName }}</span>
+                                    </div>
+                                    <div class="text-[10px] font-mono text-slate-400 truncate mt-0.5">{{ rec.fileName }}</div>
+                                </div>
+                                <div class="flex items-center gap-1 shrink-0">
+                                    <button
+                                        v-if="rec.form"
+                                        type="button"
+                                        @click="loadEwoRecordForEdit(rec)"
+                                        class="bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 px-2 py-1 rounded-lg text-[11px] font-extrabold"
+                                    >
+                                        ✏️ 載入修改
+                                    </button>
+                                    <button
+                                        v-if="rec.pdfUrl"
+                                        type="button"
+                                        @click="openQrModalForRecord(rec, ewoTicket)"
+                                        class="bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 px-2 py-1 rounded-lg text-[11px] font-extrabold"
+                                    >
+                                        📱 QR 碼
+                                    </button>
+                                    <button
+                                        v-if="rec.pdfUrl"
+                                        type="button"
+                                        @click="openPdf(rec.pdfUrl)"
+                                        class="bg-slate-100 hover:bg-slate-200 text-slate-700 px-2 py-1 rounded-lg text-[11px] font-bold"
+                                    >
+                                        PDF
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
                     <!-- 離線草稿還原提示 -->
                     <div v-if="ewoDraftRestored" class="bg-amber-50 border border-amber-200 text-amber-800 px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center justify-between gap-2">
                         <span>💾 已自動還原先前暫存的電子工單草稿（含簽名），確認無誤後即可直接送出！</span>
@@ -1401,6 +1590,63 @@ window.onerror = function(msg, url, line, col, error) {
                         >
                             <l-icon :name="isEwoSubmitting ? 'refresh-cw' : 'check-circle-2'" class="w-4 h-4" :class="isEwoSubmitting ? 'animate-spin' : ''"></l-icon>
                             {{ isEwoSubmitting ? '處理中...' : '確認簽收並更新狀態' }}
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 📱 客戶掃碼下載工單 QR Code 專用彈窗 -->
+        <div v-if="showEwoQrModal && ewoQrState.items.length > 0" @click.self="showEwoQrModal = false" class="fixed inset-0 bg-slate-900/65 z-[65] flex items-center justify-center p-4 backdrop-blur-xs">
+            <div class="bg-white w-full max-w-sm rounded-3xl shadow-2xl overflow-hidden text-center">
+                <div class="bg-gradient-to-r from-[#0F1B44] to-[#0082C3] px-5 py-4 text-white flex items-center justify-between">
+                    <div class="text-left">
+                        <div class="text-sm font-black flex items-center gap-1.5">
+                            <l-icon name="qr-code" class="w-4 h-4"></l-icon> 掃碼下載電子工單
+                        </div>
+                        <div class="text-[11px] text-sky-100 mt-0.5">{{ ewoQrState.ticketId }} · {{ ewoQrState.customer }}</div>
+                    </div>
+                    <button type="button" @click="showEwoQrModal = false" class="bg-white/15 hover:bg-white/25 p-1.5 rounded-full">
+                        <l-icon name="x" class="w-4 h-4"></l-icon>
+                    </button>
+                </div>
+
+                <div class="p-5 space-y-3.5">
+                    <!-- 若此單有多張工單 PDF，提供快速切換 -->
+                    <div v-if="ewoQrState.items.length > 1" class="flex flex-wrap justify-center gap-1.5">
+                        <button
+                            v-for="(it, idx) in ewoQrState.items"
+                            :key="'qrit_' + idx"
+                            type="button"
+                            @click="selectEwoQrIndex(idx)"
+                            class="px-2.5 py-1 rounded-lg text-[11px] font-extrabold border transition-all"
+                            :class="ewoQrState.activeIdx === idx ? 'bg-[#0082C3] text-white border-[#0082C3]' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-sky-50'"
+                        >
+                            {{ it.label }}
+                        </button>
+                    </div>
+
+                    <div class="bg-slate-50 p-4 rounded-2xl border-2 border-dashed border-sky-200 inline-flex flex-col items-center gap-2 mx-auto">
+                        <div id="ewo-standalone-qr" class="w-[216px] h-[216px] bg-white p-2 rounded-xl border border-slate-200 flex items-center justify-center"></div>
+                        <div class="text-[11px] font-bold text-[#0F1B44]">請客戶用手機相機或 LINE 掃描下載</div>
+                    </div>
+
+                    <div class="text-[11px] text-slate-500 font-mono truncate px-2">
+                        {{ ewoQrState.items[ewoQrState.activeIdx]?.fileName || '' }}
+                    </div>
+                    <div v-if="ewoQrCopyToast" class="text-xs font-extrabold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-xl">
+                        {{ ewoQrCopyToast }}
+                    </div>
+
+                    <div class="flex items-center justify-center gap-2 pt-1">
+                        <button type="button" @click="copyEwoPdfUrl(ewoQrState.items[ewoQrState.activeIdx]?.pdfUrl)" class="bg-sky-50 hover:bg-sky-100 text-[#0077B6] border border-sky-200 px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1">
+                            <l-icon name="copy" class="w-3.5 h-3.5"></l-icon> 複製連結
+                        </button>
+                        <button type="button" @click="openPdf(ewoQrState.items[ewoQrState.activeIdx]?.pdfUrl)" class="bg-[#0082C3] hover:bg-[#006DA6] text-white px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1">
+                            <l-icon name="external-link" class="w-3.5 h-3.5"></l-icon> 開啟 PDF
+                        </button>
+                        <button type="button" @click="showEwoQrModal = false" class="bg-slate-800 hover:bg-slate-900 text-white px-4 py-2 rounded-xl text-xs font-extrabold">
+                            關閉
                         </button>
                     </div>
                 </div>
@@ -2047,6 +2293,23 @@ window.onerror = function(msg, url, line, col, error) {
                         .sort((a, b) => new Date(a.reportTime || '1970-01-01') - new Date(b.reportTime || '1970-01-01'));
                 });
 
+                const completedSearchQuery = ref('');
+                const completedDisplayLimit = ref(30);
+                const myCompletedTickets = computed(() => {
+                    if (!currentEngineer.value) return [];
+                    return tickets.value
+                        .filter(t => isSameEngineer(t.engineer, currentEngineer.value) && normalizeStatus(t.status) === '完修')
+                        .sort((a, b) => String(b.completedDate || b.reportTime || '').localeCompare(String(a.completedDate || a.reportTime || '')));
+                });
+                const filteredMyCompletedTickets = computed(() => {
+                    const tokens = String(completedSearchQuery.value || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+                    if (tokens.length === 0) return myCompletedTickets.value;
+                    return myCompletedTickets.value.filter(t => {
+                        const hay = `${t.id || ''} ${t.customer || ''} ${t.model || ''} ${t.serialNumber || ''} ${t.issue || ''} ${t.repairNote || ''} ${t.completedDate || ''}`.toLowerCase();
+                        return tokens.every(tk => hay.includes(tk));
+                    });
+                });
+
                 const allMatchedHistoryTickets = computed(() => {
                     let list = historyScope.value === 'mine'
                         ? tickets.value.filter(t => t.engineer === currentEngineer.value)
@@ -2280,7 +2543,128 @@ window.onerror = function(msg, url, line, col, error) {
                 const ewoDraftRestored = ref(false);
                 const ewoCompletedResult = ref(null);
                 const ewoHasSignature = ref(false);
+                const ewoExistingRecords = ref([]);
+                const ewoEditingRecordId = ref('');
+                const ewoReplacingPdfUrl = ref('');
+                const showEwoQrModal = ref(false);
+                const ewoQrCopyToast = ref('');
+                const ewoQrState = reactive({
+                    ticketId: '',
+                    customer: '',
+                    items: [],
+                    activeIdx: 0
+                });
                 const ewoPriceList = ref([]);
+
+                const renderQrIntoElement = (elId, url, size = 196) => {
+                    nextTick(() => {
+                        setTimeout(() => {
+                            const el = document.getElementById(elId);
+                            if (!el || !url) return;
+                            el.innerHTML = '';
+                            if (window.QRCode) {
+                                try {
+                                    new window.QRCode(el, {
+                                        text: String(url),
+                                        width: size,
+                                        height: size,
+                                        colorDark: '#0F1B44',
+                                        colorLight: '#ffffff',
+                                        correctLevel: window.QRCode.CorrectLevel ? window.QRCode.CorrectLevel.M : 0
+                                    });
+                                    return;
+                                } catch (e) {}
+                            }
+                            const img = document.createElement('img');
+                            img.src = `https://api.qrserver.com/v1/create-qr-code/?size=${size}x${size}&data=${encodeURIComponent(url)}`;
+                            img.style.width = `${size}px`;
+                            img.style.height = `${size}px`;
+                            el.appendChild(img);
+                        }, 50);
+                    });
+                };
+
+                const getTicketEwoRecords = (ticket) => {
+                    if (!ticket || !Array.isArray(ticket.logs)) return [];
+                    const byId = new Map();
+                    const ordered = ticket.logs.slice().reverse();
+                    ordered.forEach((l, idx) => {
+                        if (l && l.ewoRecord && l.ewoRecord.pdfUrl) {
+                            const rec = l.ewoRecord;
+                            const id = rec.ewoId || `legacy_${idx}`;
+                            byId.set(id, { ...rec, ewoId: id });
+                        }
+                    });
+                    return Array.from(byId.values());
+                };
+
+                const getTicketPdfAttachments = (ticket) => {
+                    if (!ticket) return [];
+                    const ewoRecs = getTicketEwoRecords(ticket);
+                    const usedUrls = new Set(ewoRecs.map(r => r.pdfUrl));
+                    const items = ewoRecs.map((r, i) => ({
+                        label: `工單 #${i + 1} (${r.resultStatus || '簽收'})`,
+                        fileName: r.fileName || `電子工單_${ticket.id}.pdf`,
+                        pdfUrl: r.pdfUrl,
+                        signedAt: r.signedAt || ''
+                    }));
+                    (ticket.attachments || []).forEach((att, idx) => {
+                        if (isPdf(att) && !usedUrls.has(att)) {
+                            items.push({
+                                label: `附件 PDF #${idx + 1}`,
+                                fileName: `${ticket.id}_附件_${idx + 1}.pdf`,
+                                pdfUrl: att,
+                                signedAt: ''
+                            });
+                        }
+                    });
+                    return items;
+                };
+
+                const openQrModalForTicket = (ticket) => {
+                    const items = getTicketPdfAttachments(ticket);
+                    if (items.length === 0) return;
+                    ewoQrState.ticketId = ticket.id;
+                    ewoQrState.customer = ticket.customer || '';
+                    ewoQrState.items = items;
+                    ewoQrState.activeIdx = items.length - 1;
+                    ewoQrCopyToast.value = '';
+                    showEwoQrModal.value = true;
+                    renderQrIntoElement('ewo-standalone-qr', items[ewoQrState.activeIdx].pdfUrl, 200);
+                };
+
+                const openQrModalForRecord = (rec, ticket) => {
+                    if (!rec || !rec.pdfUrl) return;
+                    ewoQrState.ticketId = ticket ? ticket.id : '';
+                    ewoQrState.customer = ticket ? (ticket.customer || '') : '';
+                    ewoQrState.items = [{
+                        label: rec.resultStatus || '電子工單',
+                        fileName: rec.fileName || '電子工單.pdf',
+                        pdfUrl: rec.pdfUrl,
+                        signedAt: rec.signedAt || ''
+                    }];
+                    ewoQrState.activeIdx = 0;
+                    ewoQrCopyToast.value = '';
+                    showEwoQrModal.value = true;
+                    renderQrIntoElement('ewo-standalone-qr', rec.pdfUrl, 200);
+                };
+
+                const selectEwoQrIndex = (idx) => {
+                    if (idx < 0 || idx >= ewoQrState.items.length) return;
+                    ewoQrState.activeIdx = idx;
+                    renderQrIntoElement('ewo-standalone-qr', ewoQrState.items[idx].pdfUrl, 200);
+                };
+
+                const copyEwoPdfUrl = async (url) => {
+                    if (!url) return;
+                    try {
+                        await navigator.clipboard.writeText(url);
+                        ewoQrCopyToast.value = '✅ 已複製工單下載連結，可直接貼給客戶！';
+                        setTimeout(() => { ewoQrCopyToast.value = ''; }, 2500);
+                    } catch (e) {
+                        window.prompt('請複製此工單下載連結：', url);
+                    }
+                };
                 const ewoSkuSuggestIdx = ref(-1);
                 const ewoQuickPhrases = [
                     '設備檢修測試正常',
@@ -2559,16 +2943,7 @@ window.onerror = function(msg, url, line, col, error) {
                     }
                 });
 
-                const openEwoModal = (ticket) => {
-                    if (!ticket || !ticket.id) return;
-                    ewoTicket.value = ticket;
-                    ewoError.value = '';
-                    ewoProgressText.value = '';
-                    ewoCompletedResult.value = null;
-                    ewoDraftRestored.value = false;
-                    ewoHasSignature.value = false;
-                    ewoSkuSuggestIdx.value = -1;
-
+                const resetEwoFormDefaultsFromTicket = (ticket) => {
                     const parsed = parseDetails(ticket.details || '');
                     const rawDetails = String(ticket.details || '');
                     const taxM = rawDetails.match(/(?:統一編號|統編)[：:]\s*([0-9A-Za-z-]+)/);
@@ -2593,7 +2968,7 @@ window.onerror = function(msg, url, line, col, error) {
                     ewoForm.model = String(ticket.model || '').trim();
                     ewoForm.powerSpecs = [];
                     ewoForm.issueText = String(ticket.issue || '').trim();
-                    ewoForm.workSummary = String(ticket.repairNote || '').trim();
+                    ewoForm.workSummary = '';
                     ewoForm.parts = [];
                     ewoForm.pricePendingQuote = false;
                     ewoForm.startDate = today;
@@ -2604,7 +2979,50 @@ window.onerror = function(msg, url, line, col, error) {
                     ewoForm.photos = [];
                     ewoForm.signerName = '';
                     ewoForm.skipSignature = false;
+                };
 
+                const startNewEwoForCurrentTicket = () => {
+                    if (!ewoTicket.value) return;
+                    ewoEditingRecordId.value = '';
+                    ewoReplacingPdfUrl.value = '';
+                    ewoHasSignature.value = false;
+                    resetEwoFormDefaultsFromTicket(ewoTicket.value);
+                    if (!ewoForm.skipSignature) setTimeout(() => initEwoCanvas(''), 50);
+                };
+
+                const loadEwoRecordForEdit = (rec) => {
+                    if (!rec || !rec.form) return;
+                    const f = JSON.parse(JSON.stringify(rec.form));
+                    ewoEditingRecordId.value = rec.ewoId || '';
+                    ewoReplacingPdfUrl.value = rec.pdfUrl || '';
+                    Object.assign(ewoForm, f);
+                    ewoForm.photos = [];
+                    ewoForm.endDate = getEwoTodayStr();
+                    ewoForm.departedAt = getEwoNowTimeStr();
+                    ewoHasSignature.value = false;
+                    if (!ewoForm.skipSignature) setTimeout(() => initEwoCanvas(''), 50);
+                };
+
+                const openEwoModal = (ticket) => {
+                    if (!ticket || !ticket.id) return;
+                    ewoTicket.value = ticket;
+                    ewoError.value = '';
+                    ewoProgressText.value = '';
+                    ewoCompletedResult.value = null;
+                    ewoDraftRestored.value = false;
+                    ewoHasSignature.value = false;
+                    ewoSkuSuggestIdx.value = -1;
+                    ewoEditingRecordId.value = '';
+                    ewoReplacingPdfUrl.value = '';
+                    ewoExistingRecords.value = getTicketEwoRecords(ticket);
+
+                    resetEwoFormDefaultsFromTicket(ticket);
+                    if (ewoExistingRecords.value.length === 0) {
+                        ewoForm.workSummary = String(ticket.repairNote || '').trim();
+                    }
+
+                    const today = getEwoTodayStr();
+                    const nowTime = getEwoNowTimeStr();
                     let savedSig = '';
                     try {
                         const rawDraft = localStorage.getItem(getEwoDraftKey(ticket.id));
@@ -2612,7 +3030,6 @@ window.onerror = function(msg, url, line, col, error) {
                             const d = JSON.parse(rawDraft);
                             if (d && d.form) {
                                 Object.assign(ewoForm, d.form);
-                                // 還原草稿後結束時間仍更新為當下填寫時間
                                 ewoForm.endDate = today;
                                 ewoForm.departedAt = nowTime;
                                 savedSig = d.signatureDataUrl || '';
@@ -3002,7 +3419,13 @@ window.onerror = function(msg, url, line, col, error) {
                         if (idx === -1) throw new Error('找不到對應叫修單據');
                         const target = tickets.value[idx];
                         if (!target.attachments) target.attachments = [];
-                        if (target.attachments.length < 10) target.attachments.push(pdfUrl);
+                        if (ewoReplacingPdfUrl.value) {
+                            const oldAttIdx = target.attachments.indexOf(ewoReplacingPdfUrl.value);
+                            if (oldAttIdx !== -1) target.attachments.splice(oldAttIdx, 1, pdfUrl);
+                            else if (target.attachments.length < 10) target.attachments.push(pdfUrl);
+                        } else if (target.attachments.length < 10) {
+                            target.attachments.push(pdfUrl);
+                        }
                         if (ewoForm.serialNumber.trim()) target.serialNumber = ewoForm.serialNumber.trim();
                         if (ewoForm.model.trim()) target.model = ewoForm.model.trim();
                         if (ewoForm.issueText.trim()) target.issue = ewoForm.issueText.trim();
@@ -3024,18 +3447,33 @@ window.onerror = function(msg, url, line, col, error) {
                             target.completedDate = '';
                         }
 
-                        addTicketLog(
-                            target,
-                            '電子工單簽收',
-                            `完成立智傑工程工單簽收 (${fileName})，狀態由「${prevStatus}」自動更新為「${nextStatus}」${ewoForm.signerName ? `（簽收人：${ewoForm.signerName}）` : ''}`,
-                            currentEngineer.value || target.engineer
-                        );
+                        const compactForm = JSON.parse(JSON.stringify(ewoForm));
+                        compactForm.photos = [];
+                        const activeEwoId = ewoEditingRecordId.value || `EWO-${Date.now().toString(36)}`;
+                        const isReupload = Boolean(ewoEditingRecordId.value);
+                        if (!target.logs) target.logs = [];
+                        target.logs.unshift({
+                            time: signedAtStr,
+                            action: '電子工單簽收',
+                            detail: `${isReupload ? '修改重傳' : '完成'}立智傑工程工單簽收 (${fileName})，狀態由「${prevStatus}」自動更新為「${nextStatus}」${ewoForm.signerName ? `（簽收人：${ewoForm.signerName}）` : ''}`,
+                            actor: currentEngineer.value || target.engineer,
+                            ewoRecord: {
+                                ewoId: activeEwoId,
+                                fileName,
+                                pdfUrl,
+                                signedAt: signedAtStr,
+                                signerName: ewoForm.skipSignature ? '現場無人（免簽名）' : (ewoForm.signerName || ''),
+                                resultStatus: nextStatus,
+                                form: compactForm
+                            }
+                        });
 
                         localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(tickets.value));
                         await syncSingleTicketToCloud(target);
 
                         try { localStorage.removeItem(getEwoDraftKey(ticket.id)); } catch (e) {}
 
+                        ewoExistingRecords.value = getTicketEwoRecords(target);
                         ewoCompletedResult.value = {
                             ticketId: ticket.id,
                             customer: ewoForm.customerName || ticket.customer,
@@ -3045,6 +3483,7 @@ window.onerror = function(msg, url, line, col, error) {
                             signedAt: signedAtStr,
                             signerName: ewoForm.skipSignature ? '現場無人（免簽名）' : (ewoForm.signerName || '已手寫簽名')
                         };
+                        renderQrIntoElement('ewo-completed-qr', pdfUrl, 196);
                     } catch (err) {
                         ewoError.value = `送出失敗（您的工單內容與簽名已自動暫存於手機，待網路恢復後按重送即可）：${err.message || err}`;
                     } finally {
@@ -3287,6 +3726,7 @@ window.onerror = function(msg, url, line, col, error) {
                     activeTab, todoFilter, historyScope, searchInput, historyDisplayLimit,
                     isLoading, isApiConnected, isUploadingImage, uploadProgressText,
                     myTodoTickets, myTodoCounts, filteredMyTodoTickets, myQuotingTickets,
+                    completedSearchQuery, completedDisplayLimit, myCompletedTickets, filteredMyCompletedTickets,
                     allMatchedHistoryTickets, displayHistoryTickets, toggleNote, isNoteOpen,
                     myPersonalStats, myRecentCompleted,
                     engInvItems, engInvCatalog, engInvWarehouse, currentEngDefaultWarehouse, engInvWarehouseOptions,
@@ -3301,6 +3741,9 @@ window.onerror = function(msg, url, line, col, error) {
                     handleImageUpload, removeAttachment, manualRefresh,
                     showEwoModal, ewoTicket, isEwoSubmitting, ewoProgressText, ewoError, ewoDraftRestored, ewoCompletedResult,
                     ewoHasSignature, ewoQuickPhrases, ewoForm, ewoSkuSuggestIdx, ewoTotals,
+                    ewoExistingRecords, ewoEditingRecordId, showEwoQrModal, ewoQrState, ewoQrCopyToast,
+                    getTicketEwoRecords, getTicketPdfAttachments, openQrModalForTicket, openQrModalForRecord, selectEwoQrIndex, copyEwoPdfUrl,
+                    startNewEwoForCurrentTicket, loadEwoRecordForEdit,
                     refreshEwoEndTimeNow, getEwoSkuSuggestions, closeEwoSkuSuggestDelayed, pickEwoSkuSuggestion,
                     stepEwoPartQty, getEwoPartRowTotal, addEwoPresetItem, downloadEwoPreviewPdf,
                     openEwoModal, openEwoFromTicketModal, closeEwoModal, appendEwoQuickPhrase, addEwoPartRow,
