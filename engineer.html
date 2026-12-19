@@ -1570,27 +1570,33 @@ window.onerror = function(msg, url, line, col, error) {
                 </div>
 
                 <!-- 底部送出列 -->
-                <div v-if="!ewoCompletedResult" class="bg-slate-50 px-4 md:px-5 py-3.5 border-t border-slate-200 flex items-center justify-between gap-2 shrink-0 flex-wrap">
-                    <div class="text-[11px] font-bold text-[#0077B6] truncate">
-                        <span v-if="isEwoSubmitting">⏳ {{ ewoProgressText }}</span>
-                        <span v-else class="text-slate-400">送出自動存檔立智傑正式工單 PDF 並轉為「{{ ewoForm.resultStatus }}」</span>
+                <div v-if="!ewoCompletedResult" class="bg-slate-50 px-4 md:px-5 py-3 border-t border-slate-200 space-y-2 shrink-0">
+                    <div v-if="ewoError" class="bg-rose-50 border border-rose-300 text-rose-700 px-3 py-2 rounded-xl text-xs font-extrabold flex items-start gap-1.5">
+                        <l-icon name="alert-circle" class="w-4 h-4 shrink-0 mt-0.5"></l-icon>
+                        <span>{{ ewoError }}</span>
                     </div>
-                    <div class="flex items-center gap-2 shrink-0">
-                        <button type="button" @click="downloadEwoPreviewPdf" :disabled="isEwoSubmitting" class="bg-white hover:bg-sky-50 text-[#0077B6] border border-sky-200 px-3 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1">
-                            <l-icon name="file-down" class="w-3.5 h-3.5"></l-icon> 試看 PDF
-                        </button>
-                        <button type="button" @click="closeEwoModal" :disabled="isEwoSubmitting" class="px-3.5 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-200">
-                            取消
-                        </button>
-                        <button
-                            type="button"
-                            @click="submitEwoForm"
-                            :disabled="isEwoSubmitting"
-                            class="bg-gradient-to-r from-emerald-600 to-teal-600 hover:opacity-95 disabled:opacity-50 text-white px-4 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 shadow-md"
-                        >
-                            <l-icon :name="isEwoSubmitting ? 'refresh-cw' : 'check-circle-2'" class="w-4 h-4" :class="isEwoSubmitting ? 'animate-spin' : ''"></l-icon>
-                            {{ isEwoSubmitting ? '處理中...' : '確認簽收並更新狀態' }}
-                        </button>
+                    <div class="flex items-center justify-between gap-2 flex-wrap">
+                        <div class="text-[11px] font-bold text-[#0077B6] truncate">
+                            <span v-if="isEwoSubmitting">⏳ {{ ewoProgressText }}</span>
+                            <span v-else class="text-slate-400">送出自動存檔立智傑正式工單 PDF 並轉為「{{ ewoForm.resultStatus }}」</span>
+                        </div>
+                        <div class="flex items-center gap-2 shrink-0">
+                            <button type="button" @click="downloadEwoPreviewPdf" :disabled="isEwoSubmitting" class="bg-white hover:bg-sky-50 text-[#0077B6] border border-sky-200 px-3 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1">
+                                <l-icon name="file-down" class="w-3.5 h-3.5"></l-icon> 試看 PDF
+                            </button>
+                            <button type="button" @click="closeEwoModal" :disabled="isEwoSubmitting" class="px-3.5 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-200">
+                                取消
+                            </button>
+                            <button
+                                type="button"
+                                @click="submitEwoForm"
+                                :disabled="isEwoSubmitting"
+                                class="bg-gradient-to-r from-emerald-600 to-teal-600 hover:opacity-95 disabled:opacity-50 text-white px-4 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 shadow-md"
+                            >
+                                <l-icon :name="isEwoSubmitting ? 'refresh-cw' : 'check-circle-2'" class="w-4 h-4" :class="isEwoSubmitting ? 'animate-spin' : ''"></l-icon>
+                                {{ isEwoSubmitting ? '處理中...' : '確認簽收並更新狀態' }}
+                            </button>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -2236,19 +2242,22 @@ window.onerror = function(msg, url, line, col, error) {
                             credentials: 'omit',
                             headers: { "Content-Type": "text/plain;charset=utf-8" },
                             body: JSON.stringify({ action: 'updateSingleTicket', token: engAuthToken.value, ticket: safeTicket })
-                        }, 2, 500, 12000);
+                        }, 2, 600, 25000);
                         const txt = await res.text();
                         let json = null;
                         try { json = JSON.parse(txt); } catch (e) {}
                         if (json && json.status === 'unauthorized') {
                             performLogout('您的登入憑證已失效，請重新登入後再回報。');
-                            return;
+                            return false;
                         }
                         if (json && json.status === 'success' && json.mode === 'single') {
                             isApiConnected.value = true;
+                            return true;
                         }
+                        return false;
                     } catch (err) {
                         isApiConnected.value = false;
+                        return false;
                     } finally {
                         isSaving.value = false;
                     }
@@ -3468,8 +3477,11 @@ window.onerror = function(msg, url, line, col, error) {
                             }
                         });
 
-                        localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(tickets.value));
-                        await syncSingleTicketToCloud(target);
+                        localStorage.setItem("local_repair_tickets_v2", JSON.stringify(tickets.value));
+                        const syncedOk = await syncSingleTicket(target);
+                        if (!syncedOk) {
+                            throw new Error('雲端寫入叫修單狀態失敗（網路逾時或登入憑證已過期），請重試送出。');
+                        }
 
                         try { localStorage.removeItem(getEwoDraftKey(ticket.id)); } catch (e) {}
 
