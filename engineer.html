@@ -1028,117 +1028,309 @@ window.onerror = function(msg, url, line, col, error) {
                         <span>{{ ewoError }}</span>
                     </div>
 
-                    <!-- 1. 案件基本資訊（自動帶入） -->
-                    <div class="bg-sky-50/70 border border-sky-200/80 rounded-2xl p-3.5 space-y-2">
+                    <!-- 1. 客戶基本資料（自動帶入，可自行修改，對應工單前 2 列） -->
+                    <div class="bg-sky-50/70 border border-sky-200/80 rounded-2xl p-3.5 space-y-2.5">
                         <div class="flex items-center justify-between gap-2 flex-wrap">
-                            <div class="text-sm font-black text-[#0F1B44]">{{ ewoTicket.customer }}</div>
-                            <span class="text-[11px] font-bold text-slate-500">服務日期：{{ ewoForm.serviceDate }}</span>
+                            <div class="text-xs font-black text-[#0F1B44] flex items-center gap-1.5">
+                                <span>1. 客戶基本資料</span>
+                                <span class="text-[10px] font-bold text-[#0082C3] bg-white border border-sky-200 px-2 py-0.5 rounded-full">已自動帶入・可修改</span>
+                            </div>
+                            <span class="text-[11px] font-mono font-bold text-slate-500">NO. {{ ewoTicket.id }}</span>
                         </div>
-                        <div class="text-xs text-slate-600 font-bold">
-                            機型：{{ ewoTicket.model || '未填' }} ・ 報修問題：{{ ewoTicket.issue || '未填' }}
-                        </div>
-                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
                             <div>
-                                <label class="text-[11px] font-bold text-slate-500 block mb-0.5">設備序號 / 機號（可現場補填）</label>
+                                <label class="text-[11px] font-bold text-slate-500 block mb-0.5">客戶名稱</label>
+                                <input type="text" v-model="ewoForm.customerName" class="input-style bg-white py-1.5 text-xs font-bold" />
+                            </div>
+                            <div>
+                                <label class="text-[11px] font-bold text-slate-500 block mb-0.5">聯絡人</label>
+                                <input type="text" v-model="ewoForm.contactName" placeholder="聯絡人姓名" class="input-style bg-white py-1.5 text-xs" />
+                            </div>
+                            <div>
+                                <label class="text-[11px] font-bold text-slate-500 block mb-0.5">統一編號</label>
+                                <input type="text" inputmode="numeric" v-model="ewoForm.taxId" placeholder="8 碼統編" class="input-style bg-white py-1.5 text-xs font-mono" />
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                            <div>
+                                <label class="text-[11px] font-bold text-slate-500 block mb-0.5">電 話</label>
+                                <input type="text" v-model="ewoForm.phone" placeholder="聯絡電話" class="input-style bg-white py-1.5 text-xs" />
+                            </div>
+                            <div class="sm:col-span-2">
+                                <label class="text-[11px] font-bold text-slate-500 block mb-0.5">地 址</label>
+                                <input type="text" v-model="ewoForm.address" placeholder="現場地址" class="input-style bg-white py-1.5 text-xs" />
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 2. 工單性質 ＆ 收費性質（點選打勾，含「其它____」可手填） -->
+                    <div class="bg-white border border-slate-200 rounded-2xl p-3.5 space-y-3">
+                        <div class="space-y-1.5">
+                            <label class="text-xs font-black text-[#0F1B44] block">2. 工單性質（可複選打勾）</label>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <label v-for="opt in ['1.叫修', '2.保固', '3.交機', '4.購料', '5.保修']" :key="'ot_' + opt" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-all" :class="ewoForm.orderTypes.includes(opt) ? 'bg-[#0F1B44] text-white border-[#0F1B44]' : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-sky-50'">
+                                    <input type="checkbox" :value="opt" v-model="ewoForm.orderTypes" class="hidden" />
+                                    <span>{{ ewoForm.orderTypes.includes(opt) ? '☑' : '☐' }} {{ opt }}</span>
+                                </label>
+                                <label class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-all" :class="ewoForm.orderTypes.includes('6.其它') ? 'bg-[#0F1B44] text-white border-[#0F1B44]' : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-sky-50'">
+                                    <input type="checkbox" value="6.其它" v-model="ewoForm.orderTypes" class="hidden" />
+                                    <span>{{ ewoForm.orderTypes.includes('6.其它') ? '☑' : '☐' }} 6.其它</span>
+                                </label>
+                                <input
+                                    v-if="ewoForm.orderTypes.includes('6.其它')"
+                                    type="text"
+                                    v-model="ewoForm.orderTypeOther"
+                                    placeholder="請填寫其它工單性質..."
+                                    style="width: 160px; flex: none;"
+                                    class="input-style bg-white py-1 px-2 text-xs border-b-2 border-[#0082C3]"
+                                />
+                            </div>
+                        </div>
+
+                        <div class="space-y-1.5 pt-2 border-t border-slate-100">
+                            <label class="text-xs font-black text-[#0F1B44] block">3. 收費性質（可複選打勾）</label>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <label v-for="opt in ['1.收現', '2.每月結', '3.依合約', '4.不收費']" :key="'ct_' + opt" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-all" :class="ewoForm.chargeTypes.includes(opt) ? 'bg-[#0082C3] text-white border-[#0082C3]' : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-sky-50'">
+                                    <input type="checkbox" :value="opt" v-model="ewoForm.chargeTypes" class="hidden" />
+                                    <span>{{ ewoForm.chargeTypes.includes(opt) ? '☑' : '☐' }} {{ opt }}</span>
+                                </label>
+                                <label class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-all" :class="ewoForm.chargeTypes.includes('5.其它') ? 'bg-[#0082C3] text-white border-[#0082C3]' : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-sky-50'">
+                                    <input type="checkbox" value="5.其它" v-model="ewoForm.chargeTypes" class="hidden" />
+                                    <span>{{ ewoForm.chargeTypes.includes('5.其它') ? '☑' : '☐' }} 5.其它</span>
+                                </label>
+                                <input
+                                    v-if="ewoForm.chargeTypes.includes('5.其它')"
+                                    type="text"
+                                    v-model="ewoForm.chargeTypeOther"
+                                    placeholder="請填寫其它收費方式..."
+                                    style="width: 160px; flex: none;"
+                                    class="input-style bg-white py-1 px-2 text-xs border-b-2 border-[#0082C3]"
+                                />
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 3. 設備資訊與電源規格（自動帶入，可修改） -->
+                    <div class="bg-white border border-slate-200 rounded-2xl p-3.5 space-y-2.5">
+                        <div class="text-xs font-black text-[#0F1B44]">4. 設備資訊與電源／瓦斯規格（已自動帶入・可修改）</div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <div>
+                                <label class="text-[11px] font-bold text-slate-500 block mb-0.5">廠 牌</label>
+                                <input type="text" v-model="ewoForm.brand" list="ewo-brand-list" placeholder="例：Rational / DALLA CORTE" class="input-style bg-white py-1.5 text-xs font-bold" />
+                                <datalist id="ewo-brand-list">
+                                    <option value="Rational"></option>
+                                    <option value="Dalla Corte"></option>
+                                    <option value="FRANKE"></option>
+                                    <option value="Slayer"></option>
+                                    <option value="Pacojet"></option>
+                                    <option value="ORVED"></option>
+                                    <option value="TONE"></option>
+                                    <option value="Robot-coupe"></option>
+                                </datalist>
+                            </div>
+                            <div>
+                                <label class="text-[11px] font-bold text-slate-500 block mb-0.5">原廠序號</label>
                                 <input type="text" v-model="ewoForm.serialNumber" placeholder="例：E60SI19072764397" class="input-style bg-white py-1.5 text-xs font-mono font-bold" />
                             </div>
-                            <div class="grid grid-cols-2 gap-1.5">
-                                <div>
-                                    <label class="text-[11px] font-bold text-slate-500 block mb-0.5">到場時間</label>
-                                    <input type="time" v-model="ewoForm.arrivedAt" class="input-style bg-white py-1.5 px-2 text-xs font-bold" />
+                            <div>
+                                <label class="text-[11px] font-bold text-slate-500 block mb-0.5">設備名稱</label>
+                                <input type="text" v-model="ewoForm.equipmentName" list="ewo-equip-list" placeholder="例：萬能蒸烤箱 / 咖啡機" class="input-style bg-white py-1.5 text-xs font-bold" />
+                                <datalist id="ewo-equip-list">
+                                    <option value="萬能蒸烤箱"></option>
+                                    <option value="半自動咖啡機"></option>
+                                    <option value="全自動咖啡機"></option>
+                                    <option value="分子料理機"></option>
+                                    <option value="沖煮機"></option>
+                                    <option value="食物處理機"></option>
+                                    <option value="真空包裝機"></option>
+                                </datalist>
+                            </div>
+                            <div>
+                                <label class="text-[11px] font-bold text-slate-500 block mb-0.5">機 型</label>
+                                <input type="text" v-model="ewoForm.model" placeholder="例：SCC WE 201" class="input-style bg-white py-1.5 text-xs font-bold" />
+                            </div>
+                        </div>
+                        <div class="pt-1 flex flex-wrap items-center gap-1.5">
+                            <span class="text-[11px] font-bold text-slate-500 mr-1">規格：</span>
+                            <label v-for="sp in ['110V', '220V', '380V', '單相', '3相', '天然', '液態']" :key="'sp_' + sp" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer transition-all" :class="ewoForm.powerSpecs.includes(sp) ? 'bg-teal-600 text-white border-teal-600' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-teal-50'">
+                                <input type="checkbox" :value="sp" v-model="ewoForm.powerSpecs" class="hidden" />
+                                <span>{{ ewoForm.powerSpecs.includes(sp) ? '☑' : '☐' }} {{ sp }}</span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <!-- 4. 叫修狀況 & 維修內容（皆可填寫） -->
+                    <div class="space-y-3">
+                        <div class="space-y-1.5">
+                            <label class="text-xs font-black text-[#0F1B44] block">5. 叫修狀況（已自動帶入・可修改）</label>
+                            <textarea v-model="ewoForm.issueText" rows="2" placeholder="客戶報修故障狀況或錯誤代碼..." class="input-style bg-white text-xs leading-relaxed"></textarea>
+                        </div>
+
+                        <div class="space-y-2">
+                            <label class="text-xs font-black text-[#0F1B44] block">6. 維修內容 *</label>
+                            <div class="flex flex-wrap gap-1.5">
+                                <button
+                                    v-for="phrase in ewoQuickPhrases"
+                                    :key="'qp_' + phrase"
+                                    type="button"
+                                    @click="appendEwoQuickPhrase(phrase)"
+                                    class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 hover:bg-sky-100 text-slate-700 hover:text-[#0077B6] border border-slate-200 transition-colors"
+                                >
+                                    + {{ phrase }}
+                                </button>
+                            </div>
+                            <textarea
+                                v-model="ewoForm.workSummary"
+                                rows="3"
+                                placeholder="點上方常用詞或直接輸入現場檢測結果、維修過程與測試狀況..."
+                                class="input-style bg-white text-xs leading-relaxed"
+                            ></textarea>
+                        </div>
+                    </div>
+
+                    <!-- 5. 零件名稱/料號 ＋ 自動帶價 ＋ 工資／車資快速帶入 -->
+                    <div class="space-y-2.5 bg-slate-50 border border-slate-200/90 rounded-2xl p-3.5">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <label class="text-xs font-black text-[#0F1B44]">7. 零件名稱／料號與費用明細（選填・自動帶價）</label>
+                            <div class="flex flex-wrap items-center gap-1.5">
+                                <button type="button" @click="addEwoPartRow" class="bg-[#0F1B44] hover:bg-slate-800 text-white px-2.5 py-1 rounded-lg text-[11px] font-extrabold">+ 新增空白列</button>
+                                <button type="button" @click="addEwoPresetItem('工資', 1, '小時', 800)" class="bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 px-2.5 py-1 rounded-lg text-[11px] font-extrabold">+ 工資 ($800/時)</button>
+                                <button type="button" @click="addEwoPresetItem('車資', 1, '式', 800)" class="bg-sky-50 hover:bg-sky-100 text-[#0082C3] border border-sky-200 px-2.5 py-1 rounded-lg text-[11px] font-extrabold">+ 車資 ($800/式)</button>
+                            </div>
+                        </div>
+
+                        <div v-if="ewoForm.parts.length === 0" class="text-[11px] text-slate-400 font-medium">
+                            輸入零件料號或品名可自動帶入系統未稅標價；亦可點上方「+ 工資」或「+ 車資」快速帶入。
+                        </div>
+
+                        <div v-for="(pt, pIdx) in ewoForm.parts" :key="'ep_' + pIdx" class="bg-white border border-slate-200 rounded-xl p-2.5 space-y-2 relative">
+                            <div class="flex items-center gap-1.5">
+                                <input type="text" v-model="pt.brand" placeholder="廠牌" style="width: 72px; flex: none;" class="input-style bg-slate-50 py-1.5 px-2 text-xs font-bold text-center" />
+                                <div class="relative min-w-0 flex-1">
+                                    <input
+                                        type="text"
+                                        v-model="pt.name"
+                                        @focus="ewoSkuSuggestIdx = pIdx"
+                                        @input="ewoSkuSuggestIdx = pIdx"
+                                        @blur="closeEwoSkuSuggestDelayed"
+                                        autocomplete="off"
+                                        placeholder="輸入料號或品名（自動搜尋帶價）..."
+                                        class="input-style bg-white py-1.5 px-2.5 text-xs font-bold w-full"
+                                    />
+                                    <div
+                                        v-if="ewoSkuSuggestIdx === pIdx && String(pt.name || '').trim().length > 0 && getEwoSkuSuggestions(pt.name).length > 0"
+                                        class="absolute left-0 right-0 top-full mt-1 z-50 bg-white border-2 border-[#0082C3] rounded-xl shadow-2xl max-h-56 overflow-y-auto divide-y divide-slate-100"
+                                    >
+                                        <button
+                                            v-for="opt in getEwoSkuSuggestions(pt.name)"
+                                            :key="'eopt_' + pIdx + '_' + opt.code"
+                                            type="button"
+                                            @mousedown.prevent="pickEwoSkuSuggestion(pt, opt)"
+                                            class="w-full text-left px-3 py-2 hover:bg-sky-50 flex items-center justify-between gap-2"
+                                        >
+                                            <div class="min-w-0 flex-1">
+                                                <div class="font-mono text-xs font-black text-[#0070C0] truncate">{{ opt.code }}</div>
+                                                <div class="text-[11px] font-bold text-slate-700 truncate">{{ opt.name }}</div>
+                                            </div>
+                                            <span v-if="opt.price > 0" class="font-mono text-xs font-black text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-lg shrink-0">NT$ {{ opt.price.toLocaleString() }}</span>
+                                            <span v-else class="text-[10px] font-bold text-slate-400 shrink-0">無標價</span>
+                                        </button>
+                                    </div>
                                 </div>
-                                <div>
-                                    <label class="text-[11px] font-bold text-slate-500 block mb-0.5">離場時間</label>
-                                    <input type="time" v-model="ewoForm.departedAt" class="input-style bg-white py-1.5 px-2 text-xs font-bold" />
+                                <button type="button" @click="ewoForm.parts.splice(pIdx, 1)" class="text-rose-500 hover:bg-rose-50 p-1.5 rounded-lg shrink-0">
+                                    <l-icon name="trash-2" class="w-4 h-4"></l-icon>
+                                </button>
+                            </div>
+                            <div class="flex items-center justify-between gap-2 flex-wrap">
+                                <div class="flex items-center gap-1">
+                                    <span class="text-[11px] font-bold text-slate-400">數量</span>
+                                    <button type="button" @click="stepEwoPartQty(pt, -1)" class="w-6 h-6 rounded-lg bg-slate-100 hover:bg-slate-200 font-black text-xs">−</button>
+                                    <input type="text" inputmode="numeric" v-model="pt.qty" style="width: 48px; flex: none;" class="input-style bg-white py-1 px-1 text-xs text-center font-bold" />
+                                    <button type="button" @click="stepEwoPartQty(pt, 1)" class="w-6 h-6 rounded-lg bg-slate-100 hover:bg-slate-200 font-black text-xs">+</button>
+                                    <input type="text" v-model="pt.unit" placeholder="單位" style="width: 52px; flex: none;" class="input-style bg-white py-1 px-1.5 text-xs text-center" />
                                 </div>
+                                <div class="flex items-center gap-1.5">
+                                    <span class="text-[11px] font-bold text-slate-400">單價</span>
+                                    <input type="text" inputmode="numeric" v-model="pt.price" placeholder="0" style="width: 82px; flex: none;" class="input-style bg-white py-1 px-2 text-xs text-right font-mono font-bold" />
+                                    <span class="text-[11px] font-black text-[#0F1B44] min-w-[72px] text-right">
+                                        {{ getEwoPartRowTotal(pt) !== null ? ('$' + getEwoPartRowTotal(pt).toLocaleString()) : '-' }}
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-200/80 text-xs">
+                            <label class="inline-flex items-center gap-1.5 font-bold text-purple-700 cursor-pointer">
+                                <input type="checkbox" v-model="ewoForm.pricePendingQuote" class="w-3.5 h-3.5 rounded accent-purple-600" />
+                                <span>金額改印「依報價」（不列數字金額）</span>
+                            </label>
+                            <div v-if="!ewoForm.pricePendingQuote" class="font-extrabold text-[#0F1B44] flex items-center gap-2.5 flex-wrap">
+                                <span>合計 ${{ ewoTotals.subtotal.toLocaleString() }}</span>
+                                <span class="text-slate-400">稅 ${{ ewoTotals.tax.toLocaleString() }}</span>
+                                <span class="text-[#0077B6] text-sm">總額 NT$ {{ ewoTotals.grandTotal.toLocaleString() }}</span>
                             </div>
                         </div>
                     </div>
 
-                    <!-- 2. 處理結果（送出後自動對應更改叫修狀態） -->
-                    <div class="space-y-2">
-                        <label class="text-xs font-black text-[#0F1B44] block">1. 現場處理結果 * <span class="text-[11px] font-semibold text-slate-400">（送出後自動切換對應叫修狀態）</span></label>
-                        <div class="grid grid-cols-3 gap-2">
-                            <button
-                                type="button"
-                                @click="ewoForm.resultStatus = '完修'"
-                                class="p-3 rounded-xl border-2 text-center transition-all"
-                                :class="ewoForm.resultStatus === '完修' ? 'bg-emerald-50 border-emerald-600 text-emerald-800 shadow-sm' : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'"
-                            >
-                                <div class="text-base">✅</div>
-                                <div class="text-xs font-black mt-0.5">已完修</div>
-                                <div class="text-[10px] font-bold opacity-75">自動結案</div>
-                            </button>
-                            <button
-                                type="button"
-                                @click="ewoForm.resultStatus = '報價'"
-                                class="p-3 rounded-xl border-2 text-center transition-all"
-                                :class="ewoForm.resultStatus === '報價' ? 'bg-purple-50 border-purple-600 text-purple-800 shadow-sm' : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'"
-                            >
-                                <div class="text-base">💰</div>
-                                <div class="text-xs font-black mt-0.5">需報價</div>
-                                <div class="text-[10px] font-bold opacity-75">自動轉報價</div>
-                            </button>
-                            <button
-                                type="button"
-                                @click="ewoForm.resultStatus = '未完成 / 另約時間'"
-                                class="p-3 rounded-xl border-2 text-center transition-all"
-                                :class="ewoForm.resultStatus === '未完成 / 另約時間' ? 'bg-amber-50 border-amber-500 text-amber-900 shadow-sm' : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'"
-                            >
-                                <div class="text-base">🗓️</div>
-                                <div class="text-xs font-black mt-0.5">待料 / 複修</div>
-                                <div class="text-[10px] font-bold opacity-75">轉另約時間</div>
-                            </button>
+                    <!-- 6. 處理時間（到場自行填寫，結束時間自動帶當下時間）＆ 處理結果（自動改狀態） -->
+                    <div class="bg-white border border-slate-200 rounded-2xl p-3.5 space-y-3">
+                        <div class="space-y-1.5">
+                            <div class="flex items-center justify-between gap-2">
+                                <label class="text-xs font-black text-[#0F1B44]">8. 處理時間（到場可自行填寫，結束自動帶當下時間）</label>
+                                <button type="button" @click="refreshEwoEndTimeNow" class="text-[11px] font-extrabold text-[#0082C3] hover:underline">🕒 更新結束為現在</button>
+                            </div>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                <div class="flex items-center gap-1.5">
+                                    <span class="text-[11px] font-bold text-slate-500 shrink-0">到場</span>
+                                    <input type="date" v-model="ewoForm.startDate" class="input-style bg-white py-1.5 px-2 text-xs font-bold flex-1" />
+                                    <input type="time" v-model="ewoForm.arrivedAt" style="width: 105px; flex: none;" class="input-style bg-white py-1.5 px-2 text-xs font-bold" />
+                                </div>
+                                <div class="flex items-center gap-1.5">
+                                    <span class="text-[11px] font-bold text-slate-500 shrink-0">結束</span>
+                                    <input type="date" v-model="ewoForm.endDate" class="input-style bg-white py-1.5 px-2 text-xs font-bold flex-1" />
+                                    <input type="time" v-model="ewoForm.departedAt" style="width: 105px; flex: none;" class="input-style bg-white py-1.5 px-2 text-xs font-bold" />
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="space-y-2 pt-2 border-t border-slate-100">
+                            <label class="text-xs font-black text-[#0F1B44] block">9. 送出後自動更新系統狀態 *</label>
+                            <div class="grid grid-cols-3 gap-2">
+                                <button
+                                    type="button"
+                                    @click="ewoForm.resultStatus = '完修'"
+                                    class="p-2.5 rounded-xl border-2 text-center transition-all"
+                                    :class="ewoForm.resultStatus === '完修' ? 'bg-emerald-50 border-emerald-600 text-emerald-800 shadow-sm' : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'"
+                                >
+                                    <div class="text-xs font-black">✅ 已完修</div>
+                                    <div class="text-[10px] font-bold opacity-75">自動結案</div>
+                                </button>
+                                <button
+                                    type="button"
+                                    @click="ewoForm.resultStatus = '報價'"
+                                    class="p-2.5 rounded-xl border-2 text-center transition-all"
+                                    :class="ewoForm.resultStatus === '報價' ? 'bg-purple-50 border-purple-600 text-purple-800 shadow-sm' : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'"
+                                >
+                                    <div class="text-xs font-black">💰 需報價</div>
+                                    <div class="text-[10px] font-bold opacity-75">自動轉報價</div>
+                                </button>
+                                <button
+                                    type="button"
+                                    @click="ewoForm.resultStatus = '未完成 / 另約時間'"
+                                    class="p-2.5 rounded-xl border-2 text-center transition-all"
+                                    :class="ewoForm.resultStatus === '未完成 / 另約時間' ? 'bg-amber-50 border-amber-500 text-amber-900 shadow-sm' : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'"
+                                >
+                                    <div class="text-xs font-black">🗓️ 待料 / 複修</div>
+                                    <div class="text-[10px] font-bold opacity-75">轉另約時間</div>
+                                </button>
+                            </div>
                         </div>
                     </div>
 
-                    <!-- 3. 現場處理內容（含快捷詞膠囊） -->
-                    <div class="space-y-2">
-                        <label class="text-xs font-black text-[#0F1B44] block">2. 維修處理內容與測試結果 *</label>
-                        <div class="flex flex-wrap gap-1.5">
-                            <button
-                                v-for="phrase in ewoQuickPhrases"
-                                :key="'qp_' + phrase"
-                                type="button"
-                                @click="appendEwoQuickPhrase(phrase)"
-                                class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 hover:bg-sky-100 text-slate-700 hover:text-[#0077B6] border border-slate-200 transition-colors"
-                            >
-                                + {{ phrase }}
-                            </button>
-                        </div>
-                        <textarea
-                            v-model="ewoForm.workSummary"
-                            rows="3"
-                            placeholder="點上方常用詞或直接輸入現場檢測結果、維修方式與測試狀況..."
-                            class="input-style bg-white text-xs leading-relaxed"
-                        ></textarea>
-                    </div>
-
-                    <!-- 4. 更換零件明細（選填） -->
-                    <div class="space-y-2 bg-slate-50 border border-slate-200/80 rounded-2xl p-3.5">
-                        <div class="flex items-center justify-between gap-2">
-                            <label class="text-xs font-black text-slate-700">3. 更換零件明細（選填）</label>
-                            <button type="button" @click="addEwoPartRow" class="text-[11px] font-extrabold text-[#0082C3] bg-white border border-sky-200 hover:bg-sky-50 px-2.5 py-1 rounded-lg">
-                                + 新增零件列
-                            </button>
-                        </div>
-                        <div v-if="ewoForm.parts.length === 0" class="text-[11px] text-slate-400 font-medium">
-                            若本次僅檢修保養無換件可略過；若有更換零件可點右上方「+ 新增零件列」。
-                        </div>
-                        <div v-for="(pt, pIdx) in ewoForm.parts" :key="'ep_' + pIdx" class="flex items-center gap-1.5">
-                            <input type="text" v-model="pt.name" placeholder="零件料號 / 名稱" class="input-style bg-white py-1.5 px-2.5 text-xs min-w-0 flex-1" />
-                            <input type="text" inputmode="numeric" v-model="pt.qty" placeholder="數量" style="width: 64px; flex: none;" class="input-style bg-white py-1.5 px-2 text-xs text-center font-bold" />
-                            <input type="text" v-model="pt.unit" placeholder="單位" style="width: 56px; flex: none;" class="input-style bg-white py-1.5 px-2 text-xs text-center" />
-                            <button type="button" @click="ewoForm.parts.splice(pIdx, 1)" class="text-rose-500 hover:bg-rose-50 p-1.5 rounded-lg shrink-0">
-                                <l-icon name="trash-2" class="w-4 h-4"></l-icon>
-                            </button>
-                        </div>
-                    </div>
-
-                    <!-- 5. 現場完工照片（選填，最多 4 張附入 PDF） -->
+                    <!-- 7. 現場完工照片（選填，附於 PDF 第 2 頁附件） -->
                     <div class="space-y-2">
                         <div class="flex items-center justify-between gap-2">
-                            <label class="text-xs font-black text-[#0F1B44]">4. 現場完工照片（選填，最多 4 張附於工單 PDF）</label>
+                            <label class="text-xs font-black text-[#0F1B44]">10. 現場完工照片（選填，最多 4 張附於 PDF 第 2 頁）</label>
                             <label v-if="ewoForm.photos.length < 4" class="bg-sky-50 hover:bg-sky-100 text-[#0077B6] border border-sky-200 px-3 py-1 rounded-lg text-[11px] font-extrabold cursor-pointer flex items-center gap-1">
                                 <l-icon name="camera" class="w-3.5 h-3.5"></l-icon> 拍照 / 選圖
                                 <input type="file" accept="image/*" capture="environment" multiple @change="handleEwoPhotoUpload" class="hidden" />
@@ -1152,13 +1344,13 @@ window.onerror = function(msg, url, line, col, error) {
                         </div>
                     </div>
 
-                    <!-- 6. 客戶現場手寫簽名板 -->
+                    <!-- 8. 客戶現場手寫簽名板 -->
                     <div class="space-y-2 bg-slate-50 border border-slate-200 rounded-2xl p-3.5">
                         <div class="flex items-center justify-between gap-2 flex-wrap">
-                            <label class="text-xs font-black text-[#0F1B44]">5. 客戶現場驗收簽名</label>
+                            <label class="text-xs font-black text-[#0F1B44]">11. 客戶簽章（公司章）手寫簽名</label>
                             <label class="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-600 cursor-pointer">
                                 <input type="checkbox" v-model="ewoForm.skipSignature" class="w-3.5 h-3.5 rounded accent-[#0082C3]" />
-                                <span>現場無人／免簽名（僅留電子工單紀錄）</span>
+                                <span>現場無人／免簽名</span>
                             </label>
                         </div>
 
@@ -1189,23 +1381,26 @@ window.onerror = function(msg, url, line, col, error) {
                 </div>
 
                 <!-- 底部送出列 -->
-                <div v-if="!ewoCompletedResult" class="bg-slate-50 px-5 py-3.5 border-t border-slate-200 flex items-center justify-between gap-2 shrink-0">
+                <div v-if="!ewoCompletedResult" class="bg-slate-50 px-4 md:px-5 py-3.5 border-t border-slate-200 flex items-center justify-between gap-2 shrink-0 flex-wrap">
                     <div class="text-[11px] font-bold text-[#0077B6] truncate">
                         <span v-if="isEwoSubmitting">⏳ {{ ewoProgressText }}</span>
-                        <span v-else class="text-slate-400">送出將自動存檔 PDF 並更新狀態為「{{ ewoForm.resultStatus }}」</span>
+                        <span v-else class="text-slate-400">送出自動存檔立智傑正式工單 PDF 並轉為「{{ ewoForm.resultStatus }}」</span>
                     </div>
                     <div class="flex items-center gap-2 shrink-0">
-                        <button type="button" @click="closeEwoModal" :disabled="isEwoSubmitting" class="px-4 py-2.5 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-200">
+                        <button type="button" @click="downloadEwoPreviewPdf" :disabled="isEwoSubmitting" class="bg-white hover:bg-sky-50 text-[#0077B6] border border-sky-200 px-3 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1">
+                            <l-icon name="file-down" class="w-3.5 h-3.5"></l-icon> 試看 PDF
+                        </button>
+                        <button type="button" @click="closeEwoModal" :disabled="isEwoSubmitting" class="px-3.5 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-200">
                             取消
                         </button>
                         <button
                             type="button"
                             @click="submitEwoForm"
                             :disabled="isEwoSubmitting"
-                            class="bg-gradient-to-r from-emerald-600 to-teal-600 hover:opacity-95 disabled:opacity-50 text-white px-5 py-2.5 rounded-xl text-xs font-black flex items-center gap-1.5 shadow-md"
+                            class="bg-gradient-to-r from-emerald-600 to-teal-600 hover:opacity-95 disabled:opacity-50 text-white px-4 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 shadow-md"
                         >
                             <l-icon :name="isEwoSubmitting ? 'refresh-cw' : 'check-circle-2'" class="w-4 h-4" :class="isEwoSubmitting ? 'animate-spin' : ''"></l-icon>
-                            {{ isEwoSubmitting ? '處理中...' : '確認簽收並自動更新狀態' }}
+                            {{ isEwoSubmitting ? '處理中...' : '確認簽收並更新狀態' }}
                         </button>
                     </div>
                 </div>
@@ -2075,7 +2270,7 @@ window.onerror = function(msg, url, line, col, error) {
                 };
 
                 // =========================================================================
-                // 📱 電子維修工單暨客戶簽收模組（手寫簽名板 + A4 PDF 合成 + 雲端上傳 + 自動改狀態）
+                // 📱 立智傑工程工單（1:1 正式工單格式 + 價格冊自動帶價 + 手寫簽名 + 自動更新狀態）
                 // =========================================================================
                 const showEwoModal = ref(false);
                 const ewoTicket = ref(null);
@@ -2085,23 +2280,42 @@ window.onerror = function(msg, url, line, col, error) {
                 const ewoDraftRestored = ref(false);
                 const ewoCompletedResult = ref(null);
                 const ewoHasSignature = ref(false);
+                const ewoPriceList = ref([]);
+                const ewoSkuSuggestIdx = ref(-1);
                 const ewoQuickPhrases = [
                     '設備檢修測試正常',
                     '更換零件並測試正常',
                     '管路清潔／漏水排除',
                     '清潔保養完成',
                     '電路與感測器檢測',
-                    '現場檢測完成，後續提供報價單',
+                    '現場檢測完成，另行報價',
                     '需訂購零件，待到貨另約複修'
                 ];
                 const ewoForm = reactive({
                     serviceDate: '',
+                    customerName: '',
+                    contactName: '',
+                    taxId: '',
+                    phone: '',
+                    address: '',
+                    orderTypes: ['1.叫修'],
+                    orderTypeOther: '',
+                    chargeTypes: [],
+                    chargeTypeOther: '',
+                    brand: '',
+                    equipmentName: '',
                     serialNumber: '',
-                    arrivedAt: '',
-                    departedAt: '',
-                    resultStatus: '完修',
+                    model: '',
+                    powerSpecs: [],
+                    issueText: '',
                     workSummary: '',
                     parts: [],
+                    pricePendingQuote: false,
+                    startDate: '',
+                    arrivedAt: '',
+                    endDate: '',
+                    departedAt: '',
+                    resultStatus: '完修',
                     photos: [],
                     signerName: '',
                     skipSignature: false
@@ -2117,7 +2331,161 @@ window.onerror = function(msg, url, line, col, error) {
                     const d = new Date();
                     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
                 };
-                const getEwoDraftKey = (tid) => `eng_ewo_draft_v1_${tid}`;
+                const getEwoDraftKey = (tid) => `eng_ewo_draft_v2_${tid}`;
+
+                const refreshEwoEndTimeNow = () => {
+                    ewoForm.endDate = getEwoTodayStr();
+                    ewoForm.departedAt = getEwoNowTimeStr();
+                };
+
+                const ewoNormSku = (c) => String(c || '').trim().toUpperCase().replace(/[\(（][^\)）]*[\)）]/g, '').replace(/^[A-Z]{2}-P-/, '').replace(/[\s\-_.]/g, '');
+                const ewoNormSkuBase = (c) => ewoNormSku(c).replace(/[PS]$/, '');
+
+                const fetchEwoPriceList = async () => {
+                    if (!engAuthToken.value || ewoPriceList.value.length > 0) return;
+                    try {
+                        const res = await fetchWithRetry(`${API_URL}?action=getPriceList&token=${encodeURIComponent(engAuthToken.value)}&t=${Date.now()}`, {
+                            method: 'GET', redirect: 'follow', mode: 'cors', credentials: 'omit'
+                        }, 1, 500, 12000);
+                        const txt = await res.text();
+                        if (txt.trim().startsWith('<')) return;
+                        const data = JSON.parse(txt);
+                        if (data && data.status === 'success' && Array.isArray(data.priceList)) {
+                            ewoPriceList.value = data.priceList;
+                        }
+                    } catch (e) {}
+                };
+
+                const ewoSkuMergedPool = computed(() => {
+                    const map = new Map();
+                    const baseToStrict = new Map();
+                    (ewoPriceList.value || []).forEach(pl => {
+                        const code = String(pl.code || '').trim();
+                        const nk = ewoNormSku(code);
+                        const bk = ewoNormSkuBase(code);
+                        if (!nk) return;
+                        map.set(nk, {
+                            code,
+                            name: String(pl.name || '').trim(),
+                            price: Number(pl.price) || 0,
+                            brand: String(pl.brand || 'Rational').split(' ')[0],
+                            unit: '件'
+                        });
+                        if (bk && !baseToStrict.has(bk)) baseToStrict.set(bk, nk);
+                    });
+                    (engInvItems.value || []).forEach(p => {
+                        const code = String(p.code || '').trim();
+                        const nk = ewoNormSku(code);
+                        const bk = ewoNormSkuBase(code);
+                        if (!nk || map.has(nk) || (bk && baseToStrict.has(bk))) return;
+                        map.set(nk, {
+                            code,
+                            name: String(p.name || '').trim(),
+                            price: Number(p.price_out) || 0,
+                            brand: String(p.category || '').split(' ')[0] || '',
+                            unit: p.measure || '件'
+                        });
+                        if (bk && !baseToStrict.has(bk)) baseToStrict.set(bk, nk);
+                    });
+                    (engInvCatalog.value || []).forEach(c => {
+                        const code = String(c.code || '').trim();
+                        const nk = ewoNormSku(code);
+                        const bk = ewoNormSkuBase(code);
+                        if (!nk || map.has(nk) || (bk && baseToStrict.has(bk))) return;
+                        map.set(nk, {
+                            code,
+                            name: String(c.name || '').trim(),
+                            price: 0,
+                            brand: String(c.category || '').split(' ')[0] || '',
+                            unit: c.measure || '件'
+                        });
+                    });
+                    return Array.from(map.values());
+                });
+
+                const getEwoSkuSuggestions = (query) => {
+                    const q = String(query || '').trim().toLowerCase();
+                    if (!q) return [];
+                    const tokens = q.split(/\s+/).filter(Boolean);
+                    const pool = ewoSkuMergedPool.value;
+                    const scored = [];
+                    for (let i = 0; i < pool.length; i++) {
+                        const it = pool[i];
+                        const codeLow = String(it.code || '').toLowerCase();
+                        const normCode = ewoNormSku(it.code).toLowerCase();
+                        const hay = `${codeLow} ${normCode} ${String(it.name || '').toLowerCase()} ${String(it.brand || '').toLowerCase()}`;
+                        const ok = tokens.every(tk => {
+                            const tkN = tk.replace(/^ra-p-/, '').replace(/[\s\-_.]/g, '');
+                            return hay.includes(tk) || (tkN.length >= 2 && normCode.includes(tkN));
+                        });
+                        if (!ok) continue;
+                        let score = 0;
+                        if (codeLow === q || normCode === q.replace(/^ra-p-/, '').replace(/[\s\-_.]/g, '')) score += 100;
+                        else if (codeLow.startsWith(q) || normCode.startsWith(q.replace(/^ra-p-/, '').replace(/[\s\-_.]/g, ''))) score += 50;
+                        if (it.price > 0) score += 20;
+                        scored.push({ it, score });
+                    }
+                    scored.sort((a, b) => b.score - a.score || String(a.it.code).localeCompare(String(b.it.code), 'en', { numeric: true }));
+                    return scored.slice(0, 20).map(x => x.it);
+                };
+
+                const closeEwoSkuSuggestDelayed = () => {
+                    setTimeout(() => { ewoSkuSuggestIdx.value = -1; }, 170);
+                };
+
+                const pickEwoSkuSuggestion = (pt, opt) => {
+                    if (!pt || !opt) return;
+                    pt.name = `${opt.code} ${opt.name}`.trim();
+                    if (opt.brand && !pt.brand) pt.brand = opt.brand;
+                    if (opt.price > 0) pt.price = Math.round(opt.price);
+                    const curQty = Math.round(Number(String(pt.qty || '').replace(/[０-９]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))) || 0);
+                    pt.qty = curQty > 0 ? curQty : 1;
+                    if (!pt.unit) pt.unit = opt.unit || '件';
+                    ewoSkuSuggestIdx.value = -1;
+                };
+
+                const toEwoNum = (v) => {
+                    const s = String(v ?? '').replace(/[０-９]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0)).replace(/[，,\s]/g, '');
+                    if (s === '' || isNaN(Number(s))) return null;
+                    return Number(s);
+                };
+
+                const stepEwoPartQty = (pt, delta) => {
+                    const cur = Math.round(toEwoNum(pt.qty) || 0);
+                    pt.qty = Math.max(1, cur + delta);
+                };
+
+                const getEwoPartRowTotal = (pt) => {
+                    if (!pt) return null;
+                    const q = toEwoNum(pt.qty);
+                    const p = toEwoNum(pt.price);
+                    if (q === null || p === null) return null;
+                    return Math.round(q * p);
+                };
+
+                const ewoTotals = computed(() => {
+                    let subtotal = 0;
+                    (ewoForm.parts || []).forEach(pt => {
+                        const t = getEwoPartRowTotal(pt);
+                        if (t !== null && !isNaN(t)) subtotal += t;
+                    });
+                    subtotal = Math.round(subtotal);
+                    const tax = Math.round(subtotal * 0.05);
+                    return { subtotal, tax, grandTotal: subtotal + tax };
+                });
+
+                const guessEwoBrandAndEquip = (modelStr, detailsStr) => {
+                    const m = `${modelStr || ''} ${detailsStr || ''}`.toUpperCase();
+                    if (/RATIONAL|SCC|ICP|ICC|CMP|IVARIO|蒸烤箱/.test(m)) return { brand: 'Rational', equip: '萬能蒸烤箱' };
+                    if (/DALLA|DC[\s-]|EVO2|XT|MINA|ZERO|ICON|STUDIO/.test(m)) return { brand: 'Dalla Corte', equip: '半自動咖啡機' };
+                    if (/FRANKE|A600|A800|A400|A1000|S700|SB1200/.test(m)) return { brand: 'FRANKE', equip: '全自動咖啡機' };
+                    if (/PACOJET|PJ/.test(m)) return { brand: 'Pacojet', equip: '分子料理機' };
+                    if (/SLAYER/.test(m)) return { brand: 'Slayer', equip: '半自動咖啡機' };
+                    if (/TONE/.test(m)) return { brand: 'TONE', equip: '沖煮機' };
+                    if (/ROBOT|COUPE/.test(m)) return { brand: 'Robot-coupe', equip: '食物處理機' };
+                    if (/ORVED/.test(m)) return { brand: 'ORVED', equip: '真空包裝機' };
+                    return { brand: '', equip: '' };
+                };
 
                 const initEwoCanvas = (restoreDataUrl = '') => {
                     nextTick(() => {
@@ -2199,14 +2567,40 @@ window.onerror = function(msg, url, line, col, error) {
                     ewoCompletedResult.value = null;
                     ewoDraftRestored.value = false;
                     ewoHasSignature.value = false;
+                    ewoSkuSuggestIdx.value = -1;
 
-                    ewoForm.serviceDate = getEwoTodayStr();
-                    ewoForm.serialNumber = String(ticket.serialNumber || '').trim();
-                    ewoForm.arrivedAt = '';
-                    ewoForm.departedAt = getEwoNowTimeStr();
-                    ewoForm.resultStatus = '完修';
+                    const parsed = parseDetails(ticket.details || '');
+                    const rawDetails = String(ticket.details || '');
+                    const taxM = rawDetails.match(/(?:統一編號|統編)[：:]\s*([0-9A-Za-z-]+)/);
+                    const serM = rawDetails.match(/(?:原廠序號|設備序號|序號|機號)[：:]\s*([A-Za-z0-9-]+)/);
+                    const guessed = guessEwoBrandAndEquip(ticket.model, rawDetails);
+                    const today = getEwoTodayStr();
+                    const nowTime = getEwoNowTimeStr();
+
+                    ewoForm.serviceDate = today;
+                    ewoForm.customerName = String(ticket.customer || '').trim();
+                    ewoForm.contactName = parsed.contact || '';
+                    ewoForm.taxId = taxM ? taxM[1].trim() : '';
+                    ewoForm.phone = parsed.phone || '';
+                    ewoForm.address = parsed.address || '';
+                    ewoForm.orderTypes = ['1.叫修'];
+                    ewoForm.orderTypeOther = '';
+                    ewoForm.chargeTypes = [];
+                    ewoForm.chargeTypeOther = '';
+                    ewoForm.brand = guessed.brand;
+                    ewoForm.equipmentName = guessed.equip;
+                    ewoForm.serialNumber = String(ticket.serialNumber || (serM ? serM[1] : '') || '').trim();
+                    ewoForm.model = String(ticket.model || '').trim();
+                    ewoForm.powerSpecs = [];
+                    ewoForm.issueText = String(ticket.issue || '').trim();
                     ewoForm.workSummary = String(ticket.repairNote || '').trim();
                     ewoForm.parts = [];
+                    ewoForm.pricePendingQuote = false;
+                    ewoForm.startDate = today;
+                    ewoForm.arrivedAt = '';
+                    ewoForm.endDate = today;
+                    ewoForm.departedAt = nowTime;
+                    ewoForm.resultStatus = '完修';
                     ewoForm.photos = [];
                     ewoForm.signerName = '';
                     ewoForm.skipSignature = false;
@@ -2218,12 +2612,17 @@ window.onerror = function(msg, url, line, col, error) {
                             const d = JSON.parse(rawDraft);
                             if (d && d.form) {
                                 Object.assign(ewoForm, d.form);
+                                // 還原草稿後結束時間仍更新為當下填寫時間
+                                ewoForm.endDate = today;
+                                ewoForm.departedAt = nowTime;
                                 savedSig = d.signatureDataUrl || '';
                                 ewoDraftRestored.value = true;
                             }
                         }
                     } catch (e) {}
 
+                    fetchEwoPriceList();
+                    if (!engInvItems.value.length) fetchEngInventory(true);
                     showEwoModal.value = true;
                     if (!ewoForm.skipSignature) {
                         setTimeout(() => initEwoCanvas(savedSig), 60);
@@ -2251,7 +2650,11 @@ window.onerror = function(msg, url, line, col, error) {
                 };
 
                 const addEwoPartRow = () => {
-                    ewoForm.parts.push({ name: '', qty: '1', unit: '件' });
+                    ewoForm.parts.push({ brand: ewoForm.brand || '', name: '', qty: '1', unit: '件', price: '' });
+                };
+
+                const addEwoPresetItem = (label, qty, unit, price) => {
+                    ewoForm.parts.push({ brand: '', name: label, qty: String(qty), unit, price: String(price) });
                 };
 
                 const handleEwoPhotoUpload = async (event) => {
@@ -2268,110 +2671,226 @@ window.onerror = function(msg, url, line, col, error) {
                     event.target.value = null;
                 };
 
-                const buildEwoPdfBlob = async (ticket, signatureDataUrl, signedAtStr) => {
+                const splitIsoDateParts = (iso) => {
+                    const m = String(iso || '').match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+                    if (!m) return { y: '　　', m: '　', d: '　' };
+                    return { y: m[1], m: String(parseInt(m[2], 10)), d: String(parseInt(m[3], 10)) };
+                };
+                const splitTimeParts = (hm) => {
+                    const m = String(hm || '').match(/^(\d{1,2}):(\d{1,2})$/);
+                    if (!m) return { h: '　', min: '　' };
+                    return { h: String(parseInt(m[1], 10)), min: String(m[2]).padStart(2, '0') };
+                };
+
+                // 1:1 還原立智傑國際股份有限公司《工程工單》正式 A4 PDF
+                const buildEwoPdfBlob = async (ticket, signatureDataUrl) => {
                     if (!window.html2canvas || !window.jspdf || !window.jspdf.jsPDF) {
                         throw new Error('PDF 合成元件尚未載入，請重新整理頁面後再試。');
                     }
                     const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-                    const parsed = parseDetails(ticket.details || '');
-                    const validParts = (ewoForm.parts || []).filter(p => String(p.name || '').trim());
-                    const partsHtml = validParts.length > 0
-                        ? `<table style="width:100%;border-collapse:collapse;font-size:12px;margin-top:6px;">
-                            <thead><tr style="background:#f1f5f9;">
-                                <th style="border:1px solid #94a3b8;padding:6px;width:44px;">#</th>
-                                <th style="border:1px solid #94a3b8;padding:6px;text-align:left;">更換零件料號 / 名稱</th>
-                                <th style="border:1px solid #94a3b8;padding:6px;width:90px;">數量</th>
-                            </tr></thead>
-                            <tbody>${validParts.map((p, i) => `<tr>
-                                <td style="border:1px solid #94a3b8;padding:6px;text-align:center;">${i + 1}</td>
-                                <td style="border:1px solid #94a3b8;padding:6px;">${esc(p.name)}</td>
-                                <td style="border:1px solid #94a3b8;padding:6px;text-align:center;">${esc(p.qty || '1')} ${esc(p.unit || '件')}</td>
-                            </tr>`).join('')}</tbody>
-                           </table>`
-                        : `<div style="font-size:12px;color:#64748b;padding:8px 10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;margin-top:4px;">本次現場檢修／調整保養，無更換零件。</div>`;
+                    const chk = (arr, val) => (Array.isArray(arr) && arr.includes(val)) ? '☑' : '☐';
 
-                    const photosHtml = (ewoForm.photos || []).length > 0
-                        ? `<div style="margin-top:14px;">
-                            <div style="font-size:13px;font-weight:800;color:#0f1b44;margin-bottom:6px;">現場完工照片</div>
-                            <div style="display:grid;grid-template-columns:repeat(2, 1fr);gap:10px;">
-                                ${ewoForm.photos.map(src => `<div style="border:1px solid #cbd5e1;border-radius:8px;overflow:hidden;height:145px;display:flex;align-items:center;justify-content:center;background:#f8fafc;"><img src="${src}" style="max-width:100%;max-height:100%;object-fit:contain;" /></div>`).join('')}
-                            </div>
-                           </div>`
-                        : '';
+                    const topDate = splitIsoDateParts(ewoForm.endDate || ewoForm.serviceDate || getEwoTodayStr());
+                    const sd = splitIsoDateParts(ewoForm.startDate || ewoForm.serviceDate);
+                    const st = splitTimeParts(ewoForm.arrivedAt);
+                    const ed = splitIsoDateParts(ewoForm.endDate || ewoForm.serviceDate);
+                    const et = splitTimeParts(ewoForm.departedAt);
 
-                    const resColor = ewoForm.resultStatus === '完修' ? '#047857' : (ewoForm.resultStatus === '報價' ? '#7e22ce' : '#b45309');
-                    const resBg = ewoForm.resultStatus === '完修' ? '#ecfdf5' : (ewoForm.resultStatus === '報價' ? '#faf5ff' : '#fffbeb');
-                    const resLabel = ewoForm.resultStatus === '完修' ? '✅ 已完修（驗收結案）' : (ewoForm.resultStatus === '報價' ? '💰 現場檢修完成・待報價' : '🗓️ 需二次複修 / 待料');
+                    const ot6Checked = ewoForm.orderTypes.includes('6.其它');
+                    const ct5Checked = ewoForm.chargeTypes.includes('5.其它');
+                    const ot6Text = esc(ewoForm.orderTypeOther || '');
+                    const ct5Text = esc(ewoForm.chargeTypeOther || '');
+
+                    const validParts = (ewoForm.parts || []).filter(p => String(p.name || '').trim() || String(p.brand || '').trim());
+                    const maxPartRows = Math.max(6, validParts.length);
+                    const isPendingQuote = Boolean(ewoForm.pricePendingQuote);
+                    const totals = ewoTotals.value;
+
+                    let partRowsHtml = '';
+                    for (let i = 0; i < maxPartRows; i++) {
+                        const pt = validParts[i];
+                        const rowTot = pt ? getEwoPartRowTotal(pt) : null;
+                        const qtyStr = pt ? `${esc(pt.qty || '')}${pt.unit ? ' ' + esc(pt.unit) : ''}` : '';
+                        const priceStr = (!isPendingQuote && pt && toEwoNum(pt.price) !== null) ? `$ ${Math.round(toEwoNum(pt.price)).toLocaleString()}` : '';
+                        const totalStr = isPendingQuote
+                            ? (i === 0 ? '<span style="font-weight:700;letter-spacing:4px;">依報價</span>' : '')
+                            : (rowTot !== null ? `$ ${rowTot.toLocaleString()}` : '');
+                        partRowsHtml += `<tr style="height:26px;">
+                            <td style="border-left:1px solid #000;border-right:1px solid #000;text-align:center;padding:1px 4px 6px 4px;">${pt ? esc(pt.brand || '') : ''}</td>
+                            <td colspan="2" style="border-left:1px solid #000;border-right:1px solid #000;text-align:left;padding:1px 8px 6px 8px;">${pt ? esc(pt.name || '') : ''}</td>
+                            <td style="border-left:1px solid #000;border-right:1px solid #000;text-align:center;padding:1px 4px 6px 4px;">${qtyStr}</td>
+                            <td style="border-left:1px solid #000;border-right:1px solid #000;text-align:right;padding:1px 8px 6px 8px;">${priceStr}</td>
+                            <td style="border-left:1px solid #000;border-right:1px solid #000;text-align:right;padding:1px 8px 6px 8px;">${totalStr}</td>
+                        </tr>`;
+                    }
+
+                    const engShort = String(currentEngineer.value || ticket.engineer || '').split(' ')[0];
 
                     const host = document.createElement('div');
-                    host.style.cssText = 'position:fixed; left:-9999px; top:0; width:794px; background:#ffffff; padding:28px 34px; font-family:"Microsoft JhengHei","Noto Sans TC",sans-serif; color:#0f172a; line-height:1.45;';
+                    host.style.cssText = 'position:fixed; left:-9999px; top:0; width:794px; background:#ffffff; padding:24px 32px 20px 32px; font-family:"DFKai-SB","標楷體","BiauKai","PMingLiU","Microsoft JhengHei",serif; color:#000000; line-height:1.35;';
                     host.innerHTML = `
-                        <div style="display:flex;align-items:center;justify-content:space-between;border-bottom:3px solid #0f1b44;padding-bottom:12px;">
-                            <div style="display:flex;align-items:center;gap:14px;">
-                                <img src="./logo.png" style="width:54px;height:54px;object-fit:contain;" />
-                                <div>
-                                    <div style="font-size:20px;font-weight:900;color:#0f1b44;letter-spacing:1px;">立智傑國際股份有限公司</div>
-                                    <div style="font-size:11px;color:#475569;">24155 新北市三重區溪尾街14號4樓之6 ｜ 電話：02-2280-8668</div>
-                                </div>
+                        <!-- 頂部抬頭（1:1 還原立智傑工程工單） -->
+                        <div style="display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:8px;">
+                            <div style="width:26%;display:flex;justify-content:flex-end;padding-right:14px;padding-top:2px;">
+                                <img src="./logo.png" style="width:58px;height:58px;object-fit:contain;" />
                             </div>
-                            <div style="text-align:right;">
-                                <div style="font-size:17px;font-weight:900;color:#0082c3;">設備維修電子工單</div>
-                                <div style="font-size:11px;color:#475569;font-family:monospace;margin-top:2px;">單號：${esc(ticket.id)}</div>
+                            <div style="width:46%;text-align:center;padding-top:4px;">
+                                <div style="font-size:22px;font-weight:700;letter-spacing:2px;">立智傑國際股份有限公司</div>
+                                <div style="font-size:19px;font-weight:700;letter-spacing:8px;margin-top:2px;">工 程 工 單</div>
+                            </div>
+                            <div style="width:28%;text-align:right;padding-top:6px;">
+                                <div style="font-size:16px;font-weight:700;color:#b91c1c;font-family:monospace;">NO. ${esc(ticket.id)}</div>
+                                <div style="font-size:13.5px;margin-top:8px;">${topDate.y} 年 ${topDate.m} 月 ${topDate.d} 日</div>
                             </div>
                         </div>
 
-                        <table style="width:100%;border-collapse:collapse;font-size:12.5px;margin-top:14px;">
-                            <tr>
-                                <td style="border:1px solid #94a3b8;background:#f1f5f9;padding:7px 10px;width:15%;font-weight:700;">客戶名稱</td>
-                                <td style="border:1px solid #94a3b8;padding:7px 10px;width:35%;font-weight:800;">${esc(ticket.customer)}</td>
-                                <td style="border:1px solid #94a3b8;background:#f1f5f9;padding:7px 10px;width:15%;font-weight:700;">服務日期</td>
-                                <td style="border:1px solid #94a3b8;padding:7px 10px;width:35%;">${esc(ewoForm.serviceDate)}</td>
-                            </tr>
-                            <tr>
-                                <td style="border:1px solid #94a3b8;background:#f1f5f9;padding:7px 10px;font-weight:700;">聯絡人/電話</td>
-                                <td style="border:1px solid #94a3b8;padding:7px 10px;">${esc([parsed.contact, parsed.phone].filter(Boolean).join(' / ') || '-')}</td>
-                                <td style="border:1px solid #94a3b8;background:#f1f5f9;padding:7px 10px;font-weight:700;">服務工程師</td>
-                                <td style="border:1px solid #94a3b8;padding:7px 10px;font-weight:700;">${esc(currentEngineer.value || ticket.engineer || '')}</td>
-                            </tr>
-                            <tr>
-                                <td style="border:1px solid #94a3b8;background:#f1f5f9;padding:7px 10px;font-weight:700;">設備機型</td>
-                                <td style="border:1px solid #94a3b8;padding:7px 10px;font-weight:700;">${esc(ticket.model || '-')}</td>
-                                <td style="border:1px solid #94a3b8;background:#f1f5f9;padding:7px 10px;font-weight:700;">設備序號</td>
-                                <td style="border:1px solid #94a3b8;padding:7px 10px;font-family:monospace;">${esc(ewoForm.serialNumber || '-')}</td>
-                            </tr>
-                            <tr>
-                                <td style="border:1px solid #94a3b8;background:#f1f5f9;padding:7px 10px;font-weight:700;">報修問題</td>
-                                <td style="border:1px solid #94a3b8;padding:7px 10px;">${esc(ticket.issue || '-')}</td>
-                                <td style="border:1px solid #94a3b8;background:#f1f5f9;padding:7px 10px;font-weight:700;">到／離場時間</td>
-                                <td style="border:1px solid #94a3b8;padding:7px 10px;">${esc(ewoForm.arrivedAt || '--:--')} ～ ${esc(ewoForm.departedAt || '--:--')}</td>
-                            </tr>
-                            <tr>
-                                <td style="border:1px solid #94a3b8;background:#f1f5f9;padding:7px 10px;font-weight:700;">處理結果</td>
-                                <td colspan="3" style="border:1px solid #94a3b8;padding:7px 10px;background:${resBg};color:${resColor};font-weight:900;font-size:13.5px;">${resLabel}</td>
-                            </tr>
+                        <!-- 主工單表格（純黑 1px 細線，完整 1:1 對應公司紙本工單） -->
+                        <table style="width:100%;border-collapse:collapse;border:1px solid #000;font-size:13.5px;table-layout:fixed;">
+                            <colgroup>
+                                <col style="width:13%;" />
+                                <col style="width:25%;" />
+                                <col style="width:13%;" />
+                                <col style="width:15%;" />
+                                <col style="width:14%;" />
+                                <col style="width:20%;" />
+                            </colgroup>
+                            <tbody>
+                                <!-- 第 1 列：客戶名稱 / 聯絡人 / 統一編號 -->
+                                <tr style="height:32px;">
+                                    <td style="border:1px solid #000;text-align:center;padding:1px 4px 7px 4px;">客戶名稱</td>
+                                    <td style="border:1px solid #000;text-align:left;padding:1px 8px 7px 8px;font-weight:700;">${esc(ewoForm.customerName)}</td>
+                                    <td style="border:1px solid #000;text-align:center;padding:1px 4px 7px 4px;">聯絡人</td>
+                                    <td style="border:1px solid #000;text-align:center;padding:1px 6px 7px 6px;">${esc(ewoForm.contactName)}</td>
+                                    <td style="border:1px solid #000;text-align:center;padding:1px 4px 7px 4px;">統一編號</td>
+                                    <td style="border:1px solid #000;text-align:center;padding:1px 6px 7px 6px;">${esc(ewoForm.taxId)}</td>
+                                </tr>
+                                <!-- 第 2 列：電話 / 地址 -->
+                                <tr style="height:30px;">
+                                    <td style="border:1px solid #000;text-align:center;letter-spacing:8px;padding:1px 2px 7px 8px;">電話</td>
+                                    <td style="border:1px solid #000;text-align:left;padding:1px 8px 7px 8px;">${esc(ewoForm.phone)}</td>
+                                    <td style="border:1px solid #000;text-align:center;letter-spacing:8px;padding:1px 2px 7px 8px;">地址</td>
+                                    <td colspan="3" style="border:1px solid #000;text-align:left;padding:1px 8px 7px 8px;">${esc(ewoForm.address)}</td>
+                                </tr>
+                                <!-- 第 3 列：工單性質（含第 6 項 其它____） -->
+                                <tr style="height:30px;">
+                                    <td style="border:1px solid #000;text-align:center;padding:1px 4px 7px 4px;">工單性質</td>
+                                    <td colspan="5" style="border:1px solid #000;text-align:left;padding:1px 8px 7px 8px;font-size:13px;">
+                                        ${chk(ewoForm.orderTypes, '1.叫修')}1.叫修　
+                                        ${chk(ewoForm.orderTypes, '2.保固')}2.保固　
+                                        ${chk(ewoForm.orderTypes, '3.交機')}3.交機　
+                                        ${chk(ewoForm.orderTypes, '4.購料')}4.購料　
+                                        ${chk(ewoForm.orderTypes, '5.保修')}5.保修　
+                                        ${ot6Checked ? '☑' : '☐'}6.其它<span style="display:inline-block;min-width:95px;border-bottom:1px solid #000;padding:0 4px 5px 4px;line-height:1.1;text-align:center;">${ot6Text}</span>
+                                    </td>
+                                </tr>
+                                <!-- 第 4 列：收費性質（含第 5 項 其它____） -->
+                                <tr style="height:30px;">
+                                    <td style="border:1px solid #000;text-align:center;padding:1px 4px 7px 4px;">收費性質</td>
+                                    <td colspan="5" style="border:1px solid #000;text-align:left;padding:1px 8px 7px 8px;font-size:13px;">
+                                        ${chk(ewoForm.chargeTypes, '1.收現')}1.收現　
+                                        ${chk(ewoForm.chargeTypes, '2.每月結')}2.每月結　
+                                        ${chk(ewoForm.chargeTypes, '3.依合約')}3.依合約　
+                                        ${chk(ewoForm.chargeTypes, '4.不收費')}4.不收費　
+                                        ${ct5Checked ? '☑' : '☐'}5.其它<span style="display:inline-block;min-width:110px;border-bottom:1px solid #000;padding:0 4px 5px 4px;line-height:1.1;text-align:center;">${ct5Text}</span>
+                                    </td>
+                                </tr>
+                                <!-- 第 5 列：廠牌 / 原廠序號 -->
+                                <tr style="height:30px;">
+                                    <td style="border:1px solid #000;text-align:center;letter-spacing:8px;padding:1px 2px 7px 8px;">廠牌</td>
+                                    <td colspan="2" style="border:1px solid #000;text-align:left;padding:1px 8px 7px 8px;font-weight:700;">${esc(ewoForm.brand)}</td>
+                                    <td style="border:1px solid #000;text-align:center;padding:1px 4px 7px 4px;">原廠序號</td>
+                                    <td colspan="2" style="border:1px solid #000;text-align:left;padding:1px 8px 7px 8px;font-family:monospace;font-size:13px;">${esc(ewoForm.serialNumber)}</td>
+                                </tr>
+                                <!-- 第 6 列：設備名稱 / 機型 -->
+                                <tr style="height:30px;">
+                                    <td style="border:1px solid #000;text-align:center;padding:1px 4px 7px 4px;">設備名稱</td>
+                                    <td colspan="2" style="border:1px solid #000;text-align:left;padding:1px 8px 7px 8px;font-weight:700;">${esc(ewoForm.equipmentName)}</td>
+                                    <td style="border:1px solid #000;text-align:center;letter-spacing:8px;padding:1px 2px 7px 8px;">機型</td>
+                                    <td colspan="2" style="border:1px solid #000;text-align:left;padding:1px 8px 7px 8px;font-weight:700;">${esc(ewoForm.model)}</td>
+                                </tr>
+                                <!-- 第 7 列：電源／瓦斯規格 -->
+                                <tr style="height:30px;">
+                                    <td colspan="6" style="border:1px solid #000;text-align:center;padding:1px 6px 7px 6px;font-size:13px;">
+                                        ${chk(ewoForm.powerSpecs, '110V')}110V　　
+                                        ${chk(ewoForm.powerSpecs, '220V')}220V　　
+                                        ${chk(ewoForm.powerSpecs, '380V')}380V　　
+                                        ${chk(ewoForm.powerSpecs, '單相')}單相　　
+                                        ${chk(ewoForm.powerSpecs, '3相')}3相　　
+                                        ${chk(ewoForm.powerSpecs, '天然')}天然　　
+                                        ${chk(ewoForm.powerSpecs, '液態')}液態
+                                    </td>
+                                </tr>
+                                <!-- 第 8 列：叫修狀況 -->
+                                <tr style="height:82px;">
+                                    <td colspan="6" style="border:1px solid #000;vertical-align:top;padding:6px 10px 10px 10px;">
+                                        <div style="font-size:14.5px;font-weight:700;">叫修狀況：</div>
+                                        <div style="margin-top:4px;white-space:pre-line;font-size:13.5px;padding-left:14px;">${esc(ewoForm.issueText)}</div>
+                                    </td>
+                                </tr>
+                                <!-- 第 9 列：維修內容 -->
+                                <tr style="height:150px;">
+                                    <td colspan="6" style="border:1px solid #000;vertical-align:top;padding:6px 10px 10px 10px;">
+                                        <div style="font-size:14.5px;font-weight:700;">維修內容：</div>
+                                        <div style="margin-top:4px;white-space:pre-line;font-size:13.5px;padding-left:14px;line-height:1.55;">${esc(ewoForm.workSummary)}</div>
+                                    </td>
+                                </tr>
+                                <!-- 第 10 列：零件明細表頭 -->
+                                <tr style="height:28px;">
+                                    <td style="border:1px solid #000;text-align:center;letter-spacing:6px;padding:1px 2px 6px 6px;">廠牌</td>
+                                    <td colspan="2" style="border:1px solid #000;text-align:center;padding:1px 4px 6px 4px;">零件名稱/料號</td>
+                                    <td style="border:1px solid #000;text-align:center;letter-spacing:6px;padding:1px 2px 6px 6px;">數量</td>
+                                    <td style="border:1px solid #000;text-align:center;letter-spacing:6px;padding:1px 2px 6px 6px;">單價</td>
+                                    <td style="border:1px solid #000;text-align:center;letter-spacing:6px;padding:1px 2px 6px 6px;">總價</td>
+                                </tr>
+                                <!-- 零件明細資料列 -->
+                                ${partRowsHtml}
+                                <!-- 合計 / 5%營業稅 -->
+                                <tr style="height:26px;">
+                                    <td style="border:1px solid #000;border-bottom:none;"></td>
+                                    <td colspan="2" style="border:1px solid #000;border-bottom:none;"></td>
+                                    <td style="border:1px solid #000;border-bottom:none;"></td>
+                                    <td style="border:1px solid #000;border-bottom:none;text-align:right;padding:1px 8px 4px 4px;">合計</td>
+                                    <td style="border:1px solid #000;border-bottom:none;text-align:right;padding:1px 8px 4px 4px;">${(!isPendingQuote && totals.subtotal > 0) ? ('NT$' + totals.subtotal.toLocaleString()) : ''}</td>
+                                </tr>
+                                <tr style="height:26px;">
+                                    <td style="border:1px solid #000;border-top:none;"></td>
+                                    <td colspan="2" style="border:1px solid #000;border-top:none;"></td>
+                                    <td style="border:1px solid #000;border-top:none;"></td>
+                                    <td style="border:1px solid #000;border-top:none;text-align:right;padding:1px 8px 6px 4px;">5%營業稅</td>
+                                    <td style="border:1px solid #000;border-top:none;text-align:right;padding:1px 8px 6px 4px;">${(!isPendingQuote && totals.subtotal > 0) ? ('NT$' + totals.tax.toLocaleString()) : ''}</td>
+                                </tr>
+                                <!-- 總額 -->
+                                <tr style="height:28px;">
+                                    <td colspan="4" style="border:1px solid #000;"></td>
+                                    <td style="border:1px solid #000;text-align:right;padding:1px 8px 6px 4px;font-weight:700;">總額</td>
+                                    <td style="border:1px solid #000;text-align:right;padding:1px 8px 6px 4px;font-weight:700;">${isPendingQuote ? '依報價' : (totals.grandTotal > 0 ? ('NT$' + totals.grandTotal.toLocaleString()) : '')}</td>
+                                </tr>
+                                <!-- 處理時間 -->
+                                <tr style="height:32px;">
+                                    <td style="border:1px solid #000;text-align:center;padding:1px 4px 7px 4px;">處理時間</td>
+                                    <td colspan="5" style="border:1px solid #000;text-align:center;padding:1px 6px 7px 6px;font-size:13.5px;">
+                                        ${sd.y} 年 ${sd.m} 月 ${sd.d} 日 ${st.h} 時 ${st.min} 分　至　${ed.y} 年 ${ed.m} 月 ${ed.d} 日 ${et.h} 時 ${et.min} 分
+                                    </td>
+                                </tr>
+                                <!-- 主管 / 工程人員 / 客戶簽章（公司章） -->
+                                <tr style="height:92px;">
+                                    <td style="border:1px solid #000;text-align:center;letter-spacing:8px;padding:4px 2px 8px 8px;">主管</td>
+                                    <td style="border:1px solid #000;padding:4px;"></td>
+                                    <td style="border:1px solid #000;text-align:center;padding:4px 4px 8px 4px;">工程人員</td>
+                                    <td style="border:1px solid #000;text-align:center;padding:4px 4px 8px 4px;font-size:16px;font-weight:700;">${esc(engShort)}</td>
+                                    <td style="border:1px solid #000;text-align:center;padding:4px 4px 8px 4px;line-height:1.45;">客戶簽章<br/>（公司章）</td>
+                                    <td style="border:1px solid #000;text-align:center;vertical-align:middle;padding:3px;">
+                                        ${signatureDataUrl
+                                            ? `<img src="${signatureDataUrl}" style="max-width:100%;max-height:74px;object-fit:contain;display:block;margin:0 auto;" />${ewoForm.signerName ? `<div style="font-size:10px;margin-top:1px;">${esc(ewoForm.signerName)}</div>` : ''}`
+                                            : `<span style="font-size:11px;color:#64748b;">${ewoForm.skipSignature ? '現場無人（免簽）' : ''}</span>`}
+                                    </td>
+                                </tr>
+                            </tbody>
                         </table>
 
-                        <div style="margin-top:14px;">
-                            <div style="font-size:13px;font-weight:800;color:#0f1b44;margin-bottom:5px;">維修處理內容與測試結果</div>
-                            <div style="border:1px solid #94a3b8;border-radius:8px;padding:10px 12px;min-height:68px;font-size:12.5px;white-space:pre-line;background:#ffffff;">${esc(ewoForm.workSummary)}</div>
-                        </div>
-
-                        <div style="margin-top:14px;">
-                            <div style="font-size:13px;font-weight:800;color:#0f1b44;">更換零件明細</div>
-                            ${partsHtml}
-                        </div>
-
-                        ${photosHtml}
-
-                        <div style="margin-top:18px;border:1.5px solid #0f1b44;border-radius:10px;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;gap:16px;">
-                            <div style="flex:1;">
-                                <div style="font-size:13px;font-weight:900;color:#0f1b44;">客戶現場驗收簽章</div>
-                                <div style="font-size:11px;color:#475569;margin-top:4px;">簽收人：${esc(ewoForm.skipSignature ? '現場無人（免簽名電子存查）' : (ewoForm.signerName || '現場簽收確認'))}</div>
-                                <div style="font-size:11px;color:#475569;margin-top:2px;">簽收時間：${esc(signedAtStr)}</div>
-                            </div>
-                            <div style="width:280px;height:105px;border:1px solid #cbd5e1;border-radius:8px;background:#ffffff;display:flex;align-items:center;justify-content:center;overflow:hidden;">
-                                ${signatureDataUrl ? `<img src="${signatureDataUrl}" style="max-width:100%;max-height:100%;object-fit:contain;" />` : `<span style="font-size:12px;color:#94a3b8;font-weight:700;">（免簽名電子紀錄）</span>`}
-                            </div>
+                        <!-- 最底聯別說明（1:1 還原公司紙本工單） -->
+                        <div style="text-align:center;font-size:10.5px;margin-top:6px;letter-spacing:0.5px;">
+                            第一聯：簽收聯(白)　第二聯：會計聯(藍)　第三聯：請款聯(綠)　第四聯：客戶存聯(黃)　第五聯：工程聯(紅)
                         </div>
                     `;
                     document.body.appendChild(host);
@@ -2380,25 +2899,73 @@ window.onerror = function(msg, url, line, col, error) {
 
                     const { jsPDF } = window.jspdf;
                     const pdf = new jsPDF({ orientation: 'p', unit: 'mm', format: 'a4' });
-                    const pageW = 210, pageH = 297, margin = 8;
+                    const pageW = 210, pageH = 297, margin = 6;
                     const maxW = pageW - margin * 2, maxH = pageH - margin * 2;
                     let rW = maxW, rH = (canvas.height * rW) / canvas.width;
                     if (rH > maxH) { rH = maxH; rW = (canvas.width * rH) / canvas.height; }
                     pdf.addImage(canvas.toDataURL('image/png'), 'PNG', (pageW - rW) / 2, margin, rW, rH, undefined, 'FAST');
-                    return pdf.output('blob');
+
+                    // 若有現場完工照片，自動附於第 2 頁，保持第 1 頁 100% 紙本工單黃金比例
+                    if (ewoForm.photos && ewoForm.photos.length > 0) {
+                        const phHost = document.createElement('div');
+                        phHost.style.cssText = 'position:fixed; left:-9999px; top:0; width:794px; background:#ffffff; padding:28px 34px; font-family:"DFKai-SB","標楷體","Microsoft JhengHei",serif; color:#000;';
+                        phHost.innerHTML = `
+                            <div style="border-bottom:2px solid #000;padding-bottom:8px;margin-bottom:16px;display:flex;justify-content:space-between;align-items:flex-end;">
+                                <div style="font-size:18px;font-weight:700;">立智傑工程工單 — 現場完工照片附件</div>
+                                <div style="font-size:13px;">單號：${esc(ticket.id)} ｜ 客戶：${esc(ewoForm.customerName)}</div>
+                            </div>
+                            <div style="display:grid;grid-template-columns:repeat(2, 1fr);gap:16px;">
+                                ${ewoForm.photos.map((src, idx) => `<div style="border:1px solid #94a3b8;padding:8px;text-align:center;"><img src="${src}" style="max-width:100%;max-height:280px;object-fit:contain;display:block;margin:0 auto;" /><div style="font-size:11px;margin-top:6px;">現場照片 #${idx + 1}</div></div>`).join('')}
+                            </div>
+                        `;
+                        document.body.appendChild(phHost);
+                        const phCanvas = await window.html2canvas(phHost, { scale: 2, useCORS: true, backgroundColor: '#ffffff', logging: false });
+                        document.body.removeChild(phHost);
+                        pdf.addPage('a4', 'p');
+                        let pW = maxW, pH = (phCanvas.height * pW) / phCanvas.width;
+                        if (pH > maxH) { pH = maxH; pW = (phCanvas.width * pH) / phCanvas.height; }
+                        pdf.addImage(phCanvas.toDataURL('image/png'), 'PNG', (pageW - pW) / 2, margin, pW, pH, undefined, 'FAST');
+                    }
+
+                    return { pdf, blob: pdf.output('blob') };
+                };
+
+                const downloadEwoPreviewPdf = async () => {
+                    if (isEwoSubmitting.value || !ewoTicket.value) return;
+                    ewoError.value = '';
+                    isEwoSubmitting.value = true;
+                    ewoProgressText.value = '正在產生試看工單 PDF...';
+                    try {
+                        let sigDataUrl = '';
+                        if (!ewoForm.skipSignature && ewoHasSignature.value) {
+                            const canvas = document.getElementById('ewo-signature-canvas');
+                            if (canvas) sigDataUrl = canvas.toDataURL('image/png');
+                        }
+                        const { pdf } = await buildEwoPdfBlob(ewoTicket.value, sigDataUrl);
+                        const safeCust = String(ewoForm.customerName || ewoTicket.value.id).replace(/[\\/:*?"<>|]/g, '_');
+                        pdf.save(`工程工單_試看_${ewoTicket.value.id}_${safeCust}.pdf`);
+                    } catch (err) {
+                        ewoError.value = '產生試看 PDF 失敗：' + (err.message || err);
+                    } finally {
+                        isEwoSubmitting.value = false;
+                        ewoProgressText.value = '';
+                    }
                 };
 
                 const submitEwoForm = async () => {
                     if (isEwoSubmitting.value || !ewoTicket.value) return;
                     ewoError.value = '';
                     if (!String(ewoForm.workSummary || '').trim()) {
-                        ewoError.value = '請填寫或點選「維修處理內容與測試結果」！';
+                        ewoError.value = '請填寫或點選「維修內容」！';
                         return;
                     }
                     if (!ewoForm.skipSignature && !ewoHasSignature.value) {
                         ewoError.value = '請先請客戶於下方簽名板簽名，或勾選「現場無人／免簽名」！';
                         return;
                     }
+
+                    // 若未手動調整結束時間，自動壓當下送出時間
+                    if (!ewoForm.departedAt) refreshEwoEndTimeNow();
 
                     const ticket = ewoTicket.value;
                     let sigDataUrl = '';
@@ -2420,11 +2987,11 @@ window.onerror = function(msg, url, line, col, error) {
                         const now = new Date();
                         const pad2 = n => String(n).padStart(2, '0');
                         const signedAtStr = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())} ${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
-                        const safeCust = String(ticket.customer || ticket.id).replace(/[\\/:*?"<>|]/g, '_');
-                        const fileName = `電子工單_${ticket.id}_${safeCust}_${ewoForm.serviceDate.replace(/-/g, '')}.pdf`;
+                        const safeCust = String(ewoForm.customerName || ticket.customer || ticket.id).replace(/[\\/:*?"<>|]/g, '_');
+                        const fileName = `工程工單_${ticket.id}_${safeCust}_${(ewoForm.endDate || getEwoTodayStr()).replace(/-/g, '')}.pdf`;
 
-                        ewoProgressText.value = '1/3 正在合成正式 A4 電子工單 PDF...';
-                        const pdfBlob = await buildEwoPdfBlob(ticket, sigDataUrl, signedAtStr);
+                        ewoProgressText.value = '1/3 正在合成正式立智傑工程工單 PDF...';
+                        const { blob: pdfBlob } = await buildEwoPdfBlob(ticket, sigDataUrl);
 
                         ewoProgressText.value = '2/3 正在上傳電子工單 PDF 至 Google Drive...';
                         const pdfFile = new File([pdfBlob], fileName, { type: 'application/pdf' });
@@ -2435,23 +3002,21 @@ window.onerror = function(msg, url, line, col, error) {
                         if (idx === -1) throw new Error('找不到對應叫修單據');
                         const target = tickets.value[idx];
                         if (!target.attachments) target.attachments = [];
-                        if (target.attachments.length < 10) {
-                            target.attachments.push(pdfUrl);
-                        }
-                        if (ewoForm.serialNumber.trim()) {
-                            target.serialNumber = ewoForm.serialNumber.trim();
-                        }
+                        if (target.attachments.length < 10) target.attachments.push(pdfUrl);
+                        if (ewoForm.serialNumber.trim()) target.serialNumber = ewoForm.serialNumber.trim();
+                        if (ewoForm.model.trim()) target.model = ewoForm.model.trim();
+                        if (ewoForm.issueText.trim()) target.issue = ewoForm.issueText.trim();
 
                         const validParts = (ewoForm.parts || []).filter(p => String(p.name || '').trim());
-                        const partsNote = validParts.length > 0 ? `\n更換零件：${validParts.map(p => `${p.name}×${p.qty || 1}${p.unit || '件'}`).join('、')}` : '';
-                        const timeNote = (ewoForm.arrivedAt || ewoForm.departedAt) ? `\n服務時間：${ewoForm.arrivedAt || '--:--'}～${ewoForm.departedAt || '--:--'}` : '';
+                        const partsNote = validParts.length > 0 ? `\n零件/費用：${validParts.map(p => `${p.name}×${p.qty || 1}${p.unit || ''}`).join('、')}` : '';
+                        const timeNote = `\n處理時間：${ewoForm.startDate || ''} ${ewoForm.arrivedAt || '--:--'}～${ewoForm.endDate || ''} ${ewoForm.departedAt || '--:--'}`;
                         target.repairNote = `${ewoForm.workSummary.trim()}${partsNote}${timeNote}`;
 
                         const prevStatus = normalizeStatus(target.status);
                         const nextStatus = ewoForm.resultStatus;
                         target.status = nextStatus;
                         if (nextStatus === '完修') {
-                            target.completedDate = ewoForm.serviceDate || getEwoTodayStr();
+                            target.completedDate = ewoForm.endDate || getEwoTodayStr();
                         } else if (nextStatus === '報價') {
                             target.completedDate = '';
                             target.quoteState = target.quoteState || '未報價';
@@ -2462,7 +3027,7 @@ window.onerror = function(msg, url, line, col, error) {
                         addTicketLog(
                             target,
                             '電子工單簽收',
-                            `完成電子工單簽收 (${fileName})，狀態由「${prevStatus}」自動更新為「${nextStatus}」${ewoForm.signerName ? `（簽收人：${ewoForm.signerName}）` : ''}`,
+                            `完成立智傑工程工單簽收 (${fileName})，狀態由「${prevStatus}」自動更新為「${nextStatus}」${ewoForm.signerName ? `（簽收人：${ewoForm.signerName}）` : ''}`,
                             currentEngineer.value || target.engineer
                         );
 
@@ -2473,7 +3038,7 @@ window.onerror = function(msg, url, line, col, error) {
 
                         ewoCompletedResult.value = {
                             ticketId: ticket.id,
-                            customer: ticket.customer,
+                            customer: ewoForm.customerName || ticket.customer,
                             newStatusLabel: nextStatus === '報價' ? '報價（未報價）' : nextStatus,
                             fileName,
                             pdfUrl,
@@ -2735,7 +3300,9 @@ window.onerror = function(msg, url, line, col, error) {
                     isPdf, openPdf, viewingImage, imageList, imageIndex, viewImage, closeImageViewer, prevImage, nextImage, handleTouchStart, handleTouchEnd,
                     handleImageUpload, removeAttachment, manualRefresh,
                     showEwoModal, ewoTicket, isEwoSubmitting, ewoProgressText, ewoError, ewoDraftRestored, ewoCompletedResult,
-                    ewoHasSignature, ewoQuickPhrases, ewoForm,
+                    ewoHasSignature, ewoQuickPhrases, ewoForm, ewoSkuSuggestIdx, ewoTotals,
+                    refreshEwoEndTimeNow, getEwoSkuSuggestions, closeEwoSkuSuggestDelayed, pickEwoSkuSuggestion,
+                    stepEwoPartQty, getEwoPartRowTotal, addEwoPresetItem, downloadEwoPreviewPdf,
                     openEwoModal, openEwoFromTicketModal, closeEwoModal, appendEwoQuickPhrase, addEwoPartRow,
                     handleEwoPhotoUpload, startEwoSign, moveEwoSign, endEwoSign, clearEwoSignature, submitEwoForm,
                     confirmDialog, executeConfirm
