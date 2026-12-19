@@ -1468,16 +1468,34 @@ window.onerror = function(msg, url, line, col, error) {
                                 <label class="text-xs font-black text-[#0F1B44]">8. 處理時間（到場可自行填寫，結束自動帶當下時間）</label>
                                 <button type="button" @click="refreshEwoEndTimeNow" class="text-[11px] font-extrabold text-[#0082C3] hover:underline">🕒 更新結束為現在</button>
                             </div>
-                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                <div class="flex items-center gap-1.5">
-                                    <span class="text-[11px] font-bold text-slate-500 shrink-0">到場</span>
-                                    <input type="date" v-model="ewoForm.startDate" class="input-style bg-white py-1.5 px-2 text-xs font-bold flex-1" />
-                                    <input type="time" v-model="ewoForm.arrivedAt" style="width: 105px; flex: none;" class="input-style bg-white py-1.5 px-2 text-xs font-bold" />
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                <div class="bg-slate-50 border border-slate-200 rounded-xl p-2 space-y-1.5">
+                                    <div class="text-[11px] font-extrabold text-slate-600">到場時間（24小時制）</div>
+                                    <div class="flex items-center gap-1.5">
+                                        <input type="date" v-model="ewoForm.startDate" class="input-style bg-white py-1.5 px-2 text-xs font-bold flex-1 min-w-0" />
+                                        <select :value="getEwoTimePart(ewoForm.arrivedAt, 'h')" @change="setEwoTimePart('arrivedAt', 'h', $event.target.value)" style="width: 64px; flex: none;" class="input-style bg-white py-1.5 px-1.5 text-xs font-bold text-center">
+                                            <option value="">時</option>
+                                            <option v-for="h in ewoHourOptions" :key="'ah_' + h" :value="h">{{ h }}時</option>
+                                        </select>
+                                        <select :value="getEwoTimePart(ewoForm.arrivedAt, 'm')" @change="setEwoTimePart('arrivedAt', 'm', $event.target.value)" style="width: 64px; flex: none;" class="input-style bg-white py-1.5 px-1.5 text-xs font-bold text-center">
+                                            <option value="">分</option>
+                                            <option v-for="m in ewoMinuteOptions" :key="'am_' + m" :value="m">{{ m }}分</option>
+                                        </select>
+                                    </div>
                                 </div>
-                                <div class="flex items-center gap-1.5">
-                                    <span class="text-[11px] font-bold text-slate-500 shrink-0">結束</span>
-                                    <input type="date" v-model="ewoForm.endDate" class="input-style bg-white py-1.5 px-2 text-xs font-bold flex-1" />
-                                    <input type="time" v-model="ewoForm.departedAt" style="width: 105px; flex: none;" class="input-style bg-white py-1.5 px-2 text-xs font-bold" />
+                                <div class="bg-slate-50 border border-slate-200 rounded-xl p-2 space-y-1.5">
+                                    <div class="text-[11px] font-extrabold text-slate-600">結束時間（24小時制）</div>
+                                    <div class="flex items-center gap-1.5">
+                                        <input type="date" v-model="ewoForm.endDate" class="input-style bg-white py-1.5 px-2 text-xs font-bold flex-1 min-w-0" />
+                                        <select :value="getEwoTimePart(ewoForm.departedAt, 'h')" @change="setEwoTimePart('departedAt', 'h', $event.target.value)" style="width: 64px; flex: none;" class="input-style bg-white py-1.5 px-1.5 text-xs font-bold text-center">
+                                            <option value="">時</option>
+                                            <option v-for="h in ewoHourOptions" :key="'dh_' + h" :value="h">{{ h }}時</option>
+                                        </select>
+                                        <select :value="getEwoTimePart(ewoForm.departedAt, 'm')" @change="setEwoTimePart('departedAt', 'm', $event.target.value)" style="width: 64px; flex: none;" class="input-style bg-white py-1.5 px-1.5 text-xs font-bold text-center">
+                                            <option value="">分</option>
+                                            <option v-for="m in ewoMinuteOptions" :key="'dm_' + m" :value="m">{{ m }}分</option>
+                                        </select>
+                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -2726,6 +2744,23 @@ window.onerror = function(msg, url, line, col, error) {
                 };
                 const getEwoDraftKey = (tid) => `eng_ewo_draft_v2_${tid}`;
 
+                const ewoHourOptions = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'));
+                const ewoMinuteOptions = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'));
+                const getEwoTimePart = (hm, part) => {
+                    const m = String(hm || '').match(/^(\d{1,2}):(\d{1,2})$/);
+                    if (!m) return '';
+                    return part === 'h' ? String(m[1]).padStart(2, '0') : String(m[2]).padStart(2, '0');
+                };
+                const setEwoTimePart = (field, part, val) => {
+                    const curH = getEwoTimePart(ewoForm[field], 'h');
+                    const curM = getEwoTimePart(ewoForm[field], 'm');
+                    if (part === 'h') {
+                        ewoForm[field] = val ? `${val}:${curM || '00'}` : '';
+                    } else {
+                        ewoForm[field] = val ? `${curH || '00'}:${val}` : '';
+                    }
+                };
+
                 const refreshEwoEndTimeNow = () => {
                     ewoForm.endDate = getEwoTodayStr();
                     ewoForm.departedAt = getEwoNowTimeStr();
@@ -3143,7 +3178,7 @@ window.onerror = function(msg, url, line, col, error) {
                             : (rowTot !== null ? `$ ${rowTot.toLocaleString()}` : '');
                         partRowsHtml += `<tr style="height:26px;">
                             <td style="border-left:1px solid #000;border-right:1px solid #000;text-align:center;padding:1px 4px 6px 4px;">${pt ? esc(pt.brand || '') : ''}</td>
-                            <td colspan="2" style="border-left:1px solid #000;border-right:1px solid #000;text-align:left;padding:1px 8px 6px 8px;">${pt ? esc(pt.name || '') : ''}</td>
+                            <td colspan="2" style="border-left:1px solid #000;border-right:1px solid #000;text-align:center;padding:1px 8px 6px 8px;">${pt ? esc(pt.name || '') : ''}</td>
                             <td style="border-left:1px solid #000;border-right:1px solid #000;text-align:center;padding:1px 4px 6px 4px;">${qtyStr}</td>
                             <td style="border-left:1px solid #000;border-right:1px solid #000;text-align:right;padding:1px 8px 6px 8px;">${priceStr}</td>
                             <td style="border-left:1px solid #000;border-right:1px solid #000;text-align:right;padding:1px 8px 6px 8px;">${totalStr}</td>
@@ -3197,7 +3232,7 @@ window.onerror = function(msg, url, line, col, error) {
                                     <td style="border:1px solid #000;text-align:center;letter-spacing:8px;padding:1px 2px 7px 8px;">地址</td>
                                     <td colspan="3" style="border:1px solid #000;text-align:left;padding:1px 8px 7px 8px;">${esc(ewoForm.address)}</td>
                                 </tr>
-                                <!-- 第 3 列：工單性質（含第 6 項 其它____） -->
+                                <!-- 第 3 列：工單性質（含第 6 項 其它，無底線） -->
                                 <tr style="height:30px;">
                                     <td style="border:1px solid #000;text-align:center;padding:1px 4px 7px 4px;">工單性質</td>
                                     <td colspan="5" style="border:1px solid #000;text-align:left;padding:1px 8px 7px 8px;font-size:13px;">
@@ -3206,10 +3241,10 @@ window.onerror = function(msg, url, line, col, error) {
                                         ${chk(ewoForm.orderTypes, '3.交機')}3.交機　
                                         ${chk(ewoForm.orderTypes, '4.購料')}4.購料　
                                         ${chk(ewoForm.orderTypes, '5.保修')}5.保修　
-                                        ${ot6Checked ? '☑' : '☐'}6.其它<span style="display:inline-block;min-width:95px;border-bottom:1px solid #000;padding:0 4px 5px 4px;line-height:1.1;text-align:center;">${ot6Text}</span>
+                                        ${ot6Checked ? '☑' : '☐'}6.其它${ot6Text ? '：' + ot6Text : ''}
                                     </td>
                                 </tr>
-                                <!-- 第 4 列：收費性質（含第 5 項 其它____） -->
+                                <!-- 第 4 列：收費性質（含第 5 項 其它，無底線） -->
                                 <tr style="height:30px;">
                                     <td style="border:1px solid #000;text-align:center;padding:1px 4px 7px 4px;">收費性質</td>
                                     <td colspan="5" style="border:1px solid #000;text-align:left;padding:1px 8px 7px 8px;font-size:13px;">
@@ -3217,7 +3252,7 @@ window.onerror = function(msg, url, line, col, error) {
                                         ${chk(ewoForm.chargeTypes, '2.每月結')}2.每月結　
                                         ${chk(ewoForm.chargeTypes, '3.依合約')}3.依合約　
                                         ${chk(ewoForm.chargeTypes, '4.不收費')}4.不收費　
-                                        ${ct5Checked ? '☑' : '☐'}5.其它<span style="display:inline-block;min-width:110px;border-bottom:1px solid #000;padding:0 4px 5px 4px;line-height:1.1;text-align:center;">${ct5Text}</span>
+                                        ${ct5Checked ? '☑' : '☐'}5.其它${ct5Text ? '：' + ct5Text : ''}
                                     </td>
                                 </tr>
                                 <!-- 第 5 列：廠牌 / 原廠序號 -->
@@ -3291,11 +3326,23 @@ window.onerror = function(msg, url, line, col, error) {
                                     <td style="border:1px solid #000;text-align:right;padding:1px 8px 6px 4px;font-weight:700;">總額</td>
                                     <td style="border:1px solid #000;text-align:right;padding:1px 8px 6px 4px;font-weight:700;">${isPendingQuote ? '依報價' : (totals.grandTotal > 0 ? ('NT$' + totals.grandTotal.toLocaleString()) : '')}</td>
                                 </tr>
-                                <!-- 處理時間 -->
+                                <!-- 處理時間（平均分配欄寬版面，24小時制） -->
                                 <tr style="height:32px;">
                                     <td style="border:1px solid #000;text-align:center;padding:1px 4px 7px 4px;">處理時間</td>
-                                    <td colspan="5" style="border:1px solid #000;text-align:center;padding:1px 6px 7px 6px;font-size:13.5px;">
-                                        ${sd.y} 年 ${sd.m} 月 ${sd.d} 日 ${st.h} 時 ${st.min} 分　至　${ed.y} 年 ${ed.m} 月 ${ed.d} 日 ${et.h} 時 ${et.min} 分
+                                    <td colspan="5" style="border:1px solid #000;padding:1px 18px 7px 18px;font-size:13.5px;">
+                                        <div style="display:flex;justify-content:space-between;align-items:center;width:100%;">
+                                            <span>${sd.y} 年</span>
+                                            <span>${sd.m} 月</span>
+                                            <span>${sd.d} 日</span>
+                                            <span>${st.h} 時</span>
+                                            <span>${st.min} 分</span>
+                                            <span style="font-weight:700;">至</span>
+                                            <span>${ed.y} 年</span>
+                                            <span>${ed.m} 月</span>
+                                            <span>${ed.d} 日</span>
+                                            <span>${et.h} 時</span>
+                                            <span>${et.min} 分</span>
+                                        </div>
                                     </td>
                                 </tr>
                                 <!-- 主管 / 工程人員 / 客戶簽章（公司章） -->
@@ -3756,7 +3803,8 @@ window.onerror = function(msg, url, line, col, error) {
                     ewoExistingRecords, ewoEditingRecordId, showEwoQrModal, ewoQrState, ewoQrCopyToast,
                     getTicketEwoRecords, getTicketPdfAttachments, openQrModalForTicket, openQrModalForRecord, selectEwoQrIndex, copyEwoPdfUrl,
                     startNewEwoForCurrentTicket, loadEwoRecordForEdit,
-                    refreshEwoEndTimeNow, getEwoSkuSuggestions, closeEwoSkuSuggestDelayed, pickEwoSkuSuggestion,
+                    refreshEwoEndTimeNow, ewoHourOptions, ewoMinuteOptions, getEwoTimePart, setEwoTimePart,
+                    getEwoSkuSuggestions, closeEwoSkuSuggestDelayed, pickEwoSkuSuggestion,
                     stepEwoPartQty, getEwoPartRowTotal, addEwoPresetItem, downloadEwoPreviewPdf,
                     openEwoModal, openEwoFromTicketModal, closeEwoModal, appendEwoQuickPhrase, addEwoPartRow,
                     handleEwoPhotoUpload, startEwoSign, moveEwoSign, endEwoSign, clearEwoSignature, submitEwoForm,
