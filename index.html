@@ -4405,7 +4405,7 @@ window.onerror = function(msg, url, line, col, error) {
                                 <input
                                     type="text"
                                     v-model="priceSearchQuery"
-                                    placeholder="搜尋料號、取代料號、品名或備註（多關鍵字用空白隔開，自動忽略 RA-P- 前綴與點號）..."
+                                    placeholder="搜尋料號、取代料號、品名、品牌或備註（多關鍵字用空白隔開，自動忽略各品牌 -P- 前綴與符號）..."
                                     class="input-style !pl-10 py-2.5 text-xs font-bold"
                                 />
                                 <l-icon name="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-3"></l-icon>
@@ -11826,14 +11826,15 @@ window.onerror = function(msg, url, line, col, error) {
                         const normCode = normSkuKey(it.code).toLowerCase();
                         const hay = `${codeLow} ${normCode} ${String(it.name || '').toLowerCase()} ${String(it.replaceCode || '').toLowerCase()} ${String(it.brand || '').toLowerCase()}`;
                         const ok = tokens.every(tk => {
-                            const tkNorm = tk.replace(/^ra-p-/, '').replace(/[\s\-_.]/g, '');
+                            const tkNorm = tk.replace(/^[a-z]{2}-p-/, '').replace(/[\s\-_.]/g, '');
                             return hay.includes(tk) || (tkNorm.length >= 2 && normCode.includes(tkNorm));
                         });
                         if (!ok) continue;
 
                         let score = 0;
-                        if (codeLow === q || normCode === q.replace(/^ra-p-/, '').replace(/[\s\-_.]/g, '')) score += 100;
-                        else if (codeLow.startsWith(q) || normCode.startsWith(q.replace(/^ra-p-/, '').replace(/[\s\-_.]/g, ''))) score += 50;
+                        const qNorm = q.replace(/^[a-z]{2}-p-/, '').replace(/[\s\-_.]/g, '');
+                        if (codeLow === q || normCode === qNorm) score += 100;
+                        else if (codeLow.startsWith(q) || normCode.startsWith(qNorm)) score += 50;
                         if (it.price > 0) score += 20;
                         if (it.stockQty !== null && it.stockQty > 0) score += 10;
                         scored.push({ it, score });
@@ -11843,8 +11844,13 @@ window.onerror = function(msg, url, line, col, error) {
                     return scored.slice(0, 25).map(x => x.it);
                 };
 
+                const extractShortBrandName = (brandStr) => String(brandStr || '').replace(/\s*(咖啡機|蒸烤箱|真空包裝機|食物處理機|磨豆機|分子料理機|沖煮機)$/, '').trim();
+
                 const pickQuoteSkuSuggestion = (item, opt) => {
                     if (!item || !opt) return;
+                    if (!String(item.brand || '').trim() && opt.brand) {
+                        item.brand = extractShortBrandName(opt.brand);
+                    }
                     item.name = `${opt.code} ${opt.name}`.trim();
                     if (opt.price > 0) {
                         item.price = Math.round(opt.price);
@@ -14721,7 +14727,7 @@ window.onerror = function(msg, url, line, col, error) {
                         }
                         if (tokens.length > 0) {
                             const hay = `${p.code} ${normSkuKey(p.code)} ${p.replaceCode} ${normSkuKey(p.replaceCode)} ${p.name} ${p.note} ${p.brand}`.toLowerCase();
-                            if (!tokens.every(tk => hay.includes(tk) || hay.includes(tk.replace(/^ra-p-/, '').replace(/[\s\-_.]/g, '')))) return false;
+                            if (!tokens.every(tk => hay.includes(tk) || hay.includes(tk.replace(/^[a-z]{2}-p-/, '').replace(/[\s\-_.]/g, '')))) return false;
                         }
                         return true;
                     });
@@ -14889,6 +14895,9 @@ window.onerror = function(msg, url, line, col, error) {
                         if (!targetRow) {
                             quoteMakerErrorText.value = '報價單明細已達上限 10 筆，請先刪除空白或舊列！';
                             return;
+                        }
+                        if (!String(targetRow.brand || '').trim() && item.brand) {
+                            targetRow.brand = extractShortBrandName(item.brand);
                         }
                         targetRow.name = label;
                         targetRow.qty = 1;

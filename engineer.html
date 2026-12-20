@@ -2797,7 +2797,7 @@ window.onerror = function(msg, url, line, col, error) {
                             code,
                             name: String(pl.name || '').trim(),
                             price: Number(pl.price) || 0,
-                            brand: String(pl.brand || 'Rational').split(' ')[0],
+                            brand: String(pl.brand || 'Rational').replace(/\s*(咖啡機|蒸烤箱|真空包裝機|食物處理機|磨豆機|分子料理機|沖煮機)$/, '').trim(),
                             unit: '件'
                         });
                         if (bk && !baseToStrict.has(bk)) baseToStrict.set(bk, nk);
@@ -2811,7 +2811,7 @@ window.onerror = function(msg, url, line, col, error) {
                             code,
                             name: String(p.name || '').trim(),
                             price: Number(p.price_out) || 0,
-                            brand: String(p.category || '').split(' ')[0] || '',
+                            brand: String(p.category || '').replace(/\s*(咖啡機|蒸烤箱|真空包裝機|食物處理機|磨豆機|分子料理機|沖煮機)$/, '').trim() || '',
                             unit: p.measure || '件'
                         });
                         if (bk && !baseToStrict.has(bk)) baseToStrict.set(bk, nk);
@@ -2825,7 +2825,7 @@ window.onerror = function(msg, url, line, col, error) {
                             code,
                             name: String(c.name || '').trim(),
                             price: 0,
-                            brand: String(c.category || '').split(' ')[0] || '',
+                            brand: String(c.category || '').replace(/\s*(咖啡機|蒸烤箱|真空包裝機|食物處理機|磨豆機|分子料理機|沖煮機)$/, '').trim() || '',
                             unit: c.measure || '件'
                         });
                     });
@@ -2844,13 +2844,14 @@ window.onerror = function(msg, url, line, col, error) {
                         const normCode = ewoNormSku(it.code).toLowerCase();
                         const hay = `${codeLow} ${normCode} ${String(it.name || '').toLowerCase()} ${String(it.brand || '').toLowerCase()}`;
                         const ok = tokens.every(tk => {
-                            const tkN = tk.replace(/^ra-p-/, '').replace(/[\s\-_.]/g, '');
+                            const tkN = tk.replace(/^[a-z]{2}-p-/, '').replace(/[\s\-_.]/g, '');
                             return hay.includes(tk) || (tkN.length >= 2 && normCode.includes(tkN));
                         });
                         if (!ok) continue;
                         let score = 0;
-                        if (codeLow === q || normCode === q.replace(/^ra-p-/, '').replace(/[\s\-_.]/g, '')) score += 100;
-                        else if (codeLow.startsWith(q) || normCode.startsWith(q.replace(/^ra-p-/, '').replace(/[\s\-_.]/g, ''))) score += 50;
+                        const qNorm = q.replace(/^[a-z]{2}-p-/, '').replace(/[\s\-_.]/g, '');
+                        if (codeLow === q || normCode === qNorm) score += 100;
+                        else if (codeLow.startsWith(q) || normCode.startsWith(qNorm)) score += 50;
                         if (it.price > 0) score += 20;
                         scored.push({ it, score });
                     }
