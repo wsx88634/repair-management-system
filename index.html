@@ -4980,7 +4980,7 @@ window.onerror = function(msg, url, line, col, error) {
         </div>
 
         <!-- 藥片管理 Modal 1：新增 / 編輯客戶 -->
-        <div v-if="showTabletClientModal" class="fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4 backdrop-blur-sm" @click.self="showTabletClientModal = false">
+        <div v-if="showTabletClientModal" class="fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
             <div class="bg-white w-full max-w-xl rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh]">
                 <div class="px-6 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
                     <h3 class="text-base font-black text-[#0F1B44]">{{ tabletClientForm.mode === 'create' ? '➕ 新增藥片管理客戶' : '✏️ 編輯客戶資訊' }}</h3>
@@ -5055,7 +5055,7 @@ window.onerror = function(msg, url, line, col, error) {
         </div>
 
         <!-- 藥片管理 Modal 2：追加 / 編輯設備 -->
-        <div v-if="showTabletMachineModal" class="fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4 backdrop-blur-sm" @click.self="showTabletMachineModal = false">
+        <div v-if="showTabletMachineModal" class="fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
             <div class="bg-white w-full max-w-md rounded-3xl shadow-2xl border border-slate-200 p-6 space-y-4">
                 <h3 class="text-base font-black text-[#0F1B44]">{{ tabletMachineForm.machineIdx >= 0 ? '✏️ 修改設備資訊' : '➕ 追加新設備' }}</h3>
                 <div class="grid grid-cols-2 gap-3">
@@ -5084,7 +5084,7 @@ window.onerror = function(msg, url, line, col, error) {
         </div>
 
         <!-- 藥片管理 Modal 3：快速補貨 / 修改補貨紀錄 -->
-        <div v-if="showTabletRefillModal" class="fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4 backdrop-blur-sm" @click.self="showTabletRefillModal = false">
+        <div v-if="showTabletRefillModal" class="fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
             <div class="bg-white w-full max-w-md rounded-3xl shadow-2xl border border-slate-200 p-6 space-y-4">
                 <h3 class="text-base font-black text-[#0F1B44]">{{ tabletRefillForm.historyIdx >= 0 ? '✏️ 修改補貨紀錄' : '📦 藥片補貨入庫' }}</h3>
                 <div class="grid grid-cols-2 gap-3">
@@ -5144,7 +5144,7 @@ window.onerror = function(msg, url, line, col, error) {
         </div>
 
         <!-- 藥片管理 Modal 4：校正當前數量與每日消耗 -->
-        <div v-if="showTabletEditPillModal" class="fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4 backdrop-blur-sm" @click.self="showTabletEditPillModal = false">
+        <div v-if="showTabletEditPillModal" class="fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
             <div class="bg-white w-full max-w-sm rounded-3xl shadow-2xl border border-slate-200 p-6 space-y-4">
                 <h3 class="text-base font-black text-[#0F1B44]">⚙️ 校正「{{ tabletPillForm.color }}藥片」數據</h3>
                 <div>
@@ -5163,7 +5163,7 @@ window.onerror = function(msg, url, line, col, error) {
         </div>
 
         <!-- 新增 / 編輯零件售價 Modal（含取代料號，儲存後自動依料號編碼排序放入正確位置） -->
-        <div v-if="showPriceModal" class="fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4 backdrop-blur-sm" @click.self="showPriceModal = false">
+        <div v-if="showPriceModal" class="fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
             <div class="bg-white w-full max-w-xl rounded-3xl shadow-2xl border border-slate-200/80 overflow-hidden flex flex-col max-h-[90vh]">
                 <div class="h-1.5 w-full bg-gradient-to-r from-[#F7E318] via-[#EE3B2B] to-[#009CE0]"></div>
                 <div class="px-6 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
@@ -5227,7 +5227,7 @@ window.onerror = function(msg, url, line, col, error) {
         </div>
 
         <!-- 新增 / 編輯庫存商品 Modal -->
-        <div v-if="showInvModal" class="fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4 backdrop-blur-sm" @click.self="showInvModal = false">
+        <div v-if="showInvModal" class="fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
             <div class="bg-white w-full max-w-2xl rounded-3xl shadow-2xl border border-slate-200/80 overflow-hidden flex flex-col max-h-[90vh]">
                 <div class="h-1.5 w-full bg-gradient-to-r from-[#F7E318] via-[#EE3B2B] to-[#009CE0]"></div>
                 <div class="px-6 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
@@ -5403,7 +5403,7 @@ window.onerror = function(msg, url, line, col, error) {
         </div>
 
         <!-- 庫存管理：從最新 Excel 庫存表整批覆蓋更新（絕不重疊累加）Modal -->
-        <div v-if="showInvOverwriteModal" class="fixed inset-0 bg-slate-900/55 z-50 flex items-center justify-center p-4 backdrop-blur-sm" @click.self="showInvOverwriteModal = false">
+        <div v-if="showInvOverwriteModal" class="fixed inset-0 bg-slate-900/55 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
             <div class="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
                 <div class="px-5 py-4 border-b border-slate-200 bg-gradient-to-r from-[#0F1B44] to-emerald-700 text-white flex items-center justify-between gap-2">
                     <div>
@@ -5543,7 +5543,7 @@ window.onerror = function(msg, url, line, col, error) {
         </div>
 
         <!-- Excel 複製貼上批次匯入＋二次數量確認 Modal（進貨單 / 出貨單共用） -->
-        <div v-if="showInvExcelPasteModal" class="fixed inset-0 bg-slate-900/55 z-50 flex items-center justify-center p-4 backdrop-blur-sm" @click.self="showInvExcelPasteModal = false">
+        <div v-if="showInvExcelPasteModal" class="fixed inset-0 bg-slate-900/55 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
             <div class="bg-white w-full max-w-4xl rounded-3xl shadow-2xl border border-slate-200/80 overflow-hidden flex flex-col max-h-[90vh]">
                 <div class="h-1.5 w-full" :class="invExcelPasteMode === 'in' ? 'bg-gradient-to-r from-emerald-500 via-teal-500 to-sky-500' : 'bg-gradient-to-r from-rose-500 via-amber-500 to-[#009CE0]'"></div>
                 <div class="px-6 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-3">
@@ -5669,7 +5669,7 @@ window.onerror = function(msg, url, line, col, error) {
         </div>
 
         <!-- 報價單製作專用：「從庫存選料」快選 Modal -->
-        <div v-if="showQuoteInvPickerModal" class="fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4 backdrop-blur-sm" @click.self="showQuoteInvPickerModal = false">
+        <div v-if="showQuoteInvPickerModal" class="fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
             <div class="bg-white w-full max-w-3xl rounded-3xl shadow-2xl border border-slate-200/80 overflow-hidden flex flex-col max-h-[85vh]">
                 <div class="h-1.5 w-full bg-gradient-to-r from-[#F7E318] via-[#EE3B2B] to-[#009CE0]"></div>
                 <div class="px-5 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
