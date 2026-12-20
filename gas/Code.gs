@@ -2132,15 +2132,28 @@ function handleLineEvents(events, ticketSheet, sysSheet, ss) {
         
         let customer = "LINE 報修";
         let model = "未填寫";
+        let serialNumber = "";
         let issue = cleanText || "未填寫故障描述";
         let details = `【LINE 自動進件｜${sourceGroupName}】\n` + userText;
 
-        // 進階正則表達式解析 (支援「客戶名稱/經銷：」、「機型/機號：」、「故障問題：」等多種格式)
-        let customerMatch = cleanText.match(/(?:客戶名稱\/經銷|客戶名稱|客戶|公司|店名)[：:]\s*([^\n]+)/);
+        // 進階正則表達式解析 (支援新版「6.機型：」「7.機號/序號：」分開填寫，並向下相容舊版「6.機型/機號：」)
+        let customerMatch = cleanText.match(/(?:^|\n)\s*(?:\d+[\.\、\)\s]*)?(?:客戶名稱\/經銷|客戶名稱|客戶|公司|店名)[：:]\s*([^\n]+)/);
         if (customerMatch) customer = customerMatch[1].trim();
 
-        let modelMatch = cleanText.match(/(?:機型\/機號|機型|設備|機器)[：:]\s*([^\n]+)/);
+        let modelMatch = cleanText.match(/(?:^|\n)\s*(?:\d+[\.\、\)\s]*)?(?:機型\/機號|設備機型|機型|設備|機器)[：:]\s*([^\n]+)/);
         if (modelMatch) model = modelMatch[1].trim();
+
+        let serialMatch = cleanText.match(/(?:^|\n)\s*(?:\d+[\.\、\)\s]*)?(?:機號\/序號|序號\/機號|原廠序號|設備序號|機身序號|機號|序號|S\/N|SN)[：:]\s*([^\n]+)/i);
+        if (serialMatch) serialNumber = serialMatch[1].trim();
+
+        // 向下相容：若客戶仍用舊範本「6.機型/機號：ICP101 / E11SJ...」寫在同一行，自動拆分機型與序號
+        if (!serialNumber && model && model.indexOf("/") !== -1) {
+          const mParts = model.split("/").map(s => s.trim()).filter(Boolean);
+          if (mParts.length >= 2 && /[A-Za-z0-9]{5,}/.test(mParts[1])) {
+            model = mParts[0];
+            serialNumber = mParts.slice(1).join("/");
+          }
+        }
 
         let issueMatch = cleanText.match(/(?:故障問題|問題狀況|問題|故障|狀況|描述)[：:]\s*([\s\S]+)/);
         if (issueMatch) issue = issueMatch[1].trim();
@@ -2201,7 +2214,7 @@ function handleLineEvents(events, ticketSheet, sysSheet, ss) {
           issue,
           JSON.stringify(initLogs),
           "",
-          ""
+          serialNumber
         ];
 
         ticketSheet.appendRow(newRow);
@@ -2211,11 +2224,12 @@ function handleLineEvents(events, ticketSheet, sysSheet, ss) {
         const isFromEngineerGroup = Boolean(sourceGroupId && ((rawLockedEngGroup && sourceGroupId === rawLockedEngGroup) || (notifyTargetId && sourceGroupId === notifyTargetId)));
 
         // ③ 只在「發送報修的那個群組」獨立回覆（免費 Reply API，附帶該群組專屬進度查詢網址）
+        const serialLine = serialNumber ? `\n🔢 序號：${serialNumber}` : "";
         if (event.replyToken) {
           const groupStatusLink = sourceGroupId ? `\n\n🔎 隨時查詢叫修進度：\n${buildGroupStatusUrl(sourceGroupId)}\n（或於群組輸入「查進度」）` : "";
           const replyText = isFromEngineerGroup
-            ? `✅ 【叫修自動登錄成功】\n📋 單號：${randomId}\n👤 客戶：${customer}\n🖥️ 機型：${model}\n🔧 狀況：${issue}\n\n已自動同步至管理系統「待指派」區域！`
-            : `✅ 【報修已受理登錄】\n📋 單號：${randomId}\n👤 客戶：${customer}\n🖥️ 機型：${model}\n🔧 狀況：${issue}\n\n已自動建單並同步通知工程團隊，將儘速為您安排處理！${groupStatusLink}`;
+            ? `✅ 【叫修自動登錄成功】\n📋 單號：${randomId}\n👤 客戶：${customer}\n🖥️ 機型：${model}${serialLine}\n🔧 狀況：${issue}\n\n已自動同步至管理系統「待指派」區域！`
+            : `✅ 【報修已受理登錄】\n📋 單號：${randomId}\n👤 客戶：${customer}\n🖥️ 機型：${model}${serialLine}\n🔧 狀況：${issue}\n\n已自動建單並同步通知工程團隊，將儘速為您安排處理！${groupStatusLink}`;
           replyLineMessage(event.replyToken, replyText);
         }
 
@@ -2234,7 +2248,7 @@ function handleLineEvents(events, ticketSheet, sysSheet, ss) {
               `📣 來源群組：${sourceGroupName}\n` +
               `📋 單號：${randomId}\n` +
               `👤 客戶：${customer}\n` +
-              `🖥️ 機型：${model}\n` +
+              `🖥️ 機型：${model}${serialLine}\n` +
               `🔧 問題狀況：${issue}\n` +
               `📝 報修內容：\n${safeForwardText}\n\n` +
               `已自動寫入系統「待指派」區，請安排工程師處理！`;
