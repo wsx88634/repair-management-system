@@ -3908,11 +3908,39 @@ window.onerror = function(msg, url, line, col, error) {
                                     </button>
                                 </div>
 
-                                <!-- 單據表頭欄位：店家名稱、日期、工程師、關聯叫修單、備註 -->
+                                <!-- 單據表頭欄位：店家名稱（可手打＋即時聯想）、日期、工程師、關聯叫修單（關鍵字即時搜尋）、備註 -->
                                 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                                    <div class="sm:col-span-2">
-                                        <label class="label-style text-rose-800">🏢 出貨店家 / 客戶名稱 *</label>
-                                        <input type="text" v-model="invOutForm.customer" placeholder="例：全家-華儷店、嘉豪團膳便當工廠（選關聯叫修單會自動帶入）" class="input-style bg-white font-bold" />
+                                    <div class="sm:col-span-2 relative">
+                                        <label class="label-style text-rose-800">🏢 出貨店家 / 客戶名稱 *（可自行輸入，或打字即時點選歷史客戶）</label>
+                                        <div class="relative">
+                                            <input
+                                                type="text"
+                                                v-model="invOutForm.customer"
+                                                @focus="invOutCustDropdownOpen = true"
+                                                @input="invOutCustDropdownOpen = true"
+                                                @blur="closeInvOutCustDropdownDelayed"
+                                                placeholder="自行輸入店家名稱，或打關鍵字即時搜尋歷史客戶（例：全家、卡啡那、金色三麥）..."
+                                                class="input-style bg-white font-bold !pr-8"
+                                                autocomplete="off"
+                                            />
+                                            <button v-if="invOutForm.customer" type="button" @mousedown.prevent="invOutForm.customer = ''; invOutCustDropdownOpen = true" class="absolute right-2.5 top-2.5 text-slate-400 hover:text-rose-500 text-xs font-black">✕</button>
+                                        </div>
+                                        <div v-if="invOutCustDropdownOpen && invOutCustomerCandidates.length > 0" class="absolute left-0 right-0 top-full mt-1 bg-white border-2 border-rose-200 rounded-xl shadow-2xl z-30 max-h-56 overflow-y-auto divide-y divide-slate-100">
+                                            <div class="px-3 py-1.5 bg-rose-50/80 text-[10px] font-bold text-rose-700 flex items-center justify-between">
+                                                <span>🔍 歷史客戶／店家快速帶入（也可繼續自行輸入新店家）</span>
+                                                <span>{{ invOutCustomerCandidates.length }} 筆</span>
+                                            </div>
+                                            <button
+                                                v-for="cust in invOutCustomerCandidates"
+                                                :key="'oc_' + cust.name"
+                                                type="button"
+                                                @mousedown.prevent="pickInvOutCustomer(cust.name)"
+                                                class="w-full text-left px-3 py-2 hover:bg-rose-50/70 transition-colors flex items-center justify-between gap-2"
+                                            >
+                                                <span class="text-xs font-black text-[#0F1B44] truncate">{{ cust.name }}</span>
+                                                <span class="text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0" :class="cust.source === '出貨紀錄' ? 'bg-rose-50 text-rose-600 border border-rose-200' : 'bg-sky-50 text-[#0077B6] border border-sky-200'">{{ cust.source }}</span>
+                                            </button>
+                                        </div>
                                     </div>
                                     <div>
                                         <label class="label-style">📅 出貨日期 *</label>
@@ -3925,14 +3953,50 @@ window.onerror = function(msg, url, line, col, error) {
                                             <option v-for="eng in engineers" :key="'oe_' + eng" :value="eng">{{ eng }}</option>
                                         </select>
                                     </div>
-                                    <div class="sm:col-span-2">
-                                        <label class="label-style text-[#0082C3]">🔗 關聯叫修單號（選填，選取自動帶入店家與工程師並寫入歷程）</label>
-                                        <select v-model="invOutForm.ticketId" @change="onInvOutTicketSelect" class="input-style bg-white font-bold text-xs">
-                                            <option value="">-- 不關聯叫修單（一般出貨 / 自行填店家）--</option>
-                                            <option v-for="t in invLinkableTickets" :key="'ot_' + t.id" :value="t.id">
-                                                [{{ t.status }}] {{ t.id }}｜{{ t.customer }}｜{{ t.model || '未填機型' }}（{{ t.engineer }}）
-                                            </option>
-                                        </select>
+                                    <div class="sm:col-span-2 relative">
+                                        <label class="label-style text-[#0082C3] flex items-center justify-between gap-2">
+                                            <span>🔗 關聯叫修單號（選填，打關鍵字即時搜尋；點選自動帶入店家與工程師）</span>
+                                            <span v-if="invOutForm.ticketId" class="text-[10px] font-black bg-sky-100 text-[#0077B6] px-2 py-0.5 rounded-full">已綁定 {{ invOutForm.ticketId }}</span>
+                                        </label>
+                                        <div class="relative">
+                                            <input
+                                                type="text"
+                                                v-model="invOutTicketSearch"
+                                                @focus="invOutTicketDropdownOpen = true"
+                                                @input="invOutTicketDropdownOpen = true"
+                                                @blur="closeInvOutTicketDropdownDelayed"
+                                                placeholder="輸入客戶名稱、叫修單號、機型或工程師即時搜尋叫修單..."
+                                                class="input-style bg-white font-bold text-xs !pr-8"
+                                                :class="invOutForm.ticketId ? 'border-[#0082C3] bg-sky-50/40' : ''"
+                                                autocomplete="off"
+                                            />
+                                            <button v-if="invOutTicketSearch || invOutForm.ticketId" type="button" @mousedown.prevent="clearInvOutTicketLink" class="absolute right-2.5 top-2 text-slate-400 hover:text-rose-500 text-xs font-black" title="清除關聯叫修單">✕</button>
+                                        </div>
+                                        <div v-if="invOutTicketDropdownOpen" class="absolute left-0 right-0 top-full mt-1 bg-white border-2 border-sky-200 rounded-xl shadow-2xl z-30 max-h-64 overflow-y-auto divide-y divide-slate-100">
+                                            <div v-if="invOutTicketCandidates.length === 0" class="px-3 py-3 text-center text-xs font-bold text-slate-400">
+                                                查無符合「{{ invOutTicketSearch }}」的叫修單（不關聯也可直接在上方自行輸入店家名稱出貨）
+                                            </div>
+                                            <button
+                                                v-for="t in invOutTicketCandidates"
+                                                :key="'ot_' + t.id"
+                                                type="button"
+                                                @mousedown.prevent="selectInvOutTicket(t)"
+                                                class="w-full text-left px-3 py-2 hover:bg-sky-50 transition-colors flex items-center justify-between gap-2"
+                                                :class="String(invOutForm.ticketId) === String(t.id) ? 'bg-sky-50/90' : ''"
+                                            >
+                                                <div class="min-w-0">
+                                                    <div class="flex items-center gap-1.5 flex-wrap">
+                                                        <span class="text-[10px] font-black px-1.5 py-0.5 rounded" :class="normalizeStatus(t.status) === '完修' ? 'bg-emerald-100 text-emerald-700' : (normalizeStatus(t.status) === '報價' ? 'bg-amber-100 text-amber-700' : 'bg-sky-100 text-[#0077B6]')">{{ normalizeStatus(t.status) }}</span>
+                                                        <span class="font-mono text-[11px] font-black text-[#0F1B44]">{{ t.id }}</span>
+                                                        <span class="text-xs font-black text-[#0F1B44] truncate">{{ t.customer }}</span>
+                                                    </div>
+                                                    <div class="text-[10px] font-semibold text-slate-500 mt-0.5 truncate">
+                                                        {{ t.model || '未填機型' }} · 👷 {{ t.engineer || '未指派' }} · {{ t.reportTime || '' }}
+                                                    </div>
+                                                </div>
+                                                <span class="text-[10px] font-extrabold text-[#0082C3] shrink-0">帶入 →</span>
+                                            </button>
+                                        </div>
                                     </div>
                                     <div class="sm:col-span-2">
                                         <label class="label-style">📝 出貨 / 維修備註</label>
@@ -13001,11 +13065,76 @@ window.onerror = function(msg, url, line, col, error) {
                 const invInOptions = computed(() => buildInvOpOptions(invInForm.keyword));
                 const invOutOptions = computed(() => buildInvOpOptions(invOutForm.keyword));
 
+                const invOutTicketSearch = ref('');
+                const invOutTicketDropdownOpen = ref(false);
+                const invOutCustDropdownOpen = ref(false);
+
                 const invLinkableTickets = computed(() => {
                     return tickets.value
                         .filter(t => t && !t.isArchived && !['完修', '取消叫修'].includes(normalizeStatus(t.status)))
                         .slice(0, 80);
                 });
+
+                const invOutTicketCandidates = computed(() => {
+                    const q = String(invOutTicketSearch.value || '').trim().toLowerCase();
+                    const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
+                    const all = (tickets.value || []).filter(t => t && normalizeStatus(t.status) !== '取消叫修');
+                    const matched = tokens.length === 0
+                        ? all
+                        : all.filter(t => {
+                            const hay = `${t.id} ${t.customer} ${t.model} ${t.serialNumber || ''} ${t.engineer} ${normalizeStatus(t.status)} ${t.issue || ''}`.toLowerCase();
+                            return tokens.every(tk => hay.includes(tk));
+                        });
+                    return matched.slice().sort((a, b) => {
+                        const rank = (t) => (!t.isArchived && !['完修', '取消叫修'].includes(normalizeStatus(t.status))) ? 0 : 1;
+                        return rank(a) - rank(b) || String(b.reportTime || '').localeCompare(String(a.reportTime || ''));
+                    }).slice(0, 40);
+                });
+
+                const invOutCustomerCandidates = computed(() => {
+                    const q = String(invOutForm.customer || '').trim().toLowerCase();
+                    const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
+                    const seen = new Map();
+                    (invOrders.value || []).forEach(o => {
+                        const nm = String(o.customer || '').trim();
+                        if (nm && !seen.has(nm.toLowerCase())) seen.set(nm.toLowerCase(), { name: nm, source: '出貨紀錄' });
+                    });
+                    (tickets.value || []).forEach(t => {
+                        const nm = String((t && t.customer) || '').trim();
+                        if (nm && !seen.has(nm.toLowerCase())) seen.set(nm.toLowerCase(), { name: nm, source: '叫修客戶' });
+                    });
+                    const arr = Array.from(seen.values());
+                    const filtered = tokens.length === 0
+                        ? arr
+                        : arr.filter(c => tokens.every(tk => c.name.toLowerCase().includes(tk)));
+                    return filtered.slice(0, 30);
+                });
+
+                const closeInvOutTicketDropdownDelayed = () => {
+                    setTimeout(() => { invOutTicketDropdownOpen.value = false; }, 160);
+                };
+                const closeInvOutCustDropdownDelayed = () => {
+                    setTimeout(() => { invOutCustDropdownOpen.value = false; }, 160);
+                };
+                const pickInvOutCustomer = (name) => {
+                    invOutForm.customer = String(name || '').trim();
+                    invOutCustDropdownOpen.value = false;
+                };
+                const selectInvOutTicket = (t) => {
+                    if (!t) return;
+                    invOutForm.ticketId = String(t.id || '');
+                    invOutTicketSearch.value = `[${normalizeStatus(t.status)}] ${t.id}｜${t.customer}${t.model ? '｜' + t.model : ''}`;
+                    invOutForm.customer = String(t.customer || '').trim();
+                    if (t.engineer && t.engineer !== '未指派') {
+                        invOutForm.operator = t.engineer;
+                    }
+                    invOutTicketDropdownOpen.value = false;
+                };
+                const clearInvOutTicketLink = () => {
+                    invOutForm.ticketId = '';
+                    invOutTicketSearch.value = '';
+                    invOutTicketDropdownOpen.value = false;
+                };
 
                 const initInvStocktakeDraft = () => {
                     invItems.value.forEach(p => {
@@ -13935,6 +14064,9 @@ window.onerror = function(msg, url, line, col, error) {
                     invOutForm.pickerItemId = '';
                     invOutForm.pickerQty = 1;
                     invOutForm.items = [];
+                    invOutTicketSearch.value = '';
+                    invOutTicketDropdownOpen.value = false;
+                    invOutCustDropdownOpen.value = false;
                 };
 
                 const cancelEditInvOutOrder = () => {
@@ -13947,6 +14079,14 @@ window.onerror = function(msg, url, line, col, error) {
                     invOutForm.shipDate = ord.shipDate || getTodayIso();
                     invOutForm.operator = ord.operator || '';
                     invOutForm.ticketId = ord.ticketId || '';
+                    if (ord.ticketId) {
+                        const linked = tickets.value.find(t => String(t.id) === String(ord.ticketId));
+                        invOutTicketSearch.value = linked
+                            ? `[${normalizeStatus(linked.status)}] ${linked.id}｜${linked.customer}${linked.model ? '｜' + linked.model : ''}`
+                            : String(ord.ticketId);
+                    } else {
+                        invOutTicketSearch.value = '';
+                    }
                     invOutForm.note = ord.note || '';
                     invOutForm.keyword = '';
                     invOutForm.pickerItemId = '';
@@ -17095,6 +17235,8 @@ window.onerror = function(msg, url, line, col, error) {
                     showInvExcelPasteModal, invExcelPasteMode, invExcelPasteRaw, invExcelPasteRows, invExcelPasteSummary,
                     openInvExcelPasteModal, parseInvExcelPaste, onInvExcelRowManualSelect, confirmInvExcelPasteImport, copyInvOrderToExcel,
                     invOutForm, invOutOptions, invLinkableTickets, invOrderSearch, invLogSearch, invFilteredOrders, invFilteredLogs,
+                    invOutTicketSearch, invOutTicketDropdownOpen, invOutCustDropdownOpen, invOutTicketCandidates, invOutCustomerCandidates,
+                    closeInvOutTicketDropdownDelayed, closeInvOutCustDropdownDelayed, pickInvOutCustomer, selectInvOutTicket, clearInvOutTicketLink,
                     onInvOutTicketSelect, addInvOutLineItem, removeInvOutLineItem, resetInvOutForm,
                     cancelEditInvOutOrder, startEditInvOutOrder, getInvOutPreviewBaseQty,
                     submitInvStockOutOrder, confirmDeleteInvOutOrder,
