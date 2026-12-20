@@ -1129,7 +1129,12 @@ function doPost(e) {
         invSheet.getRange(2, 1, lastRow - 1, 14).clearContent();
       }
       const nowStr = formatDate(new Date());
-      const rows = body.inventory.map(p => [
+      const rows = body.inventory.slice().sort((a, b) => {
+        const whRank = (w) => w === "南區倉" ? 0 : (w === "中區倉" ? 1 : (w === "北區倉" ? 2 : 3));
+        const wd = whRank(String(a.warehouse || "南區倉")) - whRank(String(b.warehouse || "南區倉"));
+        if (wd !== 0) return wd;
+        return String(a.code || "").trim().localeCompare(String(b.code || "").trim(), "en", { numeric: true, sensitivity: "base" });
+      }).map(p => [
         String(p.id || ""),
         String(p.code || ""),
         String(p.name || ""),
@@ -1260,6 +1265,20 @@ function doPost(e) {
         invSheet.getRange(matchedRow, 1, 1, 14).setValues([rowData]);
       } else {
         invSheet.appendRow(rowData);
+        // 新進料號自動依「倉庫分區 → 料號編碼」自然排序歸位
+        try {
+          const totalRows = invSheet.getLastRow();
+          if (totalRows > 2) {
+            const allRows = invSheet.getRange(2, 1, totalRows - 1, 14).getValues();
+            const whRank = (w) => w === "南區倉" ? 0 : (w === "中區倉" ? 1 : (w === "北區倉" ? 2 : 3));
+            allRows.sort((a, b) => {
+              const wd = whRank(String(a[4] || "南區倉")) - whRank(String(b[4] || "南區倉"));
+              if (wd !== 0) return wd;
+              return String(a[1] || "").trim().localeCompare(String(b[1] || "").trim(), "en", { numeric: true, sensitivity: "base" });
+            });
+            invSheet.getRange(2, 1, allRows.length, 14).setValues(allRows);
+          }
+        } catch (sortErr) {}
       }
       if (body.log) {
         const l = body.log;
@@ -1506,6 +1525,7 @@ function doPost(e) {
             if (k) idToRow[k] = i + 2;
           }
         }
+        let hasNewInvRow = false;
         body.updatedItems.forEach(p => {
           const tid = String(p.id || "").trim();
           const rIdx = idToRow[tid];
@@ -1520,8 +1540,24 @@ function doPost(e) {
               Number(p.price_in) || 0, Number(p.price_out) || 0, String(p.barcode || ""),
               String(p.image_url || ""), nowStr
             ]);
+            hasNewInvRow = true;
           }
         });
+        if (hasNewInvRow) {
+          try {
+            const totalRows = invSheet.getLastRow();
+            if (totalRows > 2) {
+              const allRows = invSheet.getRange(2, 1, totalRows - 1, 14).getValues();
+              const whRank = (w) => w === "南區倉" ? 0 : (w === "中區倉" ? 1 : (w === "北區倉" ? 2 : 3));
+              allRows.sort((a, b) => {
+                const wd = whRank(String(a[4] || "南區倉")) - whRank(String(b[4] || "南區倉"));
+                if (wd !== 0) return wd;
+                return String(a[1] || "").trim().localeCompare(String(b[1] || "").trim(), "en", { numeric: true, sensitivity: "base" });
+              });
+              invSheet.getRange(2, 1, allRows.length, 14).setValues(allRows);
+            }
+          } catch (sortErr) {}
+        }
       }
 
       // 2. 新增或覆寫「庫存出貨單」（含第 9 欄倉庫分區）
@@ -1641,6 +1677,7 @@ function doPost(e) {
             if (k) idToRow[k] = i + 2;
           }
         }
+        let hasNewInvRow = false;
         body.updatedItems.forEach(p => {
           const tid = String(p.id || "").trim();
           const rIdx = idToRow[tid];
@@ -1655,8 +1692,24 @@ function doPost(e) {
               Number(p.price_in) || 0, Number(p.price_out) || 0, String(p.barcode || ""),
               String(p.image_url || ""), nowStr
             ]);
+            hasNewInvRow = true;
           }
         });
+        if (hasNewInvRow) {
+          try {
+            const totalRows = invSheet.getLastRow();
+            if (totalRows > 2) {
+              const allRows = invSheet.getRange(2, 1, totalRows - 1, 14).getValues();
+              const whRank = (w) => w === "南區倉" ? 0 : (w === "中區倉" ? 1 : (w === "北區倉" ? 2 : 3));
+              allRows.sort((a, b) => {
+                const wd = whRank(String(a[4] || "南區倉")) - whRank(String(b[4] || "南區倉"));
+                if (wd !== 0) return wd;
+                return String(a[1] || "").trim().localeCompare(String(b[1] || "").trim(), "en", { numeric: true, sensitivity: "base" });
+              });
+              invSheet.getRange(2, 1, allRows.length, 14).setValues(allRows);
+            }
+          } catch (sortErr) {}
+        }
       }
 
       const o = body.order;

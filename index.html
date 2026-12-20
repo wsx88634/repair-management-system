@@ -12397,9 +12397,18 @@ window.onerror = function(msg, url, line, col, error) {
                     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
                 };
 
+                const compareInvCode = (a, b) => {
+                    const whOrder = (w) => w === '南區倉' ? 0 : (w === '中區倉' ? 1 : (w === '北區倉' ? 2 : 3));
+                    const wDiff = whOrder(a.warehouse || '南區倉') - whOrder(b.warehouse || '南區倉');
+                    if (wDiff !== 0) return wDiff;
+                    return String(a.code || '').trim().localeCompare(String(b.code || '').trim(), 'en', { numeric: true, sensitivity: 'base' });
+                };
+
                 const invWarehouseScopedItems = computed(() => {
-                    if (invWarehouseFilter.value === '全部倉庫') return invItems.value;
-                    return invItems.value.filter(p => (p.warehouse || '南區倉') === invWarehouseFilter.value);
+                    const list = invWarehouseFilter.value === '全部倉庫'
+                        ? invItems.value.slice()
+                        : invItems.value.filter(p => (p.warehouse || '南區倉') === invWarehouseFilter.value);
+                    return list.sort(compareInvCode);
                 });
 
                 const invStats = computed(() => {
@@ -12470,7 +12479,8 @@ window.onerror = function(msg, url, line, col, error) {
                             const rep = lookupReplace(p.code);
                             return matchTokens(`${p.code} ${p.name} ${p.location} ${rep}`.toLowerCase());
                         })
-                        .map(p => ({ ...p, replaceCode: lookupReplace(p.code) }));
+                        .map(p => ({ ...p, replaceCode: lookupReplace(p.code) }))
+                        .sort(compareInvCode);
 
                     const matchedCatalog = invCatalog.value
                         .filter(c => {

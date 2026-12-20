@@ -3722,7 +3722,7 @@ window.onerror = function(msg, url, line, col, error) {
                             if (!tokens.every(tk => hay.includes(tk))) return false;
                         }
                         return true;
-                    });
+                    }).slice().sort((a, b) => String(a.code || '').trim().localeCompare(String(b.code || '').trim(), 'en', { numeric: true, sensitivity: 'base' }));
                 });
 
                 // 當本區查無符合品項時，自動檢查其他區域倉庫是否有貨，方便工程師一鍵切換
