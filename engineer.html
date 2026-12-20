@@ -281,6 +281,9 @@ window.onerror = function(msg, url, line, col, error) {
                                 <div class="flex items-center gap-2 flex-wrap">
                                     <span class="text-xs font-black px-2 py-0.5 rounded-lg bg-slate-100 text-slate-600 border border-slate-200">{{ ticket.id }}</span>
                                     <span class="text-xs font-bold px-2.5 py-0.5 rounded-full border" :class="getStatusColor(ticket)">{{ normalizeStatus(ticket.status) }}</span>
+                                    <span v-if="extractRescheduleBadge(ticket.repairNote)" class="text-[11px] font-black bg-purple-600 text-white px-2.5 py-0.5 rounded-full flex items-center gap-1 shadow-xs">
+                                        📅 {{ extractRescheduleBadge(ticket.repairNote) }}
+                                    </span>
                                     <span v-if="isOverdue(ticket)" class="text-[11px] font-black bg-rose-600 text-white px-2 py-0.5 rounded-full flex items-center gap-1 animate-pulse">
                                         <l-icon name="alert-triangle" class="w-3 h-3"></l-icon> 已超時
                                     </span>
@@ -336,8 +339,8 @@ window.onerror = function(msg, url, line, col, error) {
                                     </button>
                                 </div>
                                 <div class="flex items-center gap-1.5 flex-wrap">
-                                    <button v-if="normalizeStatus(ticket.status) !== '未完成 / 另約時間'" @click="quickChangeStatus(ticket, '未完成 / 另約時間')" class="bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 px-2.5 py-2 rounded-xl text-xs font-bold transition-colors">
-                                        另約時間
+                                    <button @click="openRescheduleModal(ticket, 'card')" class="bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 px-2.5 py-2 rounded-xl text-xs font-bold transition-colors">
+                                        {{ normalizeStatus(ticket.status) === '未完成 / 另約時間' ? '📅 改約日期' : '另約時間' }}
                                     </button>
                                     <button @click="quickChangeStatus(ticket, '報價')" class="bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 px-2.5 py-2 rounded-xl text-xs font-bold transition-colors">
                                         轉報價
@@ -985,7 +988,7 @@ window.onerror = function(msg, url, line, col, error) {
                         </div>
                         <div>
                             <label class="label-style">當前狀態</label>
-                            <select v-model="editData.status" @change="handleDateAndStatus(editData, editData.status)" class="input-style font-bold text-blue-700 bg-blue-50/50 border-blue-200">
+                            <select v-model="editData.status" @change="onEditStatusChange" class="input-style font-bold text-blue-700 bg-blue-50/50 border-blue-200">
                                 <option v-for="s in statuses" :key="s" :value="s">{{ s }}</option>
                             </select>
                         </div>
@@ -1705,6 +1708,62 @@ window.onerror = function(msg, url, line, col, error) {
                 </button>
             </div>
             <div v-if="imageList.length > 1" class="mt-3 text-xs font-bold text-white/80">{{ imageIndex + 1 }} / {{ imageList.length }}</div>
+        </div>
+
+        <!-- 📅 另約時間：預約下次到場日期小視窗 -->
+        <div v-if="showRescheduleModal && rescheduleTarget" class="fixed inset-0 bg-slate-900/55 z-[65] flex items-center justify-center p-4 backdrop-blur-sm">
+            <div class="bg-white w-full max-w-md rounded-3xl shadow-2xl border border-purple-200 overflow-hidden">
+                <div class="h-1.5 w-full bg-gradient-to-r from-purple-600 via-fuchsia-500 to-indigo-600"></div>
+                <div class="p-5 space-y-4">
+                    <div class="flex items-start justify-between gap-2">
+                        <div>
+                            <h3 class="text-lg font-black text-purple-900 flex items-center gap-1.5">📅 預約下次到場時間</h3>
+                            <p class="text-xs font-bold text-slate-500 mt-0.5">{{ rescheduleTarget.id }} · {{ rescheduleTarget.customer }}</p>
+                        </div>
+                        <button type="button" @click="closeRescheduleModal" class="text-slate-400 hover:text-slate-700 p-1"><l-icon name="x" class="w-5 h-5"></l-icon></button>
+                    </div>
+                    <div class="space-y-2">
+                        <label class="block text-xs font-extrabold text-slate-700">1. 下次預計到場日期</label>
+                        <div class="grid grid-cols-4 gap-1.5">
+                            <button type="button" @click="setRescheduleQuickDate('tomorrow')" class="py-2 rounded-xl text-xs font-extrabold border transition-all" :class="!rescheduleForm.undecided && rescheduleForm.date === getQuickDateIso(1) ? 'bg-purple-600 text-white border-purple-600' : 'bg-purple-50 text-purple-700 border-purple-200'">明天</button>
+                            <button type="button" @click="setRescheduleQuickDate('dayAfter')" class="py-2 rounded-xl text-xs font-extrabold border transition-all" :class="!rescheduleForm.undecided && rescheduleForm.date === getQuickDateIso(2) ? 'bg-purple-600 text-white border-purple-600' : 'bg-purple-50 text-purple-700 border-purple-200'">後天</button>
+                            <button type="button" @click="setRescheduleQuickDate('nextMon')" class="py-2 rounded-xl text-xs font-extrabold border transition-all" :class="!rescheduleForm.undecided && rescheduleForm.date === getNextMondayIso() ? 'bg-purple-600 text-white border-purple-600' : 'bg-purple-50 text-purple-700 border-purple-200'">下週一</button>
+                            <button type="button" @click="rescheduleForm.undecided = !rescheduleForm.undecided" class="py-2 rounded-xl text-xs font-extrabold border transition-all" :class="rescheduleForm.undecided ? 'bg-slate-700 text-white border-slate-700' : 'bg-slate-100 text-slate-600 border-slate-200'">暫未定</button>
+                        </div>
+                        <input v-if="!rescheduleForm.undecided" type="date" v-model="rescheduleForm.date" class="input-style py-2.5 text-sm font-black text-purple-900 bg-purple-50/40 border-purple-200" />
+                    </div>
+                    <div v-if="!rescheduleForm.undecided" class="space-y-2">
+                        <label class="block text-xs font-extrabold text-slate-700">2. 預計時段（選填）</label>
+                        <div class="grid grid-cols-4 gap-1.5">
+                            <button v-for="slot in ['上午', '下午', '全天皆可', '指定時間']" :key="slot" type="button" @click="rescheduleForm.timeSlot = slot" class="py-2 rounded-xl text-xs font-extrabold border transition-all" :class="rescheduleForm.timeSlot === slot ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-slate-50 text-slate-600 border-slate-200'">{{ slot }}</button>
+                        </div>
+                        <div v-if="rescheduleForm.timeSlot === '指定時間'" class="flex items-center gap-2 pt-1">
+                            <select v-model="rescheduleForm.exactHour" class="input-style py-2 text-sm font-black text-center">
+                                <option v-for="h in ewoHourOptions" :key="'rh_' + h" :value="h">{{ h }} 時</option>
+                            </select>
+                            <span class="font-black text-slate-400">:</span>
+                            <select v-model="rescheduleForm.exactMinute" class="input-style py-2 text-sm font-black text-center">
+                                <option v-for="m in ['00', '15', '30', '45']" :key="'rm_' + m" :value="m">{{ m }} 分</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="space-y-2">
+                        <label class="block text-xs font-extrabold text-slate-700">3. 另約原因／備註（選填）</label>
+                        <div class="flex flex-wrap gap-1.5">
+                            <button v-for="r in ['待料到貨', '配合客戶營業時段', '客戶改期', '需支援／特殊工具']" :key="r" type="button" @click="rescheduleForm.reason = rescheduleForm.reason === r ? '' : r" class="text-[11px] font-bold px-2.5 py-1 rounded-full border transition-all" :class="rescheduleForm.reason === r ? 'bg-purple-600 text-white border-purple-600' : 'bg-purple-50 text-purple-700 border-purple-200'">+ {{ r }}</button>
+                        </div>
+                        <input type="text" v-model="rescheduleForm.reason" placeholder="可點選上方原因或自行輸入補充說明..." class="input-style py-2 text-xs font-bold" />
+                    </div>
+                    <div class="bg-emerald-50/70 border border-emerald-200 rounded-xl p-2.5 text-xs text-emerald-900">
+                        <div class="text-[10px] font-extrabold text-emerald-700 mb-0.5">將自動寫入「維修備註 / 完修訊息」最上方（保留原紀錄）：</div>
+                        <div class="font-bold">{{ reschedulePreviewText }}</div>
+                    </div>
+                    <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                        <button type="button" @click="closeRescheduleModal" class="px-4 py-2.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-600">取消</button>
+                        <button type="button" @click="confirmRescheduleModal" class="px-5 py-2.5 rounded-xl text-xs font-black bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-md active:scale-95">✅ 確認另約並寫入備註</button>
+                    </div>
+                </div>
+            </div>
         </div>
 
         <!-- 通用確認/提醒 Modal -->
@@ -3843,6 +3902,123 @@ window.onerror = function(msg, url, line, col, error) {
                     fetchEngInventory(true);
                 };
 
+                // ===== 📅 另約時間：預約下次到場日期小視窗 =====
+                const showRescheduleModal = ref(false);
+                const rescheduleTarget = ref(null);
+                const rescheduleMode = ref('card');
+                const rescheduleForm = reactive({
+                    date: '',
+                    undecided: false,
+                    timeSlot: '上午',
+                    exactHour: '10',
+                    exactMinute: '00',
+                    reason: ''
+                });
+
+                const getQuickDateIso = (offsetDays) => {
+                    const d = new Date();
+                    d.setDate(d.getDate() + offsetDays);
+                    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+                };
+
+                const getNextMondayIso = () => {
+                    const d = new Date();
+                    const day = d.getDay();
+                    const add = day === 0 ? 1 : (8 - day);
+                    d.setDate(d.getDate() + add);
+                    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+                };
+
+                const setRescheduleQuickDate = (kind) => {
+                    rescheduleForm.undecided = false;
+                    if (kind === 'tomorrow') rescheduleForm.date = getQuickDateIso(1);
+                    else if (kind === 'dayAfter') rescheduleForm.date = getQuickDateIso(2);
+                    else if (kind === 'nextMon') rescheduleForm.date = getNextMondayIso();
+                };
+
+                const reschedulePreviewText = computed(() => {
+                    const datePart = rescheduleForm.undecided
+                        ? '待客戶確認日期'
+                        : `${rescheduleForm.date || getQuickDateIso(1)} ${rescheduleForm.timeSlot === '指定時間' ? (rescheduleForm.exactHour + ':' + rescheduleForm.exactMinute) : rescheduleForm.timeSlot}`;
+                    const reasonPart = String(rescheduleForm.reason || '').trim() ? `（原因：${String(rescheduleForm.reason).trim()}）` : '';
+                    return `📅 另約到場：${datePart}${reasonPart}`;
+                });
+
+                const extractRescheduleBadge = (repairNote) => {
+                    const str = String(repairNote || '');
+                    const m = str.match(/📅\s*另約到場：([^\n（(]+)/);
+                    if (!m) return '';
+                    const raw = m[1].trim();
+                    const dm = raw.match(/^\d{4}-(\d{2})-(\d{2})\s*(.*)$/);
+                    if (dm) return `預約 ${Number(dm[1])}/${Number(dm[2])}${dm[3] ? ' ' + dm[3].trim() : ''}`;
+                    return raw.slice(0, 14);
+                };
+
+                const openRescheduleModal = (ticket, mode = 'card') => {
+                    if (!ticket) return;
+                    rescheduleTarget.value = ticket;
+                    rescheduleMode.value = mode;
+                    rescheduleForm.date = getQuickDateIso(1);
+                    rescheduleForm.undecided = false;
+                    rescheduleForm.timeSlot = '上午';
+                    rescheduleForm.exactHour = '10';
+                    rescheduleForm.exactMinute = '00';
+                    rescheduleForm.reason = '';
+                    showRescheduleModal.value = true;
+                };
+
+                const closeRescheduleModal = () => {
+                    showRescheduleModal.value = false;
+                    rescheduleTarget.value = null;
+                };
+
+                const onEditStatusChange = () => {
+                    if (!editData.value) return;
+                    handleDateAndStatus(editData.value, editData.value.status);
+                    if (editData.value.status === '未完成 / 另約時間') {
+                        openRescheduleModal(editData.value, 'modal');
+                    }
+                };
+
+                const confirmRescheduleModal = async () => {
+                    const target = rescheduleTarget.value;
+                    if (!target) return;
+                    const noteLine = reschedulePreviewText.value;
+                    const prevNote = String(target.repairNote || '').trim();
+                    const nextNote = prevNote ? `${noteLine}\n${prevNote}` : noteLine;
+
+                    if (rescheduleMode.value === 'modal' && editData.value) {
+                        editData.value.repairNote = nextNote;
+                        editData.value.status = '未完成 / 另約時間';
+                        editData.value.completedDate = '';
+                        showRescheduleModal.value = false;
+                        rescheduleTarget.value = null;
+                        return;
+                    }
+
+                    const idx = tickets.value.findIndex(t => t.id === target.id);
+                    if (idx === -1) { closeRescheduleModal(); return; }
+                    const tk = tickets.value[idx];
+                    const oldStatus = normalizeStatus(tk.status);
+                    tk.status = '未完成 / 另約時間';
+                    tk.completedDate = '';
+                    tk.repairNote = nextNote;
+                    if (!tk.logs) tk.logs = [];
+                    const now = new Date();
+                    const pad2 = n => String(n).padStart(2, '0');
+                    const nowTs = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())} ${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
+                    tk.logs.unshift({
+                        time: nowTs,
+                        action: '另約到場時間',
+                        detail: `${oldStatus !== '未完成 / 另約時間' ? `狀態由「${oldStatus}」改為「未完成 / 另約時間」，` : ''}${noteLine}`,
+                        actor: currentEngineer.value || tk.engineer
+                    });
+                    showRescheduleModal.value = false;
+                    rescheduleTarget.value = null;
+                    localStorage.setItem('local_repair_tickets_v2', JSON.stringify(tickets.value));
+                    await syncSingleTicket(tk);
+                };
+
                 return {
                     statuses, engineers, activeEngineersList, tickets,
                     currentEngineer, selectedLoginEng, loginPassword, showLoginPwd, rememberLogin, loginError, loginNotice, isLoggingIn,
@@ -3873,7 +4049,10 @@ window.onerror = function(msg, url, line, col, error) {
                     stepEwoPartQty, getEwoPartRowTotal, addEwoPresetItem, downloadEwoPreviewPdf,
                     openEwoModal, openEwoFromTicketModal, closeEwoModal, appendEwoQuickPhrase, addEwoPartRow,
                     handleEwoPhotoUpload, startEwoSign, moveEwoSign, endEwoSign, clearEwoSignature, submitEwoForm,
-                    confirmDialog, executeConfirm
+                    confirmDialog, executeConfirm,
+                    showRescheduleModal, rescheduleTarget, rescheduleForm, getQuickDateIso, getNextMondayIso,
+                    setRescheduleQuickDate, reschedulePreviewText, extractRescheduleBadge,
+                    openRescheduleModal, closeRescheduleModal, onEditStatusChange, confirmRescheduleModal
                 };
             }
         };
