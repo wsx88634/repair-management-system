@@ -158,11 +158,9 @@ window.onerror = function(msg, url, line, col, error) {
         <!-- 全裝置背景遮罩 (點擊側邊欄以外任何區域自動收合左側資訊欄) -->
         <div v-if="isSidebarOpen" @click="isSidebarOpen = false" class="fixed inset-0 bg-slate-900/25 backdrop-blur-[1px] z-30 transition-opacity cursor-pointer" title="點擊空白處收合側邊欄"></div>
 
-        <!-- 左側收合狀態下的加長顯眼展開拉柄 (垂直置中、首次使用也能一眼看見) -->
-        <button v-show="!isSidebarOpen" @click="toggleSidebar" title="點擊展開左側管理與資訊欄" class="fixed left-0 top-1/2 -translate-y-1/2 z-30 bg-gradient-to-b from-[#0F1B44] to-[#0082C3] hover:from-[#132356] hover:to-[#009CE0] text-white border border-l-0 border-white/20 shadow-xl shadow-[#0F1B44]/25 rounded-r-2xl min-h-[196px] py-6 px-2.5 flex flex-col items-center justify-center gap-3 transition-all duration-200 hover:pl-3.5 hover:pr-3 group">
-            <l-icon name="chevrons-right" class="w-5 h-5 text-sky-200 transition-transform group-hover:translate-x-0.5"></l-icon>
-            <span class="text-xs font-extrabold tracking-[0.22em] [writing-mode:vertical-rl] select-none">展開管理資訊欄</span>
-            <l-icon name="panel-left-open" class="w-4 h-4 text-sky-200/90"></l-icon>
+        <!-- 左側收合狀態下的左上方固定方形展開按鈕 (不遮擋手機或電腦畫面中段操作區) -->
+        <button v-show="!isSidebarOpen" @click="toggleSidebar" title="展開左側管理與資訊欄" aria-label="展開左側管理與資訊欄" class="fixed left-3 top-3 z-30 w-11 h-11 rounded-xl bg-gradient-to-br from-[#0F1B44] to-[#0082C3] hover:from-[#132356] hover:to-[#009CE0] text-white border border-white/25 shadow-lg shadow-[#0F1B44]/25 flex items-center justify-center transition-all duration-200 hover:scale-105 active:scale-95 group">
+            <l-icon name="panel-left-open" class="w-5 h-5 text-white transition-transform group-hover:translate-x-0.5"></l-icon>
         </button>
 
         <!-- 能隱藏的左側資訊欄 -->
