@@ -240,6 +240,23 @@ window.onerror = function(msg, url, line, col, error) {
                         </div>
                     </button>
 
+                    <button @click="openEwoReviewPage(); isSidebarOpen = false" class="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-bold transition-all active:scale-[0.99] group" :class="activeView === 'ewoReview' ? 'bg-[#0082C3] text-white shadow-md shadow-sky-600/25 ring-2 ring-sky-200' : 'bg-sky-50/75 hover:bg-sky-100/90 text-[#0F1B44] border border-sky-200/80'">
+                        <span class="flex items-center gap-2 whitespace-nowrap min-w-0">
+                            <l-icon name="file-check-2" class="w-4 h-4 shrink-0" :class="activeView === 'ewoReview' ? 'text-white' : 'text-[#0082C3]'"></l-icon>
+                            <span class="truncate">工單簽核與開票</span>
+                        </span>
+                        <span v-if="activeView === 'ewoReview'" class="text-[10px] font-extrabold bg-white/20 px-2 py-0.5 rounded-full shrink-0">目前頁面</span>
+                        <span v-else-if="!isEwoReviewAuthenticated" class="text-[10px] font-extrabold px-2 py-0.5 rounded-full flex items-center gap-1 bg-white text-slate-600 border border-sky-200 shrink-0">
+                            <l-icon name="lock" class="w-3 h-3"></l-icon> 需密碼
+                        </span>
+                        <span v-else-if="ewoReviewStats.pending > 0" class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-500 text-white shrink-0 animate-pulse">
+                            待審 {{ ewoReviewStats.pending }}
+                        </span>
+                        <span v-else class="text-[11px] font-extrabold px-2 py-0.5 rounded-full bg-sky-200/70 text-[#0F1B44] shrink-0">
+                            {{ allEwoEntries.length }} 筆
+                        </span>
+                    </button>
+
                     <button @click="openCustomerGroupsView(); isSidebarOpen = false" class="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-bold transition-all active:scale-[0.99] group" :class="activeView === 'customerGroups' ? 'bg-[#0082C3] text-white shadow-md shadow-sky-600/25 ring-2 ring-sky-200' : 'bg-sky-50/75 hover:bg-sky-100/90 text-[#0F1B44] border border-sky-200/80'">
                         <span class="flex items-center gap-2 whitespace-nowrap min-w-0">
                             <l-icon name="building-2" class="w-4 h-4 shrink-0" :class="activeView === 'customerGroups' ? 'text-white' : 'text-[#0082C3]'"></l-icon>
@@ -4924,6 +4941,442 @@ window.onerror = function(msg, url, line, col, error) {
                 </div>
             </template>
 
+            <!-- 獨立系統頁面 9：工單簽核與開票中心（主管簽核自動蓋章 PDF ＋ 助理開票請款） -->
+            <template v-else-if="activeView === 'ewoReview'">
+                <div class="space-y-5">
+                    <!-- 頂部工具列 -->
+                    <div class="bg-white rounded-3xl shadow-sm border border-slate-200/80 p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                        <div class="flex items-center gap-3.5">
+                            <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#0F1B44] via-[#0077B6] to-[#009CE0] text-white flex items-center justify-center shadow-md shrink-0">
+                                <l-icon name="file-check-2" class="w-6 h-6"></l-icon>
+                            </div>
+                            <div>
+                                <div class="flex items-center gap-2 flex-wrap">
+                                    <h2 class="text-xl font-black text-[#0F1B44]">工單簽核與開票中心</h2>
+                                    <span class="text-[11px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-0.5 rounded-full">主管電子簽章 ＋ 助理請款開票</span>
+                                </div>
+                                <p class="text-xs font-semibold text-slate-500 mt-0.5">工程師現場完修回簽後自動進入待審；主管核准即自動壓印簽名章於正式工單 PDF，再流轉助理開票與匯出請款表。</p>
+                            </div>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <button type="button" @click="openSupervisorStampModal" class="px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 border transition-all shadow-sm" :class="supervisorStamp.sigDataUrl ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-300' : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-300 animate-pulse'">
+                                <l-icon name="stamp" class="w-4 h-4"></l-icon>
+                                <span>{{ supervisorStamp.sigDataUrl ? ('主管簽章：' + (supervisorStamp.name || '已設定')) : '⚠️ 尚未設定主管簽名章' }}</span>
+                            </button>
+                            <button type="button" @click="exportEwoBillingExcel" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-sm">
+                                <l-icon name="file-spreadsheet" class="w-4 h-4"></l-icon> 匯出請款明細 Excel
+                            </button>
+                            <button type="button" @click="manualRefresh" class="bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1">
+                                <l-icon name="refresh-cw" class="w-3.5 h-3.5"></l-icon> 重新整理
+                            </button>
+                            <button type="button" @click="lockEwoReviewPage" class="bg-slate-100 hover:bg-rose-50 hover:text-rose-700 text-slate-600 px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1">
+                                <l-icon name="lock" class="w-3.5 h-3.5"></l-icon> 鎖定
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- 提示訊息 -->
+                    <div v-if="ewoReviewNotice" class="bg-emerald-50 border border-emerald-200 text-emerald-800 px-4 py-3 rounded-2xl text-xs font-bold flex items-center justify-between gap-2">
+                        <span>{{ ewoReviewNotice }}</span>
+                        <button type="button" @click="ewoReviewNotice = ''" class="text-emerald-600 hover:text-emerald-900">✕</button>
+                    </div>
+                    <div v-if="ewoReviewError" class="bg-rose-50 border border-rose-200 text-rose-700 px-4 py-3 rounded-2xl text-xs font-bold flex items-center justify-between gap-2">
+                        <span>⚠️ {{ ewoReviewError }}</span>
+                        <button type="button" @click="ewoReviewError = ''" class="text-rose-500 hover:text-rose-800">✕</button>
+                    </div>
+
+                    <!-- 4 大即時 KPI 卡（可點擊切換分頁） -->
+                    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+                        <button type="button" @click="ewoReviewTab = 'pending'" class="text-left bg-white rounded-2xl p-4 border-2 transition-all shadow-sm hover:shadow-md" :class="ewoReviewTab === 'pending' ? 'border-amber-400 ring-2 ring-amber-100' : 'border-slate-200/80'">
+                            <div class="flex items-center justify-between">
+                                <span class="text-xs font-extrabold text-amber-700">🟡 待主管審核</span>
+                                <span class="text-[10px] font-bold bg-amber-50 text-amber-700 px-2 py-0.5 rounded-full">主管作業</span>
+                            </div>
+                            <div class="text-2xl font-black text-[#0F1B44] mt-1.5">{{ ewoReviewStats.pending }} <span class="text-xs font-bold text-slate-400">張</span></div>
+                            <div class="text-[11px] font-bold text-slate-500 mt-0.5">待簽金額 NT$ {{ ewoReviewStats.pendingAmount.toLocaleString() }}</div>
+                        </button>
+                        <button type="button" @click="ewoReviewTab = 'approved'" class="text-left bg-white rounded-2xl p-4 border-2 transition-all shadow-sm hover:shadow-md" :class="ewoReviewTab === 'approved' ? 'border-sky-500 ring-2 ring-sky-100' : 'border-slate-200/80'">
+                            <div class="flex items-center justify-between">
+                                <span class="text-xs font-extrabold text-[#0077B6]">🔵 已核准・待開票</span>
+                                <span class="text-[10px] font-bold bg-sky-50 text-[#0077B6] px-2 py-0.5 rounded-full">助理作業</span>
+                            </div>
+                            <div class="text-2xl font-black text-[#0F1B44] mt-1.5">{{ ewoReviewStats.approvedBillable }} <span class="text-xs font-bold text-slate-400">張</span></div>
+                            <div class="text-[11px] font-bold text-sky-700 mt-0.5">待請款 NT$ {{ ewoReviewStats.approvedBillableAmount.toLocaleString() }}</div>
+                        </button>
+                        <button type="button" @click="ewoReviewTab = 'rejected'" class="text-left bg-white rounded-2xl p-4 border-2 transition-all shadow-sm hover:shadow-md" :class="ewoReviewTab === 'rejected' ? 'border-rose-400 ring-2 ring-rose-100' : 'border-slate-200/80'">
+                            <div class="flex items-center justify-between">
+                                <span class="text-xs font-extrabold text-rose-700">🔴 已退回修正</span>
+                                <span class="text-[10px] font-bold bg-rose-50 text-rose-700 px-2 py-0.5 rounded-full">待工程師重送</span>
+                            </div>
+                            <div class="text-2xl font-black text-[#0F1B44] mt-1.5">{{ ewoReviewStats.rejected }} <span class="text-xs font-bold text-slate-400">張</span></div>
+                            <div class="text-[11px] font-bold text-slate-500 mt-0.5">工程師重送後自動回待審</div>
+                        </button>
+                        <button type="button" @click="ewoReviewTab = 'archived'" class="text-left bg-white rounded-2xl p-4 border-2 transition-all shadow-sm hover:shadow-md" :class="ewoReviewTab === 'archived' ? 'border-emerald-500 ring-2 ring-emerald-100' : 'border-slate-200/80'">
+                            <div class="flex items-center justify-between">
+                                <span class="text-xs font-extrabold text-emerald-700">✅ 已開票／歸檔</span>
+                                <span class="text-[10px] font-bold bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded-full">完成結案</span>
+                            </div>
+                            <div class="text-2xl font-black text-[#0F1B44] mt-1.5">{{ ewoReviewStats.archived }} <span class="text-xs font-bold text-slate-400">張</span></div>
+                            <div class="text-[11px] font-bold text-emerald-700 mt-0.5">已開票 NT$ {{ ewoReviewStats.invoicedAmount.toLocaleString() }}</div>
+                        </button>
+                    </div>
+
+                    <!-- 分頁與多維度篩選列 -->
+                    <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-4 space-y-3">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <button type="button" @click="ewoReviewTab = 'pending'" class="px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all" :class="ewoReviewTab === 'pending' ? 'bg-amber-500 text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'">
+                                🟡 待主管審核 ({{ ewoReviewStats.pending }})
+                            </button>
+                            <button type="button" @click="ewoReviewTab = 'approved'" class="px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all" :class="ewoReviewTab === 'approved' ? 'bg-[#0082C3] text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'">
+                                🔵 已核准・待開票 ({{ ewoReviewStats.approvedBillable }})
+                            </button>
+                            <button type="button" @click="ewoReviewTab = 'rejected'" class="px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all" :class="ewoReviewTab === 'rejected' ? 'bg-rose-600 text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'">
+                                🔴 已退回修正 ({{ ewoReviewStats.rejected }})
+                            </button>
+                            <button type="button" @click="ewoReviewTab = 'archived'" class="px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all" :class="ewoReviewTab === 'archived' ? 'bg-emerald-600 text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'">
+                                ✅ 已開票／免開票歸檔 ({{ ewoReviewStats.archived }})
+                            </button>
+                            <button type="button" @click="ewoReviewTab = 'all'" class="px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all" :class="ewoReviewTab === 'all' ? 'bg-[#0F1B44] text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'">
+                                📋 全部工單 ({{ allEwoEntries.length }})
+                            </button>
+                        </div>
+
+                        <div class="grid grid-cols-1 md:grid-cols-12 gap-2.5">
+                            <div class="md:col-span-5 relative">
+                                <l-icon name="search" class="w-4 h-4 text-slate-400 absolute left-3 top-2.5"></l-icon>
+                                <input type="text" v-model="ewoReviewQuery" placeholder="搜尋客戶、單號、統編、工程師、機型、發票號碼..." class="input-style !pl-9 py-2 text-xs font-bold" />
+                            </div>
+                            <div class="md:col-span-3">
+                                <select v-model="ewoReviewChargeFilter" class="input-style py-2 text-xs font-bold">
+                                    <option value="">全部收費性質</option>
+                                    <option value="1.收現">1.收現（需開票）</option>
+                                    <option value="2.每月結">2.每月結（需開票）</option>
+                                    <option value="3.依合約">3.依合約</option>
+                                    <option value="4.不收費">4.不收費</option>
+                                    <option value="5.其它">5.其它</option>
+                                </select>
+                            </div>
+                            <div class="md:col-span-2">
+                                <input type="date" v-model="ewoReviewDateFrom" class="input-style py-2 text-xs font-bold" title="完修起始日" />
+                            </div>
+                            <div class="md:col-span-2">
+                                <input type="date" v-model="ewoReviewDateTo" class="input-style py-2 text-xs font-bold" title="完修結束日" />
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 工單清單 -->
+                    <div v-if="filteredEwoEntries.length === 0" class="bg-white rounded-3xl border border-slate-200/80 p-12 text-center space-y-2">
+                        <div class="text-4xl">📋</div>
+                        <div class="text-base font-black text-[#0F1B44]">目前此分類尚無電子工單</div>
+                        <p class="text-xs font-semibold text-slate-500">當工程師於手機工作台填寫並送出《電子工單》後，資料將自動出現於此處供主管審核與助理開票。</p>
+                    </div>
+
+                    <div v-else class="space-y-3.5">
+                        <div v-for="entry in filteredEwoEntries" :key="entry.ewoId + '_' + entry.ticketId" class="bg-white rounded-2xl shadow-sm border overflow-hidden transition-all" :class="entry.status === 'pending' ? 'border-amber-300/90' : (entry.status === 'rejected' ? 'border-rose-300' : (entry.status === 'approved' ? 'border-sky-300' : 'border-emerald-200'))">
+                            <div class="px-5 py-3 flex flex-wrap items-center justify-between gap-2 border-b" :class="entry.status === 'pending' ? 'bg-amber-50/70 border-amber-100' : (entry.status === 'rejected' ? 'bg-rose-50/70 border-rose-100' : (entry.status === 'approved' ? 'bg-sky-50/70 border-sky-100' : 'bg-emerald-50/60 border-emerald-100'))">
+                                <div class="flex items-center gap-2 flex-wrap">
+                                    <span class="font-mono text-xs font-black bg-white text-[#0F1B44] px-2.5 py-0.5 rounded-lg border border-slate-200">{{ entry.ticketId }}</span>
+                                    <span class="text-[11px] font-black px-2.5 py-0.5 rounded-full" :class="entry.status === 'pending' ? 'bg-amber-500 text-white' : (entry.status === 'rejected' ? 'bg-rose-600 text-white' : (entry.status === 'approved' ? 'bg-[#0082C3] text-white' : 'bg-emerald-600 text-white'))">
+                                        {{ entry.status === 'pending' ? '🟡 待主管審核' : (entry.status === 'rejected' ? '🔴 已退回修正' : (entry.status === 'approved' ? '🔵 主管已核准・待開票' : (entry.status === 'archived_free' ? '✅ 主管已核准・免開票歸檔' : '🧾 已開票結案'))) }}
+                                    </span>
+                                    <span v-for="ct in entry.chargeTypes" :key="ct" class="text-[11px] font-extrabold px-2 py-0.5 rounded-full border" :class="(ct.includes('收現') || ct.includes('每月結')) ? 'bg-indigo-50 text-indigo-700 border-indigo-200' : 'bg-slate-100 text-slate-600 border-slate-200'">
+                                        {{ ct }}
+                                    </span>
+                                    <span v-for="ot in entry.orderTypes" :key="ot" class="text-[10px] font-bold bg-white text-slate-600 px-2 py-0.5 rounded-full border border-slate-200">{{ ot }}</span>
+                                </div>
+                                <div class="flex items-center gap-3 text-xs font-bold text-slate-500">
+                                    <span>👷 {{ entry.engineer }}</span>
+                                    <span>📅 簽收：{{ entry.signedAt || entry.endDate || '-' }}</span>
+                                </div>
+                            </div>
+
+                            <div class="p-5 grid grid-cols-1 lg:grid-cols-12 gap-4">
+                                <div class="lg:col-span-7 space-y-2.5">
+                                    <div class="flex items-start justify-between gap-2 flex-wrap">
+                                        <div>
+                                            <h3 class="text-base font-black text-[#0F1B44]">{{ entry.customerName }}</h3>
+                                            <div class="text-xs font-bold text-slate-500 mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5">
+                                                <span v-if="entry.taxId">統編：<b class="font-mono text-slate-700">{{ entry.taxId }}</b></span>
+                                                <span v-if="entry.contactName">聯絡人：{{ entry.contactName }}</span>
+                                                <span v-if="entry.phone">電話：{{ entry.phone }}</span>
+                                                <span v-if="entry.model">機型：{{ entry.model }}</span>
+                                                <span v-if="entry.serialNumber" class="font-mono">SN：{{ entry.serialNumber }}</span>
+                                            </div>
+                                        </div>
+                                        <button type="button" @click="openEwoTicketDetail(entry.ticketId)" class="text-[11px] font-bold text-[#0082C3] hover:underline shrink-0">查看原叫修單 →</button>
+                                    </div>
+
+                                    <div class="bg-slate-50 rounded-xl p-3 border border-slate-100 text-xs space-y-1">
+                                        <div v-if="entry.issueText"><span class="font-extrabold text-slate-500">叫修狀況：</span><span class="text-slate-700">{{ entry.issueText }}</span></div>
+                                        <div><span class="font-extrabold text-slate-500">維修內容：</span><span class="text-slate-800 whitespace-pre-line font-semibold">{{ entry.workSummary || '—' }}</span></div>
+                                    </div>
+
+                                    <div v-if="entry.parts.length > 0" class="border border-slate-200/80 rounded-xl overflow-hidden text-xs">
+                                        <table class="w-full">
+                                            <thead class="bg-slate-100/80 text-slate-500 font-bold text-[11px]">
+                                                <tr>
+                                                    <th class="py-1.5 px-2.5 text-left">零件名稱 / 費用項目</th>
+                                                    <th class="py-1.5 px-2 text-center w-20">數量</th>
+                                                    <th class="py-1.5 px-2 text-right w-24">單價</th>
+                                                    <th class="py-1.5 px-2.5 text-right w-24">小計</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody class="divide-y divide-slate-100">
+                                                <tr v-for="(pt, pIdx) in entry.parts" :key="pIdx">
+                                                    <td class="py-1.5 px-2.5 font-semibold text-slate-700">{{ pt.brand ? `[${pt.brand}] ` : '' }}{{ pt.name }}</td>
+                                                    <td class="py-1.5 px-2 text-center text-slate-600">{{ pt.qty }}{{ pt.unit || '' }}</td>
+                                                    <td class="py-1.5 px-2 text-right font-mono text-slate-600">{{ entry.pricePendingQuote ? '依報價' : (Number(pt.price) > 0 ? '$' + Number(pt.price).toLocaleString() : '-') }}</td>
+                                                    <td class="py-1.5 px-2.5 text-right font-mono font-bold text-slate-800">{{ entry.pricePendingQuote ? '依報價' : (Number(pt.price) > 0 ? '$' + Math.round((Number(pt.qty) || 1) * Number(pt.price)).toLocaleString() : '-') }}</td>
+                                                </tr>
+                                            </tbody>
+                                        </table>
+                                    </div>
+
+                                    <div v-if="entry.status === 'rejected'" class="bg-rose-50 border border-rose-200 rounded-xl p-3 text-xs text-rose-800">
+                                        <span class="font-black">↩️ 退回原因：</span>{{ entry.rejectReason }}
+                                        <span class="text-rose-500 ml-2">（{{ entry.reviewer || '主管' }} · {{ entry.reviewedAt }}）</span>
+                                    </div>
+
+                                    <div v-if="entry.reviewedAt && entry.status !== 'rejected'" class="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-bold text-emerald-700 bg-emerald-50/70 px-3 py-2 rounded-xl border border-emerald-200/70">
+                                        <span>✅ 主管簽核：{{ entry.reviewer || '主管' }}（{{ entry.reviewedAt }}）</span>
+                                        <span v-if="entry.status === 'invoiced'" class="text-indigo-700">🧾 發票號碼：{{ entry.invoiceNo || '（未填號碼）' }} · 開票日 {{ entry.invoiceDate }}（{{ entry.invoiceBy || '助理' }}）</span>
+                                    </div>
+                                </div>
+
+                                <div class="lg:col-span-5 flex flex-col justify-between gap-3 bg-slate-50/80 rounded-2xl p-4 border border-slate-200/70">
+                                    <div class="space-y-2">
+                                        <div class="flex items-center justify-between text-xs font-bold text-slate-500">
+                                            <span>未稅小計</span>
+                                            <span class="font-mono text-slate-700">{{ entry.pricePendingQuote ? '依報價' : ('NT$ ' + entry.subtotal.toLocaleString()) }}</span>
+                                        </div>
+                                        <div class="flex items-center justify-between text-xs font-bold text-slate-500">
+                                            <span>5% 營業稅</span>
+                                            <span class="font-mono text-slate-700">{{ entry.pricePendingQuote ? '依報價' : ('NT$ ' + entry.tax.toLocaleString()) }}</span>
+                                        </div>
+                                        <div class="flex items-center justify-between text-base font-black text-[#0F1B44] pt-2 border-t border-slate-200">
+                                            <span>含稅總額</span>
+                                            <span class="font-mono text-[#0077B6]">{{ entry.pricePendingQuote ? '依報價' : ('NT$ ' + entry.grandTotal.toLocaleString()) }}</span>
+                                        </div>
+                                    </div>
+
+                                    <div class="flex flex-wrap gap-2">
+                                        <button v-if="entry.approvedPdfUrl" type="button" @click="openPdf(entry.approvedPdfUrl)" class="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-2 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm">
+                                            <l-icon name="file-check" class="w-3.5 h-3.5"></l-icon> 終版簽核 PDF
+                                        </button>
+                                        <button type="button" @click="openPdf(entry.pdfUrl)" class="flex-1 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5">
+                                            <l-icon name="file-text" class="w-3.5 h-3.5"></l-icon> {{ entry.approvedPdfUrl ? '初版 PDF' : '預覽工程工單 PDF' }}
+                                        </button>
+                                    </div>
+
+                                    <div v-if="entry.status === 'pending' || entry.status === 'rejected'" class="pt-2 border-t border-slate-200 flex flex-wrap gap-2">
+                                        <button type="button" @click="approveAndStampEwo(entry)" :disabled="ewoReviewBusyId === entry.ewoId" class="flex-1 bg-gradient-to-r from-[#0F1B44] to-[#0082C3] hover:opacity-95 disabled:opacity-50 text-white px-4 py-2.5 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 shadow-md">
+                                            <l-icon name="check-circle-2" class="w-4 h-4"></l-icon>
+                                            <span>{{ ewoReviewBusyId === entry.ewoId ? '正在蓋章合成 PDF...' : '主管核准並蓋章' }}</span>
+                                        </button>
+                                        <button type="button" @click="openEwoRejectModal(entry)" :disabled="ewoReviewBusyId === entry.ewoId" class="bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-3.5 py-2.5 rounded-xl text-xs font-extrabold flex items-center gap-1">
+                                            <l-icon name="undo-2" class="w-3.5 h-3.5"></l-icon> 退回修正
+                                        </button>
+                                    </div>
+
+                                    <div v-else-if="entry.status === 'approved'" class="pt-2 border-t border-slate-200 space-y-2">
+                                        <div class="flex gap-2">
+                                            <button type="button" @click="openEwoInvoiceModal(entry)" class="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2.5 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 shadow-sm">
+                                                <l-icon name="receipt" class="w-4 h-4"></l-icon> 填入發票並結案
+                                            </button>
+                                            <button v-if="!entry.isBillable" type="button" @click="archiveFreeEwo(entry)" class="bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 px-3 py-2.5 rounded-xl text-xs font-extrabold">
+                                                免開票歸檔
+                                            </button>
+                                        </div>
+                                        <button type="button" @click="openEwoRejectModal(entry)" class="w-full text-[11px] font-bold text-rose-600 hover:underline text-center">若發現金額或資料有誤，退回工程師修正</button>
+                                    </div>
+
+                                    <div v-else class="pt-2 border-t border-slate-200 flex items-center justify-between gap-2">
+                                        <span class="text-xs font-extrabold text-emerald-700">✅ 流程已完成歸檔</span>
+                                        <button type="button" @click="openEwoInvoiceModal(entry)" class="text-xs font-bold text-[#0082C3] hover:underline">✏️ 編輯發票資訊</button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </template>
+
+        </div>
+
+        <!-- 工單簽核與開票：密碼解鎖驗證 Modal -->
+        <div v-if="showEwoReviewAuthModal" class="fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
+            <div class="bg-white w-full max-w-md rounded-3xl shadow-2xl border border-slate-200/80 overflow-hidden">
+                <div class="h-1.5 w-full bg-gradient-to-r from-[#F7E318] via-[#EE3B2B] to-[#009CE0]"></div>
+                <div class="p-6 space-y-5">
+                    <div class="flex items-center justify-between">
+                        <div class="flex items-center gap-3">
+                            <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#0F1B44] to-[#009CE0] text-white flex items-center justify-center shadow-md">
+                                <l-icon name="lock" class="w-5 h-5"></l-icon>
+                            </div>
+                            <div>
+                                <h3 class="text-lg font-black text-[#0F1B44]">工單簽核與開票（密碼保護）</h3>
+                                <p class="text-xs font-semibold text-slate-500">請輸入主管／助理授權密碼以進入簽核中心</p>
+                            </div>
+                        </div>
+                        <button type="button" @click="closeEwoReviewAuthModal" class="text-slate-400 hover:text-slate-700 p-1">
+                            <l-icon name="x" class="w-5 h-5"></l-icon>
+                        </button>
+                    </div>
+                    <div class="space-y-2.5">
+                        <div class="relative">
+                            <input
+                                id="ewo-review-auth-pwd-input"
+                                :type="showEwoReviewPwd ? 'text' : 'password'"
+                                v-model="ewoReviewPasswordInput"
+                                @keyup.enter="verifyEwoReviewPassword"
+                                placeholder="請輸入授權密碼..."
+                                class="input-style !pl-10 !pr-10 py-3 text-sm font-bold"
+                                autofocus
+                            />
+                            <l-icon name="key-round" class="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5"></l-icon>
+                            <button type="button" @click="showEwoReviewPwd = !showEwoReviewPwd" class="absolute right-3.5 top-3.5 text-slate-400 hover:text-slate-700">
+                                <l-icon :name="showEwoReviewPwd ? 'eye-off' : 'eye'" class="w-4 h-4"></l-icon>
+                            </button>
+                        </div>
+                        <p v-if="ewoReviewAuthError" class="text-xs font-bold text-rose-600">⚠️ {{ ewoReviewAuthError }}</p>
+                    </div>
+                    <div class="flex justify-end gap-2">
+                        <button type="button" @click="closeEwoReviewAuthModal" class="px-4 py-2.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-600">取消</button>
+                        <button type="button" @click="verifyEwoReviewPassword" class="px-5 py-2.5 rounded-xl text-xs font-black bg-gradient-to-r from-[#0F1B44] to-[#0082C3] text-white shadow-md">🔓 解鎖進入</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 主管電子簽名章設定 Modal（手寫畫板 or 上傳簽章圖檔） -->
+        <div v-if="showSupervisorStampModal" class="fixed inset-0 bg-slate-900/55 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
+            <div class="bg-white w-full max-w-lg rounded-3xl shadow-2xl border border-slate-200/80 overflow-hidden">
+                <div class="h-1.5 w-full bg-gradient-to-r from-[#F7E318] via-[#EE3B2B] to-[#009CE0]"></div>
+                <div class="p-6 space-y-4">
+                    <div class="flex items-center justify-between">
+                        <div>
+                            <h3 class="text-lg font-black text-[#0F1B44]">✍️ 設定主管電子簽名章</h3>
+                            <p class="text-xs font-semibold text-slate-500">設定一次後，核准工單將自動把簽章＋日期印進工單左下角「主管」欄！</p>
+                        </div>
+                        <button type="button" @click="showSupervisorStampModal = false" class="text-slate-400 hover:text-slate-700 p-1"><l-icon name="x" class="w-5 h-5"></l-icon></button>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1">簽核主管姓名</label>
+                        <input type="text" v-model="supervisorStampDraft.name" placeholder="例如：葉幸忠" class="input-style py-2 text-sm font-bold" />
+                    </div>
+                    <div class="flex gap-2">
+                        <button type="button" @click="supervisorStampMode = 'draw'" class="flex-1 py-2 rounded-xl text-xs font-extrabold border" :class="supervisorStampMode === 'draw' ? 'bg-[#0F1B44] text-white border-[#0F1B44]' : 'bg-slate-50 text-slate-600 border-slate-200'">✏️ 手寫簽名板</button>
+                        <button type="button" @click="supervisorStampMode = 'upload'" class="flex-1 py-2 rounded-xl text-xs font-extrabold border" :class="supervisorStampMode === 'upload' ? 'bg-[#0F1B44] text-white border-[#0F1B44]' : 'bg-slate-50 text-slate-600 border-slate-200'">🖼️ 上傳簽名／職章圖檔</button>
+                    </div>
+                    <div v-if="supervisorStampMode === 'draw'" class="space-y-2">
+                        <div class="border-2 border-dashed border-sky-300 rounded-2xl bg-slate-50 overflow-hidden relative">
+                            <canvas
+                                id="supervisor-stamp-canvas"
+                                width="440"
+                                height="160"
+                                class="w-full h-40 touch-none cursor-crosshair block bg-white"
+                                @pointerdown="startSupervisorSign"
+                                @pointermove="moveSupervisorSign"
+                                @pointerup="endSupervisorSign"
+                                @pointerleave="endSupervisorSign"
+                            ></canvas>
+                        </div>
+                        <div class="flex items-center justify-between">
+                            <span class="text-[11px] font-semibold text-slate-400">可用滑鼠或觸控筆直接簽名</span>
+                            <button type="button" @click="clearSupervisorSignCanvas" class="text-xs font-bold text-rose-600 hover:underline">清除重寫</button>
+                        </div>
+                    </div>
+                    <div v-else class="space-y-3">
+                        <label class="block border-2 border-dashed border-sky-300 rounded-2xl p-5 text-center cursor-pointer hover:bg-sky-50/50 transition-colors">
+                            <input type="file" accept="image/*" class="hidden" @change="handleSupervisorStampUpload" />
+                            <div class="text-sm font-extrabold text-[#0077B6]">點擊選擇簽名或職章圖片（PNG / JPG）</div>
+                            <div class="text-[11px] text-slate-400 mt-1">建議使用白底或透明底之手寫簽名／電子章</div>
+                        </label>
+                    </div>
+                    <div v-if="supervisorStampDraft.sigDataUrl" class="bg-emerald-50/60 border border-emerald-200 rounded-2xl p-3 flex items-center justify-between gap-3">
+                        <div class="text-xs font-bold text-emerald-800">目前簽章預覽：</div>
+                        <img :src="supervisorStampDraft.sigDataUrl" class="h-14 max-w-[200px] object-contain bg-white rounded-lg border border-emerald-200 px-2" />
+                    </div>
+                    <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                        <button type="button" @click="showSupervisorStampModal = false" class="px-4 py-2.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-600">取消</button>
+                        <button type="button" @click="saveSupervisorStampConfig" class="px-5 py-2.5 rounded-xl text-xs font-black bg-gradient-to-r from-[#0F1B44] to-[#0082C3] text-white shadow-md">💾 儲存主管簽名章</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 退回工程師修正 Modal -->
+        <div v-if="showEwoRejectModal && ewoRejectTarget" class="fixed inset-0 bg-slate-900/55 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
+            <div class="bg-white w-full max-w-md rounded-3xl shadow-2xl border border-slate-200/80 overflow-hidden">
+                <div class="h-1.5 w-full bg-rose-500"></div>
+                <div class="p-6 space-y-4">
+                    <div class="flex items-center justify-between">
+                        <div>
+                            <h3 class="text-lg font-black text-rose-700">↩️ 退回工程師修正工單</h3>
+                            <p class="text-xs font-semibold text-slate-500">{{ ewoRejectTarget.ticketId }} · {{ ewoRejectTarget.customerName }}（{{ ewoRejectTarget.engineer }}）</p>
+                        </div>
+                        <button type="button" @click="showEwoRejectModal = false" class="text-slate-400 hover:text-slate-700 p-1"><l-icon name="x" class="w-5 h-5"></l-icon></button>
+                    </div>
+                    <div class="flex flex-wrap gap-1.5">
+                        <button v-for="preset in ['漏填工資／車資', '零件料號或價格有誤', '收費性質勾選錯誤', '統編或客戶資料有誤', '維修內容描述不足']" :key="preset" type="button" @click="ewoRejectReason = ewoRejectReason ? (ewoRejectReason + '、' + preset) : preset" class="text-[11px] font-bold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-2.5 py-1 rounded-full">+ {{ preset }}</button>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1">退回原因（將直接顯示於工程師手機工作台）*</label>
+                        <textarea v-model="ewoRejectReason" rows="3" placeholder="請填寫需請工程師修正的項目..." class="input-style text-xs font-bold"></textarea>
+                    </div>
+                    <div class="flex justify-end gap-2">
+                        <button type="button" @click="showEwoRejectModal = false" class="px-4 py-2.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-600">取消</button>
+                        <button type="button" @click="submitEwoReject" class="px-5 py-2.5 rounded-xl text-xs font-black bg-rose-600 hover:bg-rose-700 text-white shadow-md">確認退回</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 助理開票結案 Modal -->
+        <div v-if="showEwoInvoiceModal && ewoInvoiceTarget" class="fixed inset-0 bg-slate-900/55 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
+            <div class="bg-white w-full max-w-md rounded-3xl shadow-2xl border border-slate-200/80 overflow-hidden">
+                <div class="h-1.5 w-full bg-indigo-600"></div>
+                <div class="p-6 space-y-4">
+                    <div class="flex items-center justify-between">
+                        <div>
+                            <h3 class="text-lg font-black text-[#0F1B44]">🧾 助理開發票結案</h3>
+                            <p class="text-xs font-semibold text-slate-500">{{ ewoInvoiceTarget.ticketId }} · {{ ewoInvoiceTarget.customerName }}（NT$ {{ ewoInvoiceTarget.grandTotal.toLocaleString() }}）</p>
+                        </div>
+                        <button type="button" @click="showEwoInvoiceModal = false" class="text-slate-400 hover:text-slate-700 p-1"><l-icon name="x" class="w-5 h-5"></l-icon></button>
+                    </div>
+                    <div class="bg-slate-50 rounded-xl p-3 text-xs space-y-1 border border-slate-200/70">
+                        <div><b>客戶抬頭：</b>{{ ewoInvoiceTarget.customerName }}</div>
+                        <div><b>統一編號：</b><span class="font-mono">{{ ewoInvoiceTarget.taxId || '（未填寫）' }}</span></div>
+                        <div><b>收費性質：</b>{{ ewoInvoiceTarget.chargeTypes.join('、') || '—' }}</div>
+                        <div><b>含稅總額：</b><b class="text-indigo-700 font-mono">NT$ {{ ewoInvoiceTarget.grandTotal.toLocaleString() }}</b></div>
+                    </div>
+                    <div class="space-y-3">
+                        <div>
+                            <label class="block text-xs font-bold text-slate-600 mb-1">發票號碼（選填）</label>
+                            <input type="text" v-model="ewoInvoiceForm.invoiceNo" placeholder="例如：AB-12345678" class="input-style py-2 text-sm font-mono font-bold" />
+                        </div>
+                        <div class="grid grid-cols-2 gap-2.5">
+                            <div>
+                                <label class="block text-xs font-bold text-slate-600 mb-1">開票日期</label>
+                                <input type="date" v-model="ewoInvoiceForm.invoiceDate" class="input-style py-2 text-xs font-bold" />
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-slate-600 mb-1">開票經手人</label>
+                                <input type="text" v-model="ewoInvoiceForm.invoiceBy" placeholder="例如：助理姓名" class="input-style py-2 text-xs font-bold" />
+                            </div>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-slate-600 mb-1">備註（選填）</label>
+                            <input type="text" v-model="ewoInvoiceForm.note" placeholder="例：已隨月結帳單寄出" class="input-style py-2 text-xs font-bold" />
+                        </div>
+                    </div>
+                    <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                        <button type="button" @click="showEwoInvoiceModal = false" class="px-4 py-2.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-600">取消</button>
+                        <button type="button" @click="submitEwoInvoice" class="px-5 py-2.5 rounded-xl text-xs font-black bg-indigo-600 hover:bg-indigo-700 text-white shadow-md">✅ 標記已開票結案</button>
+                    </div>
+                </div>
+            </div>
         </div>
 
         <!-- 藥片追蹤管理：密碼解鎖驗證 Modal -->
@@ -15852,6 +16305,732 @@ window.onerror = function(msg, url, line, col, error) {
                     tabletNotice.value = `📊 已匯出藥片庫存綜合報表（含 ${totalData.length} 台設備、${historyData.length} 筆補貨紀錄）！`;
                 };
 
+                // =========================================================================
+                // 📋 工單簽核與開票中心（方案 B 主管簽章合成 PDF ＋ 方案 C 助理開票與請款匯出）
+                // =========================================================================
+                const EWO_REVIEW_PASSCODE = '34252534';
+                const EWO_REVIEW_AUTH_KEY = 'ewo_review_unlocked_v1';
+                const EWO_SUPERVISOR_STAMP_KEY = 'ewo_supervisor_stamp_v1';
+
+                const isEwoReviewAuthenticated = ref(sessionStorage.getItem(EWO_REVIEW_AUTH_KEY) === '1');
+                const showEwoReviewAuthModal = ref(false);
+                const ewoReviewPasswordInput = ref('');
+                const showEwoReviewPwd = ref(false);
+                const ewoReviewAuthError = ref('');
+
+                const ewoReviewTab = ref('pending');
+                const ewoReviewQuery = ref('');
+                const ewoReviewChargeFilter = ref('');
+                const ewoReviewDateFrom = ref('');
+                const ewoReviewDateTo = ref('');
+                const ewoReviewNotice = ref('');
+                const ewoReviewError = ref('');
+                const ewoReviewBusyId = ref('');
+
+                const loadLocalSupervisorStamp = () => {
+                    try {
+                        const raw = localStorage.getItem(EWO_SUPERVISOR_STAMP_KEY);
+                        if (raw) return JSON.parse(raw);
+                    } catch (e) {}
+                    return { name: '葉幸忠', sigDataUrl: '', updatedAt: '' };
+                };
+                const supervisorStamp = reactive(loadLocalSupervisorStamp());
+                const showSupervisorStampModal = ref(false);
+                const supervisorStampMode = ref('draw');
+                const supervisorStampDraft = reactive({ name: '', sigDataUrl: '' });
+                let isSupSigning = false;
+                let supSignHasInk = false;
+
+                const showEwoRejectModal = ref(false);
+                const ewoRejectTarget = ref(null);
+                const ewoRejectReason = ref('');
+
+                const showEwoInvoiceModal = ref(false);
+                const ewoInvoiceTarget = ref(null);
+                const ewoInvoiceForm = reactive({ invoiceNo: '', invoiceDate: '', invoiceBy: '', note: '' });
+
+                const fetchSupervisorStampFromCloud = async () => {
+                    if (!apiUrl.value || !adminAuthToken.value) return;
+                    try {
+                        const res = await fetchWithRetry(`${apiUrl.value}?action=getSupervisorStamp&token=${encodeURIComponent(adminAuthToken.value)}&t=${Date.now()}`, {
+                            method: 'GET', redirect: 'follow', mode: 'cors', credentials: 'omit'
+                        }, 1, 500, 10000);
+                        const txt = await res.text();
+                        if (txt.trim().startsWith('<')) return;
+                        const data = JSON.parse(txt);
+                        if (data && data.status === 'success' && data.stamp && data.stamp.sigDataUrl) {
+                            supervisorStamp.name = data.stamp.name || supervisorStamp.name || '葉幸忠';
+                            supervisorStamp.sigDataUrl = data.stamp.sigDataUrl;
+                            supervisorStamp.updatedAt = data.stamp.updatedAt || '';
+                            localStorage.setItem(EWO_SUPERVISOR_STAMP_KEY, JSON.stringify({ ...supervisorStamp }));
+                        }
+                    } catch (e) {}
+                };
+
+                const openEwoReviewPage = () => {
+                    if (!isEwoReviewAuthenticated.value) {
+                        ewoReviewPasswordInput.value = '';
+                        ewoReviewAuthError.value = '';
+                        showEwoReviewPwd.value = false;
+                        showEwoReviewAuthModal.value = true;
+                        nextTick(() => {
+                            const el = document.getElementById('ewo-review-auth-pwd-input');
+                            if (el) el.focus();
+                        });
+                        return;
+                    }
+                    activeView.value = 'ewoReview';
+                    fetchSupervisorStampFromCloud();
+                };
+
+                const closeEwoReviewAuthModal = () => {
+                    showEwoReviewAuthModal.value = false;
+                    ewoReviewPasswordInput.value = '';
+                    ewoReviewAuthError.value = '';
+                };
+
+                const verifyEwoReviewPassword = () => {
+                    if (String(ewoReviewPasswordInput.value || '').trim() === EWO_REVIEW_PASSCODE) {
+                        isEwoReviewAuthenticated.value = true;
+                        sessionStorage.setItem(EWO_REVIEW_AUTH_KEY, '1');
+                        showEwoReviewAuthModal.value = false;
+                        ewoReviewPasswordInput.value = '';
+                        ewoReviewAuthError.value = '';
+                        activeView.value = 'ewoReview';
+                        fetchSupervisorStampFromCloud();
+                    } else {
+                        ewoReviewAuthError.value = '密碼錯誤，請重新輸入！';
+                    }
+                };
+
+                const lockEwoReviewPage = () => {
+                    isEwoReviewAuthenticated.value = false;
+                    sessionStorage.removeItem(EWO_REVIEW_AUTH_KEY);
+                    if (activeView.value === 'ewoReview') activeView.value = 'board';
+                };
+
+                const openSupervisorStampModal = () => {
+                    supervisorStampDraft.name = supervisorStamp.name || '葉幸忠';
+                    supervisorStampDraft.sigDataUrl = supervisorStamp.sigDataUrl || '';
+                    supervisorStampMode.value = 'draw';
+                    supSignHasInk = false;
+                    showSupervisorStampModal.value = true;
+                    nextTick(() => {
+                        const c = document.getElementById('supervisor-stamp-canvas');
+                        if (c) c.getContext('2d').clearRect(0, 0, c.width, c.height);
+                    });
+                };
+
+                const getSupCanvasPos = (e, canvas) => {
+                    const rect = canvas.getBoundingClientRect();
+                    return {
+                        x: (e.clientX - rect.left) * (canvas.width / rect.width),
+                        y: (e.clientY - rect.top) * (canvas.height / rect.height)
+                    };
+                };
+
+                const startSupervisorSign = (e) => {
+                    const c = document.getElementById('supervisor-stamp-canvas');
+                    if (!c) return;
+                    const ctx = c.getContext('2d');
+                    const pos = getSupCanvasPos(e, c);
+                    isSupSigning = true;
+                    supSignHasInk = true;
+                    ctx.strokeStyle = '#0F1B44';
+                    ctx.lineWidth = 3;
+                    ctx.lineCap = 'round';
+                    ctx.lineJoin = 'round';
+                    ctx.beginPath();
+                    ctx.moveTo(pos.x, pos.y);
+                };
+
+                const moveSupervisorSign = (e) => {
+                    if (!isSupSigning) return;
+                    const c = document.getElementById('supervisor-stamp-canvas');
+                    if (!c) return;
+                    const ctx = c.getContext('2d');
+                    const pos = getSupCanvasPos(e, c);
+                    ctx.lineTo(pos.x, pos.y);
+                    ctx.stroke();
+                };
+
+                const endSupervisorSign = () => {
+                    if (!isSupSigning) return;
+                    isSupSigning = false;
+                    const c = document.getElementById('supervisor-stamp-canvas');
+                    if (c && supSignHasInk) supervisorStampDraft.sigDataUrl = c.toDataURL('image/png');
+                };
+
+                const clearSupervisorSignCanvas = () => {
+                    const c = document.getElementById('supervisor-stamp-canvas');
+                    if (c) c.getContext('2d').clearRect(0, 0, c.width, c.height);
+                    supSignHasInk = false;
+                    supervisorStampDraft.sigDataUrl = '';
+                };
+
+                const handleSupervisorStampUpload = (e) => {
+                    const file = e.target.files && e.target.files[0];
+                    if (!file) return;
+                    const reader = new FileReader();
+                    reader.onload = () => {
+                        const img = new Image();
+                        img.onload = () => {
+                            const maxW = 300, maxH = 120;
+                            const ratio = Math.min(maxW / img.width, maxH / img.height, 1);
+                            const c = document.createElement('canvas');
+                            c.width = Math.max(1, Math.round(img.width * ratio));
+                            c.height = Math.max(1, Math.round(img.height * ratio));
+                            c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+                            supervisorStampDraft.sigDataUrl = c.toDataURL('image/png');
+                        };
+                        img.src = reader.result;
+                    };
+                    reader.readAsDataURL(file);
+                };
+
+                const saveSupervisorStampConfig = async () => {
+                    if (!supervisorStampDraft.sigDataUrl) {
+                        ewoReviewError.value = '請先在簽名板手寫簽名或上傳電子簽章圖檔！';
+                        return;
+                    }
+                    const now = new Date();
+                    const pad2 = n => String(n).padStart(2, '0');
+                    const ts = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())} ${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
+                    supervisorStamp.name = String(supervisorStampDraft.name || '主管').trim();
+                    supervisorStamp.sigDataUrl = supervisorStampDraft.sigDataUrl;
+                    supervisorStamp.updatedAt = ts;
+                    try { localStorage.setItem(EWO_SUPERVISOR_STAMP_KEY, JSON.stringify({ ...supervisorStamp })); } catch (e) {}
+                    showSupervisorStampModal.value = false;
+                    ewoReviewNotice.value = `✅ 主管簽名章（${supervisorStamp.name}）已儲存！之後核准工單將自動壓印於 PDF 左下角「主管」欄。`;
+                    if (apiUrl.value && adminAuthToken.value) {
+                        try { await postInventoryAction({ action: 'saveSupervisorStamp', stamp: { ...supervisorStamp } }); } catch (e) {}
+                    }
+                };
+
+                const allEwoEntries = computed(() => {
+                    const list = [];
+                    (tickets.value || []).forEach(ticket => {
+                        if (!ticket || !Array.isArray(ticket.logs) || ticket.logs.length === 0) return;
+                        const ordered = ticket.logs.slice().reverse();
+                        const byId = new Map();
+                        ordered.forEach((l, idx) => {
+                            if (l && l.ewoRecord && l.ewoRecord.pdfUrl) {
+                                const rec = l.ewoRecord;
+                                const ewoId = rec.ewoId || `legacy_${ticket.id}_${idx}`;
+                                const f = rec.form || {};
+                                const validParts = Array.isArray(f.parts) ? f.parts.filter(p => String(p.name || '').trim()) : [];
+                                let subtotal = Number(rec.subtotal) || 0;
+                                if (!subtotal && validParts.length > 0 && !f.pricePendingQuote) {
+                                    subtotal = validParts.reduce((s, p) => s + Math.round((Number(p.qty) || 1) * (Number(p.price) || 0)), 0);
+                                }
+                                const tax = Number(rec.tax) || (subtotal > 0 ? Math.round(subtotal * 0.05) : 0);
+                                const grandTotal = Number(rec.grandTotal) || (subtotal + tax);
+                                const chargeTypes = Array.isArray(f.chargeTypes) ? f.chargeTypes : [];
+                                const orderTypes = Array.isArray(f.orderTypes) ? f.orderTypes : [];
+                                const hasExplicitBillable = chargeTypes.some(c => c.includes('收現') || c.includes('每月結'));
+                                const hasExplicitFree = chargeTypes.some(c => c.includes('不收費') || c.includes('依合約')) || orderTypes.some(o => o.includes('保固'));
+                                const isBillable = hasExplicitBillable || (!hasExplicitFree && (grandTotal > 0 || f.pricePendingQuote));
+
+                                byId.set(ewoId, {
+                                    ewoId,
+                                    ticketId: ticket.id,
+                                    customerName: f.customerName || ticket.customer || '',
+                                    contactName: f.contactName || '',
+                                    taxId: f.taxId || '',
+                                    phone: f.phone || '',
+                                    address: f.address || '',
+                                    brand: f.brand || '',
+                                    equipmentName: f.equipmentName || '',
+                                    model: f.model || ticket.model || '',
+                                    serialNumber: f.serialNumber || ticket.serialNumber || '',
+                                    issueText: f.issueText || ticket.issue || '',
+                                    workSummary: f.workSummary || ticket.repairNote || '',
+                                    orderTypes,
+                                    chargeTypes,
+                                    parts: validParts,
+                                    pricePendingQuote: Boolean(f.pricePendingQuote),
+                                    subtotal,
+                                    tax,
+                                    grandTotal,
+                                    isBillable,
+                                    engineer: l.actor || ticket.engineer || '',
+                                    signedAt: rec.signedAt || l.time || '',
+                                    endDate: f.endDate || ticket.completedDate || '',
+                                    signerName: rec.signerName || '',
+                                    clientSigDataUrl: rec.clientSigDataUrl || '',
+                                    pdfUrl: rec.pdfUrl,
+                                    fileName: rec.fileName || `工程工單_${ticket.id}.pdf`,
+                                    form: f,
+                                    status: 'pending',
+                                    reviewer: '',
+                                    reviewedAt: '',
+                                    approvedPdfUrl: '',
+                                    rejectReason: '',
+                                    invoiceNo: '',
+                                    invoiceDate: '',
+                                    invoiceBy: '',
+                                    invoiceNote: ''
+                                });
+                            }
+                            if (l && l.ewoReview && l.ewoReview.ewoId && byId.has(l.ewoReview.ewoId)) {
+                                const cur = byId.get(l.ewoReview.ewoId);
+                                const rv = l.ewoReview;
+                                cur.status = rv.status || cur.status;
+                                if (rv.reviewer) cur.reviewer = rv.reviewer;
+                                if (rv.reviewedAt) cur.reviewedAt = rv.reviewedAt;
+                                if (rv.approvedPdfUrl) cur.approvedPdfUrl = rv.approvedPdfUrl;
+                                if (rv.reason !== undefined) cur.rejectReason = rv.reason;
+                                if (rv.invoiceNo !== undefined) cur.invoiceNo = rv.invoiceNo;
+                                if (rv.invoiceDate !== undefined) cur.invoiceDate = rv.invoiceDate;
+                                if (rv.invoiceBy !== undefined) cur.invoiceBy = rv.invoiceBy;
+                                if (rv.invoiceNote !== undefined) cur.invoiceNote = rv.invoiceNote;
+                            }
+                        });
+                        byId.forEach(entry => list.push(entry));
+                    });
+                    return list.sort((a, b) => String(b.signedAt || b.endDate || '').localeCompare(String(a.signedAt || a.endDate || '')));
+                });
+
+                const ewoReviewStats = computed(() => {
+                    let pending = 0, pendingAmount = 0, approvedBillable = 0, approvedBillableAmount = 0, rejected = 0, archived = 0, invoicedAmount = 0;
+                    allEwoEntries.value.forEach(e => {
+                        if (e.status === 'pending') { pending++; pendingAmount += e.grandTotal; }
+                        else if (e.status === 'approved') { approvedBillable++; approvedBillableAmount += e.grandTotal; }
+                        else if (e.status === 'rejected') { rejected++; }
+                        else if (e.status === 'invoiced' || e.status === 'archived_free') {
+                            archived++;
+                            if (e.status === 'invoiced') invoicedAmount += e.grandTotal;
+                        }
+                    });
+                    return { pending, pendingAmount, approvedBillable, approvedBillableAmount, rejected, archived, invoicedAmount };
+                });
+
+                const filteredEwoEntries = computed(() => {
+                    const q = String(ewoReviewQuery.value || '').trim().toLowerCase();
+                    const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
+                    return allEwoEntries.value.filter(e => {
+                        if (ewoReviewTab.value === 'pending' && e.status !== 'pending') return false;
+                        if (ewoReviewTab.value === 'approved' && e.status !== 'approved') return false;
+                        if (ewoReviewTab.value === 'rejected' && e.status !== 'rejected') return false;
+                        if (ewoReviewTab.value === 'archived' && e.status !== 'invoiced' && e.status !== 'archived_free') return false;
+                        if (ewoReviewChargeFilter.value && !e.chargeTypes.includes(ewoReviewChargeFilter.value)) return false;
+                        const dt = (e.endDate || String(e.signedAt || '').slice(0, 10)).replace(/\//g, '-');
+                        if (ewoReviewDateFrom.value && dt && dt < ewoReviewDateFrom.value) return false;
+                        if (ewoReviewDateTo.value && dt && dt > ewoReviewDateTo.value) return false;
+                        if (tokens.length > 0) {
+                            const hay = `${e.ticketId} ${e.customerName} ${e.taxId} ${e.contactName} ${e.engineer} ${e.model} ${e.serialNumber} ${e.invoiceNo} ${e.workSummary}`.toLowerCase();
+                            if (!tokens.every(tk => hay.includes(tk))) return false;
+                        }
+                        return true;
+                    });
+                });
+
+                const openEwoTicketDetail = (ticketId) => {
+                    const t = tickets.value.find(x => x.id === ticketId);
+                    if (t) openTicketModal(t);
+                };
+
+                const buildSupervisorStampedEwoPdfBlob = async (entry, stamp, approvedDateStr) => {
+                    const esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                    const f = entry.form || {};
+                    const chk = (arr, val) => (Array.isArray(arr) && arr.includes(val)) ? '☑' : '☐';
+                    const splitIsoDate = (iso) => {
+                        const m = String(iso || '').match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
+                        return m ? { y: m[1], m: String(Number(m[2])).padStart(2, '0'), d: String(Number(m[3])).padStart(2, '0') } : { y: '　　', m: '　', d: '　' };
+                    };
+                    const splitTime = (t) => {
+                        const m = String(t || '').match(/(\d{1,2}):(\d{2})/);
+                        return m ? { h: String(Number(m[1])).padStart(2, '0'), min: m[2] } : { h: '　', min: '　' };
+                    };
+                    const topDate = splitIsoDate(f.endDate || entry.endDate || '');
+                    const sd = splitIsoDate(f.startDate || f.endDate || '');
+                    const ed = splitIsoDate(f.endDate || f.startDate || '');
+                    const st = splitTime(f.arrivedAt);
+                    const et = splitTime(f.departedAt);
+                    const ot6Checked = Array.isArray(f.orderTypes) && f.orderTypes.includes('6.其它');
+                    const ot6Text = esc(f.orderTypeOther || '');
+                    const ct5Checked = Array.isArray(f.chargeTypes) && f.chargeTypes.includes('5.其它');
+                    const ct5Text = esc(f.chargeTypeOther || '');
+                    const isPendingQuote = Boolean(entry.pricePendingQuote);
+
+                    const validParts = entry.parts || [];
+                    const minPartRows = Math.max(7, validParts.length);
+                    let partRowsHtml = '';
+                    for (let i = 0; i < minPartRows; i++) {
+                        const pt = validParts[i];
+                        const qtyNum = pt ? (Number(pt.qty) || 0) : 0;
+                        const priceNum = pt ? (Number(pt.price) || 0) : 0;
+                        const rowTot = (pt && priceNum > 0) ? Math.round((qtyNum || 1) * priceNum) : null;
+                        const qtyStr = pt && (qtyNum > 0 || pt.unit) ? `${qtyNum || 1} ${esc(pt.unit || '')}`.trim() : '';
+                        const priceStr = (pt && isPendingQuote) ? '依報價' : (pt && priceNum > 0 ? `$ ${priceNum.toLocaleString()}` : '');
+                        const totalStr = (pt && isPendingQuote) ? '依報價' : (rowTot !== null ? `$ ${rowTot.toLocaleString()}` : '');
+                        partRowsHtml += `<tr style="height:26px;">
+                            <td style="border-left:1px solid #000;border-right:1px solid #000;text-align:center;padding:1px 4px 6px 4px;">${pt ? esc(pt.brand || '') : ''}</td>
+                            <td colspan="2" style="border-left:1px solid #000;border-right:1px solid #000;text-align:center;padding:1px 8px 6px 8px;">${pt ? esc(pt.name || '') : ''}</td>
+                            <td style="border-left:1px solid #000;border-right:1px solid #000;text-align:center;padding:1px 4px 6px 4px;">${qtyStr}</td>
+                            <td style="border-left:1px solid #000;border-right:1px solid #000;text-align:right;padding:1px 8px 6px 8px;">${priceStr}</td>
+                            <td style="border-left:1px solid #000;border-right:1px solid #000;text-align:right;padding:1px 8px 6px 8px;">${totalStr}</td>
+                        </tr>`;
+                    }
+
+                    const engShort = String(entry.engineer || '').split(' ')[0];
+                    const supCellHtml = stamp && stamp.sigDataUrl
+                        ? `<img src="${stamp.sigDataUrl}" style="max-width:100%;max-height:66px;object-fit:contain;display:block;margin:0 auto;" /><div style="font-size:9.5px;color:#0f172a;margin-top:1px;">${esc(stamp.name || '')} ${esc(approvedDateStr)}</div>`
+                        : `<div style="font-size:13px;font-weight:700;">${esc((stamp && stamp.name) || '已核准')}</div><div style="font-size:10px;margin-top:2px;">${esc(approvedDateStr)}</div>`;
+                    const clientCellHtml = entry.clientSigDataUrl
+                        ? `<img src="${entry.clientSigDataUrl}" style="max-width:100%;max-height:72px;object-fit:contain;display:block;margin:0 auto;" />${entry.signerName ? `<div style="font-size:10px;margin-top:1px;">${esc(entry.signerName)}</div>` : ''}`
+                        : `<div style="font-size:11px;color:#334155;">${esc(entry.signerName || '客戶已於初版工單簽收')}</div>`;
+
+                    const host = document.createElement('div');
+                    host.style.cssText = 'position:fixed; left:-9999px; top:0; width:794px; background:#ffffff; padding:24px 32px 20px 32px; font-family:"DFKai-SB","標楷體","BiauKai","PMingLiU","Microsoft JhengHei",serif; color:#000000; line-height:1.35;';
+                    host.innerHTML = `
+                        <div style="display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:8px;">
+                            <div style="width:26%;display:flex;justify-content:flex-end;padding-right:14px;padding-top:2px;">
+                                <img src="./logo.png" style="width:58px;height:58px;object-fit:contain;" />
+                            </div>
+                            <div style="width:46%;text-align:center;padding-top:4px;">
+                                <div style="font-size:22px;font-weight:700;letter-spacing:2px;">立智傑國際股份有限公司</div>
+                                <div style="font-size:19px;font-weight:700;letter-spacing:8px;margin-top:2px;">工 程 工 單</div>
+                            </div>
+                            <div style="width:28%;text-align:right;padding-top:6px;">
+                                <div style="font-size:16px;font-weight:700;color:#b91c1c;font-family:monospace;">NO. ${esc(entry.ticketId)}</div>
+                                <div style="font-size:13.5px;margin-top:8px;">${topDate.y} 年 ${topDate.m} 月 ${topDate.d} 日</div>
+                            </div>
+                        </div>
+                        <table style="width:100%;border-collapse:collapse;border:1px solid #000;font-size:13.5px;table-layout:fixed;">
+                            <colgroup>
+                                <col style="width:13%;" /><col style="width:25%;" /><col style="width:13%;" />
+                                <col style="width:15%;" /><col style="width:14%;" /><col style="width:20%;" />
+                            </colgroup>
+                            <tbody>
+                                <tr style="height:32px;">
+                                    <td style="border:1px solid #000;text-align:center;padding:1px 4px 7px 4px;">客戶名稱</td>
+                                    <td style="border:1px solid #000;text-align:left;padding:1px 8px 7px 8px;font-weight:700;">${esc(entry.customerName)}</td>
+                                    <td style="border:1px solid #000;text-align:center;padding:1px 4px 7px 4px;">聯絡人</td>
+                                    <td style="border:1px solid #000;text-align:center;padding:1px 6px 7px 6px;">${esc(entry.contactName)}</td>
+                                    <td style="border:1px solid #000;text-align:center;padding:1px 4px 7px 4px;">統一編號</td>
+                                    <td style="border:1px solid #000;text-align:center;padding:1px 6px 7px 6px;">${esc(entry.taxId)}</td>
+                                </tr>
+                                <tr style="height:30px;">
+                                    <td style="border:1px solid #000;text-align:center;letter-spacing:8px;padding:1px 2px 7px 8px;">電話</td>
+                                    <td style="border:1px solid #000;text-align:left;padding:1px 8px 7px 8px;">${esc(entry.phone)}</td>
+                                    <td style="border:1px solid #000;text-align:center;letter-spacing:8px;padding:1px 2px 7px 8px;">地址</td>
+                                    <td colspan="3" style="border:1px solid #000;text-align:left;padding:1px 8px 7px 8px;">${esc(entry.address)}</td>
+                                </tr>
+                                <tr style="height:30px;">
+                                    <td style="border:1px solid #000;text-align:center;padding:1px 4px 7px 4px;">工單性質</td>
+                                    <td colspan="5" style="border:1px solid #000;text-align:left;padding:1px 8px 7px 8px;font-size:13px;">
+                                        ${chk(f.orderTypes, '1.叫修')}1.叫修　${chk(f.orderTypes, '2.保固')}2.保固　${chk(f.orderTypes, '3.交機')}3.交機　${chk(f.orderTypes, '4.購料')}4.購料　${chk(f.orderTypes, '5.保修')}5.保修　${ot6Checked ? '☑' : '☐'}6.其它${ot6Text ? '：' + ot6Text : ''}
+                                    </td>
+                                </tr>
+                                <tr style="height:30px;">
+                                    <td style="border:1px solid #000;text-align:center;padding:1px 4px 7px 4px;">收費性質</td>
+                                    <td colspan="5" style="border:1px solid #000;text-align:left;padding:1px 8px 7px 8px;font-size:13px;">
+                                        ${chk(f.chargeTypes, '1.收現')}1.收現　${chk(f.chargeTypes, '2.每月結')}2.每月結　${chk(f.chargeTypes, '3.依合約')}3.依合約　${chk(f.chargeTypes, '4.不收費')}4.不收費　${ct5Checked ? '☑' : '☐'}5.其它${ct5Text ? '：' + ct5Text : ''}
+                                    </td>
+                                </tr>
+                                <tr style="height:30px;">
+                                    <td style="border:1px solid #000;text-align:center;letter-spacing:8px;padding:1px 2px 7px 8px;">廠牌</td>
+                                    <td colspan="2" style="border:1px solid #000;text-align:left;padding:1px 8px 7px 8px;font-weight:700;">${esc(entry.brand)}</td>
+                                    <td style="border:1px solid #000;text-align:center;padding:1px 4px 7px 4px;">原廠序號</td>
+                                    <td colspan="2" style="border:1px solid #000;text-align:left;padding:1px 8px 7px 8px;font-family:monospace;font-size:13px;">${esc(entry.serialNumber)}</td>
+                                </tr>
+                                <tr style="height:30px;">
+                                    <td style="border:1px solid #000;text-align:center;padding:1px 4px 7px 4px;">設備名稱</td>
+                                    <td colspan="2" style="border:1px solid #000;text-align:left;padding:1px 8px 7px 8px;font-weight:700;">${esc(entry.equipmentName)}</td>
+                                    <td style="border:1px solid #000;text-align:center;letter-spacing:8px;padding:1px 2px 7px 8px;">機型</td>
+                                    <td colspan="2" style="border:1px solid #000;text-align:left;padding:1px 8px 7px 8px;font-weight:700;">${esc(entry.model)}</td>
+                                </tr>
+                                <tr style="height:30px;">
+                                    <td colspan="6" style="border:1px solid #000;text-align:center;padding:1px 6px 7px 6px;font-size:13px;">
+                                        ${chk(f.powerSpecs, '110V')}110V　　${chk(f.powerSpecs, '220V')}220V　　${chk(f.powerSpecs, '380V')}380V　　${chk(f.powerSpecs, '單相')}單相　　${chk(f.powerSpecs, '3相')}3相　　${chk(f.powerSpecs, '天然')}天然　　${chk(f.powerSpecs, '液態')}液態
+                                    </td>
+                                </tr>
+                                <tr style="height:82px;">
+                                    <td colspan="6" style="border:1px solid #000;vertical-align:top;padding:6px 10px 10px 10px;">
+                                        <div style="font-size:14.5px;font-weight:700;">叫修狀況：</div>
+                                        <div style="margin-top:4px;white-space:pre-line;font-size:13.5px;padding-left:14px;">${esc(entry.issueText)}</div>
+                                    </td>
+                                </tr>
+                                <tr style="height:150px;">
+                                    <td colspan="6" style="border:1px solid #000;vertical-align:top;padding:6px 10px 10px 10px;">
+                                        <div style="font-size:14.5px;font-weight:700;">維修內容：</div>
+                                        <div style="margin-top:4px;white-space:pre-line;font-size:13.5px;padding-left:14px;line-height:1.55;">${esc(entry.workSummary)}</div>
+                                    </td>
+                                </tr>
+                                <tr style="height:28px;">
+                                    <td style="border:1px solid #000;text-align:center;letter-spacing:6px;padding:1px 2px 6px 6px;">廠牌</td>
+                                    <td colspan="2" style="border:1px solid #000;text-align:center;padding:1px 4px 6px 4px;">零件名稱/料號</td>
+                                    <td style="border:1px solid #000;text-align:center;letter-spacing:6px;padding:1px 2px 6px 6px;">數量</td>
+                                    <td style="border:1px solid #000;text-align:center;letter-spacing:6px;padding:1px 2px 6px 6px;">單價</td>
+                                    <td style="border:1px solid #000;text-align:center;letter-spacing:6px;padding:1px 2px 6px 6px;">總價</td>
+                                </tr>
+                                ${partRowsHtml}
+                                <tr style="height:26px;">
+                                    <td style="border:1px solid #000;border-bottom:none;"></td>
+                                    <td colspan="2" style="border:1px solid #000;border-bottom:none;"></td>
+                                    <td style="border:1px solid #000;border-bottom:none;"></td>
+                                    <td style="border:1px solid #000;border-bottom:none;text-align:right;padding:1px 8px 4px 4px;">合計</td>
+                                    <td style="border:1px solid #000;border-bottom:none;text-align:right;padding:1px 8px 4px 4px;">${(!isPendingQuote && entry.subtotal > 0) ? ('NT$' + entry.subtotal.toLocaleString()) : ''}</td>
+                                </tr>
+                                <tr style="height:26px;">
+                                    <td style="border:1px solid #000;border-top:none;"></td>
+                                    <td colspan="2" style="border:1px solid #000;border-top:none;"></td>
+                                    <td style="border:1px solid #000;border-top:none;"></td>
+                                    <td style="border:1px solid #000;border-top:none;text-align:right;padding:1px 8px 6px 4px;">5%營業稅</td>
+                                    <td style="border:1px solid #000;border-top:none;text-align:right;padding:1px 8px 6px 4px;">${(!isPendingQuote && entry.subtotal > 0) ? ('NT$' + entry.tax.toLocaleString()) : ''}</td>
+                                </tr>
+                                <tr style="height:28px;">
+                                    <td colspan="4" style="border:1px solid #000;"></td>
+                                    <td style="border:1px solid #000;text-align:right;padding:1px 8px 6px 4px;font-weight:700;">總額</td>
+                                    <td style="border:1px solid #000;text-align:right;padding:1px 8px 6px 4px;font-weight:700;">${isPendingQuote ? '依報價' : (entry.grandTotal > 0 ? ('NT$' + entry.grandTotal.toLocaleString()) : '')}</td>
+                                </tr>
+                                <tr style="height:32px;">
+                                    <td style="border:1px solid #000;text-align:center;padding:1px 4px 7px 4px;">處理時間</td>
+                                    <td colspan="5" style="border:1px solid #000;padding:1px 18px 7px 18px;font-size:13.5px;">
+                                        <div style="display:flex;justify-content:space-between;align-items:center;width:100%;">
+                                            <span>${sd.y} 年</span><span>${sd.m} 月</span><span>${sd.d} 日</span><span>${st.h} 時</span><span>${st.min} 分</span>
+                                            <span style="font-weight:700;">至</span>
+                                            <span>${ed.y} 年</span><span>${ed.m} 月</span><span>${ed.d} 日</span><span>${et.h} 時</span><span>${et.min} 分</span>
+                                        </div>
+                                    </td>
+                                </tr>
+                                <tr style="height:92px;">
+                                    <td style="border:1px solid #000;text-align:center;letter-spacing:8px;padding:4px 2px 8px 8px;">主管</td>
+                                    <td style="border:1px solid #000;text-align:center;vertical-align:middle;padding:3px;">${supCellHtml}</td>
+                                    <td style="border:1px solid #000;text-align:center;padding:4px 4px 8px 4px;">工程人員</td>
+                                    <td style="border:1px solid #000;text-align:center;padding:4px 4px 8px 4px;font-size:16px;font-weight:700;">${esc(engShort)}</td>
+                                    <td style="border:1px solid #000;text-align:center;padding:4px 4px 8px 4px;line-height:1.45;">客戶簽章<br/>（公司章）</td>
+                                    <td style="border:1px solid #000;text-align:center;vertical-align:middle;padding:3px;">${clientCellHtml}</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                        <div style="text-align:center;font-size:10.5px;margin-top:6px;letter-spacing:0.5px;">
+                            第一聯：簽收聯(白)　第二聯：會計聯(藍)　第三聯：請款聯(綠)　第四聯：客戶存聯(黃)　第五聯：工程聯(紅)
+                        </div>
+                    `;
+                    document.body.appendChild(host);
+                    const canvas = await window.html2canvas(host, { scale: 2, useCORS: true, backgroundColor: '#ffffff', logging: false });
+                    document.body.removeChild(host);
+
+                    const { jsPDF } = window.jspdf;
+                    const pdf = new jsPDF({ orientation: 'p', unit: 'mm', format: 'a4' });
+                    const pageW = 210, pageH = 297, margin = 6;
+                    const maxW = pageW - margin * 2, maxH = pageH - margin * 2;
+                    let rW = maxW, rH = (canvas.height * rW) / canvas.width;
+                    if (rH > maxH) { rH = maxH; rW = (canvas.width * rH) / canvas.height; }
+                    pdf.addImage(canvas.toDataURL('image/png'), 'PNG', (pageW - rW) / 2, margin, rW, rH, undefined, 'FAST');
+                    return pdf.output('blob');
+                };
+
+                const approveAndStampEwo = async (entry) => {
+                    if (!entry || ewoReviewBusyId.value) return;
+                    if (!supervisorStamp.sigDataUrl) {
+                        ewoReviewError.value = '請先設定「主管電子簽名章」，系統才能於核准時自動蓋章進工單 PDF！';
+                        openSupervisorStampModal();
+                        return;
+                    }
+                    ewoReviewError.value = '';
+                    ewoReviewNotice.value = '';
+                    ewoReviewBusyId.value = entry.ewoId;
+                    try {
+                        const ticket = tickets.value.find(t => t.id === entry.ticketId);
+                        if (!ticket) throw new Error('找不到對應叫修單據');
+
+                        const now = new Date();
+                        const pad2 = n => String(n).padStart(2, '0');
+                        const approvedDateStr = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
+                        const reviewedAt = `${approvedDateStr} ${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
+
+                        const pdfBlob = await buildSupervisorStampedEwoPdfBlob(entry, supervisorStamp, approvedDateStr);
+                        const safeCust = String(entry.customerName || entry.ticketId).replace(/[\\/:*?"<>|]/g, '_');
+                        const stampedFileName = `工程工單_主管已簽核_${entry.ticketId}_${safeCust}_${approvedDateStr.replace(/-/g, '')}.pdf`;
+                        const pdfFile = new File([pdfBlob], stampedFileName, { type: 'application/pdf' });
+                        const approvedPdfUrl = await uploadImageToDrive(pdfFile);
+                        if (!approvedPdfUrl) throw new Error('終版簽核 PDF 上傳雲端失敗');
+
+                        if (!ticket.attachments) ticket.attachments = [];
+                        if (!ticket.attachments.includes(approvedPdfUrl) && ticket.attachments.length < 10) {
+                            ticket.attachments.push(approvedPdfUrl);
+                        }
+                        if (!ticket.logs) ticket.logs = [];
+                        const nextStatus = entry.isBillable ? 'approved' : 'archived_free';
+                        ticket.logs.unshift({
+                            time: reviewedAt,
+                            action: '主管簽核工單',
+                            detail: `${supervisorStamp.name || '主管'}已審核核准並自動蓋章產出終版 PDF (${stampedFileName})，${entry.isBillable ? '進入助理待開票清單' : '免開票直接歸檔'}`,
+                            actor: supervisorStamp.name || '主管',
+                            ewoReview: {
+                                ewoId: entry.ewoId,
+                                status: nextStatus,
+                                reviewer: supervisorStamp.name || '主管',
+                                reviewedAt,
+                                approvedPdfUrl,
+                                reason: ''
+                            }
+                        });
+                        localStorage.setItem('local_repair_tickets_v2', JSON.stringify(tickets.value));
+                        await syncSingleTicketToCloud(ticket);
+                        ewoReviewNotice.value = `✅ 已核准並自動壓印「${supervisorStamp.name || '主管'}」簽名章於 ${entry.ticketId}（${entry.customerName}）終版工單 PDF！${entry.isBillable ? '已流轉至「已核准・待開票」。' : '此單屬免收費／保固／合約，已直接歸檔。'}`;
+                    } catch (err) {
+                        ewoReviewError.value = '主管簽核蓋章失敗：' + (err.message || err);
+                    } finally {
+                        ewoReviewBusyId.value = '';
+                    }
+                };
+
+                const openEwoRejectModal = (entry) => {
+                    ewoRejectTarget.value = entry;
+                    ewoRejectReason.value = entry.rejectReason || '';
+                    showEwoRejectModal.value = true;
+                };
+
+                const submitEwoReject = async () => {
+                    const entry = ewoRejectTarget.value;
+                    if (!entry) return;
+                    if (!String(ewoRejectReason.value || '').trim()) {
+                        ewoReviewError.value = '請填寫退回原因！';
+                        return;
+                    }
+                    const ticket = tickets.value.find(t => t.id === entry.ticketId);
+                    if (!ticket) return;
+                    const now = new Date();
+                    const pad2 = n => String(n).padStart(2, '0');
+                    const reviewedAt = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())} ${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
+                    if (!ticket.logs) ticket.logs = [];
+                    ticket.logs.unshift({
+                        time: reviewedAt,
+                        action: '退回工單修正',
+                        detail: `${supervisorStamp.name || '主管'}退回電子工單修正：${ewoRejectReason.value.trim()}`,
+                        actor: supervisorStamp.name || '主管',
+                        ewoReview: {
+                            ewoId: entry.ewoId,
+                            status: 'rejected',
+                            reviewer: supervisorStamp.name || '主管',
+                            reviewedAt,
+                            reason: ewoRejectReason.value.trim()
+                        }
+                    });
+                    showEwoRejectModal.value = false;
+                    localStorage.setItem('local_repair_tickets_v2', JSON.stringify(tickets.value));
+                    await syncSingleTicketToCloud(ticket);
+                    ewoReviewNotice.value = `↩️ 已退回 ${entry.ticketId}（${entry.customerName}），工程師 ${entry.engineer} 在手機工作台將看到紅底退回提醒。`;
+                };
+
+                const openEwoInvoiceModal = (entry) => {
+                    const now = new Date();
+                    const pad2 = n => String(n).padStart(2, '0');
+                    const today = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
+                    ewoInvoiceTarget.value = entry;
+                    ewoInvoiceForm.invoiceNo = entry.invoiceNo || '';
+                    ewoInvoiceForm.invoiceDate = entry.invoiceDate || today;
+                    ewoInvoiceForm.invoiceBy = entry.invoiceBy || '助理';
+                    ewoInvoiceForm.note = entry.invoiceNote || '';
+                    showEwoInvoiceModal.value = true;
+                };
+
+                const submitEwoInvoice = async () => {
+                    const entry = ewoInvoiceTarget.value;
+                    if (!entry) return;
+                    const ticket = tickets.value.find(t => t.id === entry.ticketId);
+                    if (!ticket) return;
+                    const now = new Date();
+                    const pad2 = n => String(n).padStart(2, '0');
+                    const ts = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())} ${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
+                    if (!ticket.logs) ticket.logs = [];
+                    ticket.logs.unshift({
+                        time: ts,
+                        action: '助理開票結案',
+                        detail: `${ewoInvoiceForm.invoiceBy || '助理'}標記已開發票${ewoInvoiceForm.invoiceNo ? `（發票號碼：${ewoInvoiceForm.invoiceNo.trim()}）` : ''}，金額 NT$ ${entry.grandTotal.toLocaleString()}`,
+                        actor: ewoInvoiceForm.invoiceBy || '助理',
+                        ewoReview: {
+                            ewoId: entry.ewoId,
+                            status: 'invoiced',
+                            reviewer: entry.reviewer || supervisorStamp.name || '主管',
+                            reviewedAt: entry.reviewedAt || ts,
+                            approvedPdfUrl: entry.approvedPdfUrl || '',
+                            invoiceNo: String(ewoInvoiceForm.invoiceNo || '').trim(),
+                            invoiceDate: ewoInvoiceForm.invoiceDate || ts.slice(0, 10),
+                            invoiceBy: String(ewoInvoiceForm.invoiceBy || '助理').trim(),
+                            invoiceNote: String(ewoInvoiceForm.note || '').trim()
+                        }
+                    });
+                    showEwoInvoiceModal.value = false;
+                    localStorage.setItem('local_repair_tickets_v2', JSON.stringify(tickets.value));
+                    await syncSingleTicketToCloud(ticket);
+                    ewoReviewNotice.value = `🧾 已完成 ${entry.ticketId}（${entry.customerName}）開票結案歸檔！`;
+                };
+
+                const archiveFreeEwo = async (entry) => {
+                    if (!entry) return;
+                    const ticket = tickets.value.find(t => t.id === entry.ticketId);
+                    if (!ticket) return;
+                    const now = new Date();
+                    const pad2 = n => String(n).padStart(2, '0');
+                    const ts = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())} ${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
+                    if (!ticket.logs) ticket.logs = [];
+                    ticket.logs.unshift({
+                        time: ts,
+                        action: '免開票歸檔',
+                        detail: `工單 ${entry.ewoId} 標記為免開票直接歸檔`,
+                        actor: '助理',
+                        ewoReview: {
+                            ewoId: entry.ewoId,
+                            status: 'archived_free',
+                            reviewer: entry.reviewer || supervisorStamp.name || '主管',
+                            reviewedAt: entry.reviewedAt || ts,
+                            approvedPdfUrl: entry.approvedPdfUrl || ''
+                        }
+                    });
+                    localStorage.setItem('local_repair_tickets_v2', JSON.stringify(tickets.value));
+                    await syncSingleTicketToCloud(ticket);
+                    ewoReviewNotice.value = `✅ 已將 ${entry.ticketId}（${entry.customerName}）免開票歸檔！`;
+                };
+
+                const exportEwoBillingExcel = () => {
+                    if (!window.XLSX) { alert('Excel 元件尚未載入，請稍後再試'); return; }
+                    const list = filteredEwoEntries.value;
+                    if (list.length === 0) { ewoReviewError.value = '目前篩選條件下沒有可匯出的工單！'; return; }
+                    const statusLabel = (s) => s === 'pending' ? '待主管審核' : (s === 'approved' ? '已核准待開票' : (s === 'rejected' ? '已退回修正' : (s === 'archived_free' ? '免開票歸檔' : '已開票結案')));
+                    const rows = list.map(e => ({
+                        '叫修單號': e.ticketId,
+                        '簽核狀態': statusLabel(e.status),
+                        '完修日期': e.endDate || String(e.signedAt || '').slice(0, 10),
+                        '客戶名稱': e.customerName,
+                        '統一編號': e.taxId,
+                        '聯絡人': e.contactName,
+                        '電話': e.phone,
+                        '工單性質': e.orderTypes.join('、'),
+                        '收費性質': e.chargeTypes.join('、'),
+                        '負責工程師': e.engineer,
+                        '機型': e.model,
+                        '原廠序號': e.serialNumber,
+                        '零件／費用明細': e.parts.map(p => `${p.name}×${p.qty || 1}${p.unit || ''}${Number(p.price) > 0 ? '($' + Number(p.price) + ')' : ''}`).join('；'),
+                        '未稅小計': e.pricePendingQuote ? '依報價' : e.subtotal,
+                        '5%營業稅': e.pricePendingQuote ? '依報價' : e.tax,
+                        '含稅總額': e.pricePendingQuote ? '依報價' : e.grandTotal,
+                        '主管簽核人': e.reviewer,
+                        '主管簽核時間': e.reviewedAt,
+                        '發票號碼': e.invoiceNo,
+                        '開票日期': e.invoiceDate,
+                        '開票經手人': e.invoiceBy,
+                        '開票備註': e.invoiceNote,
+                        '終版工單PDF': e.approvedPdfUrl || e.pdfUrl
+                    }));
+                    const ws = window.XLSX.utils.json_to_sheet(rows);
+                    ws['!cols'] = [
+                        { wch: 12 }, { wch: 13 }, { wch: 12 }, { wch: 24 }, { wch: 11 }, { wch: 10 }, { wch: 14 },
+                        { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 18 }, { wch: 36 },
+                        { wch: 11 }, { wch: 10 }, { wch: 11 }, { wch: 12 }, { wch: 17 }, { wch: 14 }, { wch: 12 }, { wch: 10 }, { wch: 18 }, { wch: 44 }
+                    ];
+                    const wb = window.XLSX.utils.book_new();
+                    window.XLSX.utils.book_append_sheet(wb, ws, '工單簽核與請款明細');
+                    const now = new Date();
+                    const dStr = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
+                    window.XLSX.writeFile(wb, `立智傑_工單簽核與請款明細_${dStr}.xlsx`);
+                    ewoReviewNotice.value = `📊 已匯出請款明細 Excel（共 ${rows.length} 筆工單）！`;
+                };
+
                 return {
                     isAdminAuthenticated, adminLoginPwd, showAdminLoginPwd, adminLoginError, isAdminLoggingIn, submitAdminLogin, adminLogout,
                     pwaInstallPrompt, triggerPwaInstall,
@@ -15946,6 +17125,16 @@ window.onerror = function(msg, url, line, col, error) {
                     calcLiveTabletQty, calcTabletExpiry, formatTabletBucketsText, formatTabletDateStr, getTabletClientCity, formatTabletAddress, isTabletClientLow, getTabletMachinePillCards,
                     toggleTabletClientExpand, isTabletClientExpanded, jumpToTabletCity, copyTabletLineReminder, createRepairTicketFromTablet, createTabletQuoteFromClient,
                     openTabletsPage, fetchTabletClientsFromCloud, importFromOldTabletGas,
+                    isEwoReviewAuthenticated, showEwoReviewAuthModal, ewoReviewPasswordInput, showEwoReviewPwd, ewoReviewAuthError,
+                    openEwoReviewPage, closeEwoReviewAuthModal, verifyEwoReviewPassword, lockEwoReviewPage,
+                    ewoReviewTab, ewoReviewQuery, ewoReviewChargeFilter, ewoReviewDateFrom, ewoReviewDateTo,
+                    ewoReviewNotice, ewoReviewError, ewoReviewBusyId,
+                    supervisorStamp, showSupervisorStampModal, supervisorStampMode, supervisorStampDraft,
+                    openSupervisorStampModal, startSupervisorSign, moveSupervisorSign, endSupervisorSign, clearSupervisorSignCanvas,
+                    handleSupervisorStampUpload, saveSupervisorStampConfig,
+                    allEwoEntries, ewoReviewStats, filteredEwoEntries, openEwoTicketDetail,
+                    approveAndStampEwo, showEwoRejectModal, ewoRejectTarget, ewoRejectReason, openEwoRejectModal, submitEwoReject,
+                    showEwoInvoiceModal, ewoInvoiceTarget, ewoInvoiceForm, openEwoInvoiceModal, submitEwoInvoice, archiveFreeEwo, exportEwoBillingExcel,
                     openTabletClientModal, saveTabletClientModal, confirmDeleteTabletClient,
                     openTabletMachineModal, saveTabletMachineModal, confirmDeleteTabletMachine,
                     toggleTabletPillDisabled, openTabletEditPillModal, saveTabletEditPillModal, updateTabletMachineNote,

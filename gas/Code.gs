@@ -751,6 +751,24 @@ function doGet(e) {
     }
   }
 
+  if (action === "getSupervisorStamp") {
+    try {
+      const { sysSheet } = getDbSheets();
+      const auth = verifyAuthToken(token, sysSheet);
+      if (!auth.ok || auth.role !== "admin") {
+        return respondJSON({ status: "unauthorized", message: "未授權存取，請先登入管理者帳號" });
+      }
+      const raw = String(getSystemSetting(sysSheet, "EWO_SUPERVISOR_STAMP") || "").trim();
+      let stamp = { name: "", sigDataUrl: "", updatedAt: "" };
+      if (raw) {
+        try { stamp = JSON.parse(raw); } catch (e) {}
+      }
+      return respondJSON({ status: "success", stamp: stamp });
+    } catch (err) {
+      return respondJSON({ status: "error", message: err.toString() });
+    }
+  }
+
   if (action === "getInventory") {
     try {
       const { ss, sysSheet } = getDbSheets();
@@ -1459,6 +1477,17 @@ function doPost(e) {
       }).filter(r => r.groupId || r.groupName);
       saveSystemSetting(sysSheet, "CUSTOMER_GROUP_RULES", JSON.stringify(cleaned));
       return respondJSON({ status: "success", rules: getCustomerGroupRules(sysSheet), message: "客戶群組自動歸屬規則已儲存" });
+    }
+
+    // 0.945 電子工單簽核：儲存主管電子簽名章 (saveSupervisorStamp)
+    if (body.action === "saveSupervisorStamp" && body.stamp) {
+      const payload = {
+        name: String(body.stamp.name || "").trim(),
+        sigDataUrl: String(body.stamp.sigDataUrl || ""),
+        updatedAt: formatDate(new Date())
+      };
+      saveSystemSetting(sysSheet, "EWO_SUPERVISOR_STAMP", JSON.stringify(payload));
+      return respondJSON({ status: "success", stamp: payload, message: "主管電子簽名章已儲存至雲端" });
     }
 
     // 0.937 藥片管理：全量匯入／還原藥片客戶資料 (saveTabletClientsAll)
