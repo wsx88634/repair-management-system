@@ -2111,8 +2111,26 @@ function handleLineEvents(events, ticketSheet, sysSheet, ss) {
         continue;
       }
 
-      // ② 防止機器人產生的通知訊息被轉傳至工程群組時重複觸發建單
-      if (/【(?:客戶群組新報修通知|報修已受理登錄|叫修自動登錄成功|新叫修派工通知)】/.test(userText)) {
+      // ②-1 群組輸入「報修範本 / 叫修範本 / 範本」→ 免費自動回覆最新版 9 項空白報修範本（方便客戶直接長按複製）
+      if (/^(?:報修範本|叫修範本|報修格式|叫修格式|範本)$/.test(userText)) {
+        const templateMsg =
+          `888\n` +
+          `叫修\n` +
+          `1.客戶名稱/經銷：\n` +
+          `2.統編：\n` +
+          `3.聯絡人：\n` +
+          `4.聯絡電話號碼：\n` +
+          `5.地址：\n` +
+          `6.機型：\n` +
+          `7.機號/序號：\n` +
+          `8.保固與否：\n` +
+          `9.故障問題：`;
+        if (event.replyToken) replyLineMessage(event.replyToken, templateMsg);
+        continue;
+      }
+
+      // ②-2 防止公告訊息或機器人通知訊息被轉傳時誤觸建單
+      if (/【(?:公告|範本更新|客戶群組新報修通知|報修已受理登錄|叫修自動登錄成功|新叫修派工通知)】|^\[公告\]/.test(userText)) {
         continue;
       }
 
