@@ -3702,11 +3702,44 @@ window.onerror = function(msg, url, line, col, error) {
                                     </button>
                                 </div>
 
+                                <!-- 跨區調貨 / 外部廠商 來源一鍵切換（方式 A：選其他區域倉即自動雙向移倉，來源倉扣庫＋本區入庫） -->
+                                <div class="bg-white/90 rounded-xl border border-emerald-200/90 p-3.5 space-y-2.5">
+                                    <div class="flex flex-wrap items-center justify-between gap-2">
+                                        <span class="text-xs font-black text-[#0F1B44] flex items-center gap-1.5">
+                                            <l-icon name="arrow-left-right" class="w-4 h-4 text-indigo-600"></l-icon>
+                                            選擇進貨來源（跨區調貨將自動扣除來源倉庫存）
+                                        </span>
+                                        <span v-if="invInForm.sourceWarehouse" class="text-[11px] font-black bg-indigo-100 text-indigo-800 border border-indigo-300 px-2.5 py-0.5 rounded-full">
+                                            🔄 雙向移倉：{{ invInForm.sourceWarehouse }}（自動扣庫） → {{ invActiveOpWarehouse }}（入庫）
+                                        </span>
+                                    </div>
+                                    <div class="flex flex-wrap gap-2">
+                                        <button
+                                            v-for="wh in invTransferSourceOptions"
+                                            :key="'src_wh_' + wh"
+                                            type="button"
+                                            @click="selectInvInSourceWarehouse(wh)"
+                                            class="px-3.5 py-2 rounded-xl text-xs font-extrabold border-2 transition-all flex items-center gap-1.5"
+                                            :class="invInForm.sourceWarehouse === wh ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm' : 'bg-indigo-50/70 hover:bg-indigo-100 text-indigo-800 border-indigo-200'"
+                                        >
+                                            <span>🔄 {{ wh === '北區倉' ? '北區倉（總倉）調貨' : (wh + ' 調貨') }}</span>
+                                        </button>
+                                        <button
+                                            type="button"
+                                            @click="selectInvInSourceWarehouse('')"
+                                            class="px-3.5 py-2 rounded-xl text-xs font-extrabold border-2 transition-all flex items-center gap-1.5"
+                                            :class="!invInForm.sourceWarehouse ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm' : 'bg-slate-50 hover:bg-slate-100 text-slate-600 border-slate-200'"
+                                        >
+                                            <span>🏭 外部廠商 / 原廠進貨</span>
+                                        </button>
+                                    </div>
+                                </div>
+
                                 <!-- 單據表頭欄位：進貨名稱/廠商、進貨日期、經手人、備註 -->
                                 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                                     <div class="sm:col-span-2">
                                         <label class="label-style text-emerald-800">🏭 進貨名稱 / 廠商來源 *</label>
-                                        <input type="text" v-model="invInForm.supplier" placeholder="例：台北總公司調撥、德國原廠補貨、Rational 12月進貨..." class="input-style bg-white font-bold" />
+                                        <input type="text" v-model="invInForm.supplier" placeholder="例：北區倉調貨、德國原廠補貨、Rational 12月進貨..." class="input-style bg-white font-bold" />
                                     </div>
                                     <div>
                                         <label class="label-style">📅 進貨日期 *</label>
@@ -3778,14 +3811,17 @@ window.onerror = function(msg, url, line, col, error) {
                                                         </div>
                                                         <div class="text-xs font-bold text-slate-700 truncate mt-0.5">{{ p.name }}</div>
                                                     </div>
-                                                    <div class="shrink-0 text-right">
+                                                    <div class="shrink-0 text-right space-y-0.5">
                                                         <span v-if="p.isCatalogNew" class="inline-block text-[11px] font-extrabold bg-amber-50 text-amber-800 border border-amber-200 px-2 py-0.5 rounded-full">
                                                             ✨ 標準目錄新料號
                                                         </span>
                                                         <span v-else class="inline-block text-xs font-black px-2.5 py-0.5 rounded-full border"
                                                               :class="(Number(p.quantity) || 0) > 0 ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-rose-50 text-rose-600 border-rose-200'">
-                                                            剩 {{ p.quantity }} {{ p.measure || '件' }}
+                                                            本區剩 {{ p.quantity }} {{ p.measure || '件' }}
                                                         </span>
+                                                        <div v-if="invInForm.sourceWarehouse" class="text-[10px] font-black" :class="getSourceWarehouseStock(p.code) > 0 ? 'text-indigo-700' : 'text-slate-400'">
+                                                            {{ getSourceWarehouseStock(p.code) !== null ? `${invInForm.sourceWarehouse}有 ${getSourceWarehouseStock(p.code)} 件` : `${invInForm.sourceWarehouse}無建檔` }}
+                                                        </div>
                                                     </div>
                                                 </button>
                                                 <div v-if="invInOptions.length > 80" class="px-3 py-1.5 text-center text-[11px] font-bold text-slate-400 bg-slate-50">
@@ -3864,6 +3900,7 @@ window.onerror = function(msg, url, line, col, error) {
                                         <div class="flex flex-wrap items-center justify-between gap-2">
                                             <div class="flex items-center gap-2 flex-wrap">
                                                 <span class="font-mono text-xs font-black bg-emerald-50 text-emerald-800 px-2 py-0.5 rounded-lg border border-emerald-200">{{ ord.orderId }}</span>
+                                                <span v-if="inferTransferSourceWarehouse(ord)" class="text-[11px] font-black bg-indigo-100 text-indigo-800 border border-indigo-300 px-2 py-0.5 rounded-full">🔄 {{ inferTransferSourceWarehouse(ord) }} → {{ ord.warehouse || '南區倉' }}</span>
                                                 <span class="text-xs font-extrabold bg-sky-50 text-[#0082C3] border border-sky-200 px-2 py-0.5 rounded-full">📅 {{ ord.inDate }}</span>
                                                 <span class="font-black text-sm text-[#0F1B44]">🏭 {{ ord.supplier || '(未填進貨名稱)' }}</span>
                                                 <span v-if="ord.operator" class="text-[11px] font-bold text-slate-500">👤 {{ ord.operator }}</span>
@@ -4064,7 +4101,7 @@ window.onerror = function(msg, url, line, col, error) {
                                                         </div>
                                                         <div class="text-xs font-bold text-slate-700 truncate mt-0.5">{{ p.name }}</div>
                                                     </div>
-                                                    <div class="shrink-0 text-right">
+                                                    <div class="shrink-0 text-right space-y-0.5">
                                                         <span v-if="p.isCatalogNew" class="inline-block text-[11px] font-extrabold bg-amber-50 text-amber-800 border border-amber-200 px-2 py-0.5 rounded-full">
                                                             ✨ 標準目錄新料號
                                                         </span>
@@ -12912,6 +12949,7 @@ window.onerror = function(msg, url, line, col, error) {
 
                 const invInForm = reactive({
                     editingOrderId: '',
+                    sourceWarehouse: '', // '' = 外部廠商進貨, '北區倉' | '中區倉' | '南區倉' = 跨區雙向調貨
                     supplier: '',
                     inDate: getTodayIso(),
                     operator: '',
@@ -13607,8 +13645,43 @@ window.onerror = function(msg, url, line, col, error) {
                     invInForm.items.splice(idx, 1);
                 };
 
+                const invTransferSourceOptions = computed(() => {
+                    const all = ['北區倉', '中區倉', '南區倉'];
+                    return all.filter(w => w !== invActiveOpWarehouse.value);
+                });
+
+                const inferTransferSourceWarehouse = (ord) => {
+                    if (!ord) return '';
+                    const direct = String(ord.sourceWarehouse || '').trim();
+                    if (direct && direct !== (ord.warehouse || '南區倉')) return direct;
+                    const sup = String(ord.supplier || '').trim();
+                    const dest = String(ord.warehouse || '南區倉').trim();
+                    if (/北區倉|北區總倉/.test(sup) && dest !== '北區倉') return '北區倉';
+                    if (/中區倉/.test(sup) && dest !== '中區倉') return '中區倉';
+                    if (/南區倉/.test(sup) && dest !== '南區倉') return '南區倉';
+                    return '';
+                };
+
+                const selectInvInSourceWarehouse = (wh) => {
+                    invInForm.sourceWarehouse = wh || '';
+                    if (wh) {
+                        invInForm.supplier = wh === '北區倉' ? '北區倉調貨' : `${wh}調貨`;
+                    } else if (/^(北區倉|中區倉|南區倉)調貨$/.test(String(invInForm.supplier || '').trim())) {
+                        invInForm.supplier = '';
+                    }
+                };
+
+                const getSourceWarehouseStock = (code) => {
+                    const srcWh = invInForm.sourceWarehouse;
+                    if (!srcWh || !code) return null;
+                    const up = String(code || '').trim().toUpperCase();
+                    const found = invItems.value.find(p => (p.warehouse || '南區倉') === srcWh && String(p.code || '').trim().toUpperCase() === up);
+                    return found ? Number(found.quantity || 0) : null;
+                };
+
                 const resetInvInForm = () => {
                     invInForm.editingOrderId = '';
+                    invInForm.sourceWarehouse = '';
                     invInForm.supplier = '';
                     invInForm.inDate = getTodayIso();
                     invInForm.operator = '';
@@ -13626,6 +13699,7 @@ window.onerror = function(msg, url, line, col, error) {
 
                 const startEditInvInOrder = (ord) => {
                     invInForm.editingOrderId = ord.orderId;
+                    invInForm.sourceWarehouse = inferTransferSourceWarehouse(ord);
                     invInForm.supplier = ord.supplier || '';
                     invInForm.inDate = ord.inDate || getTodayIso();
                     invInForm.operator = ord.operator || '';
@@ -13634,7 +13708,7 @@ window.onerror = function(msg, url, line, col, error) {
                     invInForm.pickerItemId = '';
                     invInForm.pickerQty = 1;
                     invInForm.items = (ord.items || []).map(it => ({ ...it }));
-                    invNotice.value = `✏️ 正在修改進貨單 ${ord.orderId}，調整品項或數量後按「儲存進貨單修改」將自動依差額校正庫存！`;
+                    invNotice.value = `✏️ 正在修改進貨單 ${ord.orderId}，調整品項或數量後按「儲存進貨單修改」將自動依差額校正庫存${invInForm.sourceWarehouse ? `（含 ${invInForm.sourceWarehouse} 雙向移倉校正）` : ''}！`;
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                 };
 
@@ -13674,19 +13748,28 @@ window.onerror = function(msg, url, line, col, error) {
 
                         const oldOrd = isEdit ? invInOrders.value.find(o => o.orderId === orderId) : null;
                         const opWh = (oldOrd && oldOrd.warehouse) ? oldOrd.warehouse : invActiveOpWarehouse.value;
+                        const oldSrcWh = oldOrd ? inferTransferSourceWarehouse(oldOrd) : '';
+                        const newSrcWh = (invInForm.sourceWarehouse && invInForm.sourceWarehouse !== opWh) ? invInForm.sourceWarehouse : '';
                         const oldQtyMap = {};
+                        const oldCodeQtyMap = {};
                         if (oldOrd && Array.isArray(oldOrd.items)) {
                             oldOrd.items.forEach(it => {
-                                oldQtyMap[String(it.itemId)] = (oldQtyMap[String(it.itemId)] || 0) + (Number(it.qty) || 0);
+                                const q = Number(it.qty) || 0;
+                                oldQtyMap[String(it.itemId)] = (oldQtyMap[String(it.itemId)] || 0) + q;
+                                const ck = String(it.code || '').trim().toUpperCase();
+                                if (ck) oldCodeQtyMap[ck] = (oldCodeQtyMap[ck] || 0) + q;
                             });
                         }
 
                         const newQtyMap = {};
+                        const newCodeQtyMap = {};
                         const cleanItems = invInForm.items.map(it => {
                             const q = Math.max(1, Number(it.qty) || 1);
                             const ensured = ensureRegionalInvItem(it, opWh, nowStr);
                             const realId = String(ensured.id);
                             newQtyMap[realId] = (newQtyMap[realId] || 0) + q;
+                            const ck = String(ensured.code || it.code || '').trim().toUpperCase();
+                            if (ck) newCodeQtyMap[ck] = (newCodeQtyMap[ck] || 0) + q;
                             return {
                                 itemId: realId,
                                 code: ensured.code || it.code || '',
@@ -13698,22 +13781,24 @@ window.onerror = function(msg, url, line, col, error) {
                         });
 
                         const affectedIds = Array.from(new Set([...Object.keys(oldQtyMap), ...Object.keys(newQtyMap)]));
-                        const updatedItems = [];
+                        const updatedItemsMap = new Map();
                         const logsToAppend = [];
+                        const logTimeStr = `${invInForm.inDate || getTodayIso()} ${nowStr.split(' ')[1] || '00:00:00'}`;
 
+                        // 1. 目標倉入庫（或差額校正）
                         affectedIds.forEach(id => {
                             const oldQ = oldQtyMap[id] || 0;
                             const newQ = newQtyMap[id] || 0;
-                            const delta = newQ - oldQ; // >0: 多入庫, <0: 修改減量扣回
+                            const delta = newQ - oldQ;
                             const p = invItems.value.find(x => String(x.id) === String(id));
                             if (!p) return;
                             if (delta !== 0) {
                                 p.quantity = Math.max(0, Number(p.quantity || 0) + delta);
                                 p.updated_at = nowStr;
-                                updatedItems.push({ ...p });
+                                updatedItemsMap.set(String(p.id), { ...p });
                                 const logEntry = {
-                                    time: `${invInForm.inDate || getTodayIso()} ${nowStr.split(' ')[1] || '00:00:00'}`,
-                                    type: isEdit ? '進貨修改' : '進貨',
+                                    time: logTimeStr,
+                                    type: newSrcWh ? (isEdit ? '調入修改' : '調入') : (isEdit ? '進貨修改' : '進貨'),
                                     warehouse: p.warehouse || opWh,
                                     code: p.code || '',
                                     name: p.name || '',
@@ -13729,9 +13814,54 @@ window.onerror = function(msg, url, line, col, error) {
                             }
                         });
 
+                        // 2. 跨區雙向移倉：自動扣除來源倉（北區倉／中區倉／南區倉）庫存並寫入「調出」紀錄
+                        const applySrcWarehouseDelta = (srcWh, codeUpper, deltaToSrc, reasonTag) => {
+                            if (!srcWh || !codeUpper || !deltaToSrc) return;
+                            const sp = invItems.value.find(x => (x.warehouse || '南區倉') === srcWh && String(x.code || '').trim().toUpperCase() === codeUpper);
+                            if (!sp) return;
+                            sp.quantity = Math.max(0, Number(sp.quantity || 0) + deltaToSrc);
+                            sp.updated_at = nowStr;
+                            updatedItemsMap.set(String(sp.id), { ...sp });
+                            const logEntry = {
+                                time: logTimeStr,
+                                type: reasonTag,
+                                warehouse: srcWh,
+                                code: sp.code || '',
+                                name: sp.name || '',
+                                delta: deltaToSrc,
+                                afterQty: sp.quantity,
+                                ticketId: '',
+                                operator: invInForm.operator || '管理者',
+                                note: `${orderId}${invInForm.note ? ' · ' + invInForm.note : ''}`,
+                                customer: `調往${opWh}`
+                            };
+                            logsToAppend.push(logEntry);
+                            invLogs.value.unshift(logEntry);
+                        };
+
+                        if (oldSrcWh && oldSrcWh !== newSrcWh) {
+                            Object.entries(oldCodeQtyMap).forEach(([ck, q]) => applySrcWarehouseDelta(oldSrcWh, ck, +q, '調出退回'));
+                            if (newSrcWh) {
+                                Object.entries(newCodeQtyMap).forEach(([ck, q]) => applySrcWarehouseDelta(newSrcWh, ck, -q, '調出'));
+                            }
+                        } else if (newSrcWh) {
+                            const allCodes = Array.from(new Set([...Object.keys(oldCodeQtyMap), ...Object.keys(newCodeQtyMap)]));
+                            allCodes.forEach(ck => {
+                                const oldQ = oldCodeQtyMap[ck] || 0;
+                                const newQ = newCodeQtyMap[ck] || 0;
+                                const diff = newQ - oldQ; // >0: 多調入 => 來源倉多扣 -diff
+                                if (diff !== 0) {
+                                    applySrcWarehouseDelta(newSrcWh, ck, -diff, isEdit ? '調出修改' : '調出');
+                                }
+                            });
+                        }
+
+                        const updatedItems = Array.from(updatedItemsMap.values());
+
                         const orderObj = {
                             orderId,
                             inDate: invInForm.inDate || getTodayIso(),
+                            sourceWarehouse: newSrcWh,
                             supplier: invInForm.supplier.trim(),
                             operator: invInForm.operator || '管理者',
                             note: invInForm.note.trim(),
@@ -13758,8 +13888,8 @@ window.onerror = function(msg, url, line, col, error) {
 
                         invCloudSynced.value = true;
                         invNotice.value = isEdit
-                            ? `✅ 已更新進貨單 ${orderId}（${orderObj.supplier}），並自動校正庫存差額！`
-                            : `✅ 進貨單 ${orderId} 建立完成（${orderObj.supplier}，共 ${cleanItems.length} 項零件）並已入庫！`;
+                            ? `✅ 已更新進貨單 ${orderId}（${orderObj.supplier}）${newSrcWh ? `，並同步雙向校正 ${newSrcWh} ↔ ${opWh} 庫存` : '，並自動校正庫存差額'}！`
+                            : `✅ ${newSrcWh ? `跨區調貨單 ${orderId} 完成（${newSrcWh} 自動扣庫 → ${opWh} 入庫，共 ${cleanItems.length} 項）` : `進貨單 ${orderId} 建立完成（${orderObj.supplier}，共 ${cleanItems.length} 項零件）並已入庫`}！`;
                         resetInvInForm();
                     } catch (err) {
                         invError.value = '本機已完成庫存更新，雲端同步提示：' + (err.message || err);
@@ -13780,28 +13910,53 @@ window.onerror = function(msg, url, line, col, error) {
                             const nowStr = invNowStr();
                             const updatedItems = [];
                             const logsToAppend = [];
+                            const srcWh = inferTransferSourceWarehouse(ord);
                             (ord.items || []).forEach(it => {
                                 const p = invItems.value.find(x => String(x.id) === String(it.itemId));
-                                if (!p) return;
                                 const q = Number(it.qty) || 0;
-                                p.quantity = Math.max(0, Number(p.quantity || 0) - q);
-                                p.updated_at = nowStr;
-                                updatedItems.push({ id: p.id, quantity: p.quantity });
-                                const logEntry = {
-                                    time: nowStr,
-                                    type: '進貨扣回',
-                                    warehouse: p.warehouse || '南區倉',
-                                    code: p.code || '',
-                                    name: p.name || '',
-                                    delta: -q,
-                                    afterQty: p.quantity,
-                                    ticketId: '',
-                                    operator: ord.operator || '管理者',
-                                    note: `刪除進貨單 ${ord.orderId} 扣回庫存`,
-                                    customer: ord.supplier || ''
-                                };
-                                logsToAppend.push(logEntry);
-                                invLogs.value.unshift(logEntry);
+                                if (p) {
+                                    p.quantity = Math.max(0, Number(p.quantity || 0) - q);
+                                    p.updated_at = nowStr;
+                                    updatedItems.push({ id: p.id, quantity: p.quantity });
+                                    const logEntry = {
+                                        time: nowStr,
+                                        type: srcWh ? '調入扣回' : '進貨扣回',
+                                        warehouse: p.warehouse || ord.warehouse || '南區倉',
+                                        code: p.code || '',
+                                        name: p.name || '',
+                                        delta: -q,
+                                        afterQty: p.quantity,
+                                        ticketId: '',
+                                        operator: ord.operator || '管理者',
+                                        note: `刪除進貨單 ${ord.orderId} 扣回庫存`,
+                                        customer: ord.supplier || ''
+                                    };
+                                    logsToAppend.push(logEntry);
+                                    invLogs.value.unshift(logEntry);
+                                }
+                                if (srcWh && it.code) {
+                                    const sp = invItems.value.find(x => (x.warehouse || '南區倉') === srcWh && String(x.code || '').trim().toUpperCase() === String(it.code).trim().toUpperCase());
+                                    if (sp) {
+                                        sp.quantity = Math.max(0, Number(sp.quantity || 0) + q);
+                                        sp.updated_at = nowStr;
+                                        updatedItems.push({ id: sp.id, quantity: sp.quantity });
+                                        const backLog = {
+                                            time: nowStr,
+                                            type: '調出退回',
+                                            warehouse: srcWh,
+                                            code: sp.code || '',
+                                            name: sp.name || '',
+                                            delta: q,
+                                            afterQty: sp.quantity,
+                                            ticketId: '',
+                                            operator: ord.operator || '管理者',
+                                            note: `刪除跨區調貨單 ${ord.orderId} 退回來源倉`,
+                                            customer: `取消調往${ord.warehouse || '南區倉'}`
+                                        };
+                                        logsToAppend.push(backLog);
+                                        invLogs.value.unshift(backLog);
+                                    }
+                                }
                             });
 
                             invInOrders.value = invInOrders.value.filter(o => o.orderId !== ord.orderId);
@@ -17401,6 +17556,7 @@ window.onerror = function(msg, url, line, col, error) {
                     triggerInvCatalogFileImport, handleInvCatalogFileImport, downloadInvCatalogTemplate, onInvModalCodePick,
                     invRegionalViewMode, invRegionalFilter, invRegionalKPI, invRegionalFilteredLogs, invRegionalPartSummary, exportRegionalUsageExcel,
                     invInForm, invInOptions, invInOrderSearch, invFilteredInOrders,
+                    invTransferSourceOptions, inferTransferSourceWarehouse, selectInvInSourceWarehouse, getSourceWarehouseStock,
                     addInvInLineItem, removeInvInLineItem, resetInvInForm, cancelEditInvInOrder, startEditInvInOrder,
                     getInvInPreviewBaseQty, submitInvStockInOrder, confirmDeleteInvInOrder,
                     showInvExcelPasteModal, invExcelPasteMode, invExcelPasteRaw, invExcelPasteRows, invExcelPasteSummary,
