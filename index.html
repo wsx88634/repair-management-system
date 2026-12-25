@@ -2406,7 +2406,7 @@ window.onerror = function(msg, url, line, col, error) {
                             <div class="flex flex-wrap items-center gap-1.5">
                                 <span class="text-[11px] font-black text-slate-500 mr-1">📅 區間：</span>
                                 <button
-                                    v-for="pr in [{k:'thisMonth', l:'本月'}, {k:'lastMonth', l:'上個月'}, {k:'last30', l:'近 30 天'}, {k:'all', l:'全部'}]"
+                                    v-for="pr in [{k:'all', l:'全部'}, {k:'thisMonth', l:'本月'}, {k:'lastMonth', l:'上個月'}, {k:'last30', l:'近 30 天'}]"
                                     :key="'cgp_' + pr.k"
                                     type="button"
                                     @click="applyCustomerGroupDatePreset(pr.k)"
@@ -2548,7 +2548,11 @@ window.onerror = function(msg, url, line, col, error) {
                                                 :class="normalizeStatus(row.ticket.status) === '完修'
                                                     ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                                                     : (normalizeStatus(row.ticket.status) === '報價'
-                                                        ? 'bg-purple-50 text-purple-700 border-purple-200'
+                                                        ? (row.ticket.quoteState === '同意報價'
+                                                            ? 'bg-blue-50 text-blue-700 border-blue-200'
+                                                            : (row.ticket.quoteState === '已報價'
+                                                                ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                                                : 'bg-rose-50 text-rose-700 border-rose-200'))
                                                         : (normalizeStatus(row.ticket.status) === '取消叫修'
                                                             ? 'bg-slate-100 text-slate-500 border-slate-200'
                                                             : (normalizeStatus(row.ticket.status) === '進行中'
@@ -7805,7 +7809,7 @@ window.onerror = function(msg, url, line, col, error) {
                 // =========================================================================
                 const cgSelectedGroupId = ref('ALL');
                 const cgStatusFilter = ref('ALL');
-                const cgDatePreset = ref('thisMonth');
+                const cgDatePreset = ref('all');
                 const cgStartDate = ref('');
                 const cgEndDate = ref('');
                 const cgSearchQuery = ref('');
@@ -7835,7 +7839,7 @@ window.onerror = function(msg, url, line, col, error) {
                         cgEndDate.value = '';
                     }
                 };
-                applyCustomerGroupDatePreset('thisMonth');
+                applyCustomerGroupDatePreset('all');
 
                 const openCustomerGroupsView = async () => {
                     activeView.value = 'customerGroups';
