@@ -2551,13 +2551,13 @@ window.onerror = function(msg, url, line, col, error) {
                                                         ? (row.ticket.quoteState === '同意報價'
                                                             ? 'bg-blue-50 text-blue-700 border-blue-200'
                                                             : (row.ticket.quoteState === '已報價'
-                                                                ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                                                ? 'bg-yellow-50 text-yellow-800 border-yellow-300'
                                                                 : 'bg-rose-50 text-rose-700 border-rose-200'))
                                                         : (normalizeStatus(row.ticket.status) === '取消叫修'
                                                             ? 'bg-slate-100 text-slate-500 border-slate-200'
                                                             : (normalizeStatus(row.ticket.status) === '進行中'
                                                                 ? 'bg-sky-50 text-sky-700 border-sky-200'
-                                                                : 'bg-amber-50 text-amber-800 border-amber-200')))"
+                                                                : 'bg-orange-100/80 text-orange-800 border-orange-300')))"
                                             >
                                                 {{ normalizeStatus(row.ticket.status) === '報價' ? ('報價・' + (row.ticket.quoteState || '未報價')) : normalizeStatus(row.ticket.status) }}
                                             </span>
