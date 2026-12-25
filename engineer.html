@@ -1033,7 +1033,8 @@ window.onerror = function(msg, url, line, col, error) {
                                             {{ ev.repairNote || ev.issue }}
                                         </div>
                                     </div>
-                                    <div class="flex items-center gap-1.5 shrink-0">
+                                    <div class="flex items-center gap-1.5 shrink-0 flex-wrap">
+                                        <button v-if="ev.kind === 'quote' && ev.ticket" type="button" @click="openQuoteDateModal(ev.ticket, ev.date)" class="bg-fuchsia-50 hover:bg-fuchsia-100 text-fuchsia-800 border border-fuchsia-200 px-2.5 py-1.5 rounded-xl text-xs font-extrabold">📅 改報價日</button>
                                         <button v-if="ev.ticket && getTicketPdfAttachments(ev.ticket).length > 0" type="button" @click="openQrModalForTicket(ev.ticket)" class="bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 px-2.5 py-1.5 rounded-xl text-xs font-extrabold">📱 QR</button>
                                         <button v-if="ev.ticket" type="button" @click="openTicketModal(ev.ticket)" class="bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1.5 rounded-xl text-xs font-bold">查看詳情</button>
                                     </div>
@@ -1084,7 +1085,10 @@ window.onerror = function(msg, url, line, col, error) {
                                                 {{ ev.ticketId }} · {{ ev.model || '未填機型' }}<span v-if="ev.issue"> · {{ ev.issue }}</span>
                                             </div>
                                         </div>
-                                        <l-icon name="chevron-right" class="w-4 h-4 text-slate-300 shrink-0"></l-icon>
+                                        <div class="flex items-center gap-1.5 shrink-0">
+                                            <button v-if="ev.kind === 'quote' && ev.ticket" type="button" @click.stop="openQuoteDateModal(ev.ticket, ev.date)" class="bg-fuchsia-50 hover:bg-fuchsia-100 text-fuchsia-800 border border-fuchsia-200 px-2 py-1 rounded-lg text-[11px] font-extrabold">📅 改日</button>
+                                            <l-icon name="chevron-right" class="w-4 h-4 text-slate-300 shrink-0"></l-icon>
+                                        </div>
                                     </div>
                                 </div>
                             </div>
@@ -1205,13 +1209,19 @@ window.onerror = function(msg, url, line, col, error) {
                         </div>
                     </div>
 
-                    <div v-if="editData.status === '報價'" class="bg-purple-50 p-3 rounded-xl border border-purple-200">
-                        <label class="label-style text-purple-700 font-bold">報價進度細節</label>
-                        <select v-model="editData.quoteState" class="input-style font-bold text-purple-800 bg-white">
-                            <option value="未報價">未報價</option>
-                            <option value="已報價">已報價</option>
-                            <option value="同意報價">同意報價</option>
-                        </select>
+                    <div v-if="editData.status === '報價'" class="bg-purple-50 p-3 rounded-xl border border-purple-200 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label class="label-style text-purple-700 font-bold">報價進度細節</label>
+                            <select v-model="editData.quoteState" class="input-style font-bold text-purple-800 bg-white">
+                                <option value="未報價">未報價</option>
+                                <option value="已報價">已報價</option>
+                                <option value="同意報價">同意報價</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="label-style text-purple-700 font-bold">📅 檢修報價到場日（顯示於「我的行程」）</label>
+                            <input v-model="editData.quoteVisitDate" type="date" class="input-style font-bold text-purple-900 bg-white" />
+                        </div>
                     </div>
 
                     <!-- 現場照片與報價單附件上傳區 -->
@@ -1915,6 +1925,31 @@ window.onerror = function(msg, url, line, col, error) {
                 </button>
             </div>
             <div v-if="imageList.length > 1" class="mt-3 text-xs font-bold text-white/80">{{ imageIndex + 1 }} / {{ imageList.length }}</div>
+        </div>
+
+        <!-- 📅 修改檢修報價到場日期小視窗 -->
+        <div v-if="showQuoteDateModal && quoteDateTarget" class="fixed inset-0 bg-slate-900/55 z-[65] flex items-center justify-center p-4 backdrop-blur-sm">
+            <div class="bg-white w-full max-w-sm rounded-3xl shadow-2xl border border-fuchsia-200 overflow-hidden">
+                <div class="h-1.5 w-full bg-gradient-to-r from-fuchsia-500 to-purple-600"></div>
+                <div class="p-5 space-y-4">
+                    <div class="flex items-start justify-between gap-2">
+                        <div>
+                            <h3 class="text-base font-black text-fuchsia-900">📅 調整檢修報價到場日</h3>
+                            <p class="text-xs font-bold text-slate-500 mt-0.5">{{ quoteDateTarget.id }} · {{ quoteDateTarget.customer }}</p>
+                        </div>
+                        <button type="button" @click="closeQuoteDateModal" class="text-slate-400 hover:text-slate-700 p-1"><l-icon name="x" class="w-5 h-5"></l-icon></button>
+                    </div>
+                    <div class="space-y-1.5">
+                        <label class="block text-xs font-extrabold text-slate-700">請選擇實際到場檢修／報價日期</label>
+                        <input type="date" v-model="quoteDateInput" class="input-style py-2.5 text-sm font-black text-fuchsia-900 bg-fuchsia-50/40 border-fuchsia-200" />
+                        <p class="text-[11px] font-semibold text-slate-500">調整後將立即同步至雲端，行程月曆與每週清單皆會移動至新日期。</p>
+                    </div>
+                    <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                        <button type="button" @click="closeQuoteDateModal" class="px-4 py-2 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-600">取消</button>
+                        <button type="button" @click="saveQuoteDateModal" class="px-5 py-2 rounded-xl text-xs font-black bg-fuchsia-600 hover:bg-fuchsia-700 text-white shadow-sm">✅ 儲存新日期</button>
+                    </div>
+                </div>
+            </div>
         </div>
 
         <!-- 📅 另約時間：預約下次到場日期小視窗 -->
@@ -2699,6 +2734,9 @@ window.onerror = function(msg, url, line, col, error) {
                     copy.status = normalizeStatus(copy.status);
                     if (!['完修', '取消叫修'].includes(copy.status)) copy.completedDate = '';
                     copy.isIssueTouched = Boolean(copy.issue);
+                    const qDates = getTicketQuoteVisitDates(copy);
+                    copy.quoteVisitDate = qDates[0] || '';
+                    copy._origQuoteVisitDate = copy.quoteVisitDate;
                     editData.value = copy;
                 };
                 const closeTicketModal = () => { selectedTicket.value = null; editData.value = null; };
@@ -2739,7 +2777,23 @@ window.onerror = function(msg, url, line, col, error) {
                         } else if (editData.value.details !== old.details) {
                             addTicketLog(editData.value, '備註更新', '更新詳細資訊', currentEngineer.value);
                         }
+                        const newQDate = toIsoDateOnly(editData.value.quoteVisitDate);
+                        const origQDate = toIsoDateOnly(editData.value._origQuoteVisitDate);
+                        if (newQDate && newQDate !== origQDate) {
+                            if (!editData.value.logs) editData.value.logs = [];
+                            const now = new Date();
+                            const nowTs = `${now.getFullYear()}-${pad2Num(now.getMonth() + 1)}-${pad2Num(now.getDate())} ${pad2Num(now.getHours())}:${pad2Num(now.getMinutes())}`;
+                            editData.value.logs.unshift({
+                                time: nowTs,
+                                action: '調整檢修報價日',
+                                detail: `檢修報價到場日調整為 ${newQDate}`,
+                                actor: currentEngineer.value,
+                                quoteVisitDateOverride: newQDate
+                            });
+                        }
                         const savedObj = { ...editData.value };
+                        delete savedObj.quoteVisitDate;
+                        delete savedObj._origQuoteVisitDate;
                         tickets.value.splice(idx, 1, savedObj);
                         closeTicketModal();
                         await syncSingleTicket(savedObj);
@@ -4173,6 +4227,85 @@ window.onerror = function(msg, url, line, col, error) {
                     scheduleWeekStart.value = getMondayOfIso(today);
                 };
 
+                // 精準取得單筆案件之「檢修報價到場日」（優先讀手動覆寫 → 電子工單報價日 → 首次轉報價日，不因後續改已報價/同意報價產生重複假出勤）
+                const getTicketQuoteVisitDates = (t) => {
+                    if (!t) return [];
+                    const logs = Array.isArray(t.logs) ? t.logs : [];
+                    // 1. 若有手動調整覆寫，以最新一次調整為準
+                    for (let i = 0; i < logs.length; i++) {
+                        if (logs[i] && logs[i].quoteVisitDateOverride) {
+                            const ov = toIsoDateOnly(logs[i].quoteVisitDateOverride);
+                            return ov ? [ov] : [];
+                        }
+                    }
+                    // 2. 若有開立「報價」結果的電子工單，抓實際到場日
+                    const ewoQuoteDates = new Set();
+                    logs.forEach(l => {
+                        if (l && l.ewoRecord && l.ewoRecord.resultStatus === '報價') {
+                            const dt = toIsoDateOnly(l.ewoRecord.form && (l.ewoRecord.form.endDate || l.ewoRecord.form.startDate)) || toIsoDateOnly(l.time);
+                            if (dt) ewoQuoteDates.add(dt);
+                        }
+                    });
+                    if (ewoQuoteDates.size > 0) return Array.from(ewoQuoteDates).sort();
+                    // 3. 否則只抓「最早一次」轉入報價狀態的日期（排除後續助理改已報價/同意報價/報價單建立造成的重複日）
+                    const ordered = logs.slice().reverse();
+                    for (let i = 0; i < ordered.length; i++) {
+                        const l = ordered[i];
+                        if (!l) continue;
+                        const act = String(l.action || '');
+                        const det = String(l.detail || '');
+                        if (/(?:改為|移至|更新為|變更為)「報價」/.test(det) || act === '報價狀態') {
+                            const dt = toIsoDateOnly(l.time);
+                            if (dt) return [dt];
+                        }
+                    }
+                    // 4. 若目前就是報價中且沒有舊日誌，回退用報修日
+                    if (normalizeStatus(t.status) === '報價') {
+                        const fb = toIsoDateOnly(t.reportTime);
+                        return fb ? [fb] : [];
+                    }
+                    return [];
+                };
+
+                const showQuoteDateModal = ref(false);
+                const quoteDateTarget = ref(null);
+                const quoteDateInput = ref('');
+
+                const openQuoteDateModal = (ticket, curDate) => {
+                    if (!ticket) return;
+                    quoteDateTarget.value = ticket;
+                    quoteDateInput.value = toIsoDateOnly(curDate) || getTicketQuoteVisitDates(ticket)[0] || getTodayIsoLocal();
+                    showQuoteDateModal.value = true;
+                };
+
+                const closeQuoteDateModal = () => {
+                    showQuoteDateModal.value = false;
+                    quoteDateTarget.value = null;
+                };
+
+                const saveQuoteDateModal = async () => {
+                    const target = quoteDateTarget.value;
+                    const newDate = toIsoDateOnly(quoteDateInput.value);
+                    if (!target || !newDate) return;
+                    const idx = tickets.value.findIndex(t => t.id === target.id);
+                    if (idx === -1) { closeQuoteDateModal(); return; }
+                    const tk = tickets.value[idx];
+                    if (!tk.logs) tk.logs = [];
+                    const now = new Date();
+                    const nowTs = `${now.getFullYear()}-${pad2Num(now.getMonth() + 1)}-${pad2Num(now.getDate())} ${pad2Num(now.getHours())}:${pad2Num(now.getMinutes())}`;
+                    tk.logs.unshift({
+                        time: nowTs,
+                        action: '調整檢修報價日',
+                        detail: `檢修報價到場日調整為 ${newDate}`,
+                        actor: currentEngineer.value || tk.engineer,
+                        quoteVisitDateOverride: newDate
+                    });
+                    scheduleSelectedDate.value = newDate;
+                    closeQuoteDateModal();
+                    localStorage.setItem('local_repair_tickets_v2', JSON.stringify(tickets.value));
+                    await syncSingleTicket(tk);
+                };
+
                 const myScheduleEntries = computed(() => {
                     if (!currentEngineer.value) return [];
                     const result = [];
@@ -4182,26 +4315,8 @@ window.onerror = function(msg, url, line, col, error) {
                         const cmpDate = toIsoDateOnly(t.completedDate);
                         const logs = Array.isArray(t.logs) ? t.logs : [];
 
-                        // 1. 收集「檢修報價」到場日期
-                        const quoteDates = new Set();
-                        logs.forEach(l => {
-                            if (!l) return;
-                            if (l.ewoRecord && l.ewoRecord.resultStatus === '報價') {
-                                const dt = toIsoDateOnly(l.ewoRecord.form && (l.ewoRecord.form.endDate || l.ewoRecord.form.startDate)) || toIsoDateOnly(l.time);
-                                if (dt) quoteDates.add(dt);
-                            } else {
-                                const act = String(l.action || '');
-                                const det = String(l.detail || '');
-                                if (act.includes('報價') || /(?:改為|移至|更新為)「報價」/.test(det)) {
-                                    const dt = toIsoDateOnly(l.time);
-                                    if (dt) quoteDates.add(dt);
-                                }
-                            }
-                        });
-                        if (st === '報價' && quoteDates.size === 0) {
-                            const fallbackDt = toIsoDateOnly(t.reportTime);
-                            if (fallbackDt) quoteDates.add(fallbackDt);
-                        }
+                        // 1. 取得「檢修報價」到場日期（已去重＋支援手動調整）
+                        const sortedQuoteDates = getTicketQuoteVisitDates(t);
 
                         // 2. 收集「完修」到場日期
                         const completedDates = new Set();
@@ -4215,7 +4330,6 @@ window.onerror = function(msg, url, line, col, error) {
                             completedDates.add(cmpDate);
                         }
 
-                        const sortedQuoteDates = Array.from(quoteDates).sort();
                         const earliestQuote = sortedQuoteDates[0] || '';
                         const finalCmpDate = cmpDate || Array.from(completedDates).sort().slice(-1)[0] || '';
 
@@ -4520,7 +4634,8 @@ window.onerror = function(msg, url, line, col, error) {
                     scheduleViewMode, scheduleTypeFilter, scheduleYear, scheduleMonth, scheduleSelectedDate, scheduleWeekStart, scheduleCopyToast,
                     getWeekdayZh, shiftScheduleMonth, shiftScheduleWeek, resetScheduleToday,
                     myScheduleEntries, scheduleMonthCells, scheduleMonthStats, scheduleSelectedDayEntries,
-                    scheduleWeekDays, scheduleWeekLabel, copyWeeklyScheduleText
+                    scheduleWeekDays, scheduleWeekLabel, copyWeeklyScheduleText,
+                    showQuoteDateModal, quoteDateTarget, quoteDateInput, openQuoteDateModal, closeQuoteDateModal, saveQuoteDateModal
                 };
             }
         };
