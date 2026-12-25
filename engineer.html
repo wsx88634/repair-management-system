@@ -921,8 +921,8 @@ window.onerror = function(msg, url, line, col, error) {
                             <button type="button" @click="scheduleTypeFilter = 'quote'" class="px-2.5 py-1 rounded-full text-[11px] font-extrabold border transition-all" :class="scheduleTypeFilter === 'quote' ? 'bg-fuchsia-600 text-white border-fuchsia-600' : 'bg-fuchsia-50 text-fuchsia-700 border-fuchsia-200'">🟪 檢修報價</button>
                         </div>
                         <div class="flex items-center gap-2 text-[11px] font-bold text-slate-500">
-                            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-[#0082C3] inline-block"></span>完修</span>
-                            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-fuchsia-600 inline-block"></span>報價（✓=已完修）</span>
+                            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-sky-200 border border-sky-300 inline-block"></span>完修</span>
+                            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-fuchsia-200 border border-fuchsia-300 inline-block"></span>報價（✓=已完修）</span>
                         </div>
                     </div>
                 </div>
@@ -979,8 +979,8 @@ window.onerror = function(msg, url, line, col, error) {
                                     <div
                                         v-for="(ev, eIdx) in cell.entries.slice(0, 4)"
                                         :key="ev.key"
-                                        class="text-[10px] sm:text-[11px] font-bold px-1 py-0.5 rounded-[4px] truncate leading-tight"
-                                        :class="ev.kind === 'completed' ? 'bg-[#0082C3] text-white' : 'bg-fuchsia-600 text-white'"
+                                        class="text-[10px] sm:text-[11px] font-extrabold px-1 py-0.5 rounded-[4px] truncate leading-tight border"
+                                        :class="ev.kind === 'completed' ? 'bg-sky-100 text-[#0369A1] border-sky-200/90' : 'bg-fuchsia-100 text-fuchsia-800 border-fuchsia-200/90'"
                                         :title="ev.customer + ' (' + ev.statusBadge + ')'"
                                     >
                                         {{ ev.kind === 'quote' && ev.isQuoteNowCompleted ? '✓' : '' }}{{ ev.customer }}
@@ -1015,7 +1015,7 @@ window.onerror = function(msg, url, line, col, error) {
                                     <div class="min-w-0 flex-1 space-y-1">
                                         <div class="flex items-center gap-1.5 flex-wrap">
                                             <span class="font-mono text-[11px] font-black bg-slate-100 text-slate-600 px-2 py-0.5 rounded">{{ ev.ticketId }}</span>
-                                            <span class="text-[11px] font-black px-2 py-0.5 rounded-full text-white" :class="ev.kind === 'completed' ? 'bg-[#0082C3]' : 'bg-fuchsia-600'">
+                                            <span class="text-[11px] font-black px-2 py-0.5 rounded-full border" :class="ev.kind === 'completed' ? 'bg-sky-100 text-[#0369A1] border-sky-200' : 'bg-fuchsia-100 text-fuchsia-800 border-fuchsia-200'">
                                                 {{ ev.kind === 'completed' ? '🟦 完修案件' : '🟪 檢修報價' }}
                                             </span>
                                             <span v-if="ev.kind === 'quote'" class="text-[11px] font-black px-2 py-0.5 rounded-full border" :class="ev.isQuoteNowCompleted ? 'bg-emerald-50 text-emerald-700 border-emerald-300' : 'bg-amber-50 text-amber-800 border-amber-200'">
@@ -1072,7 +1072,7 @@ window.onerror = function(msg, url, line, col, error) {
                                     <div v-for="ev in day.entries" :key="'wkev_' + ev.key" @click="ev.ticket && openTicketModal(ev.ticket)" class="px-3.5 py-2.5 hover:bg-slate-50 cursor-pointer flex items-center justify-between gap-2">
                                         <div class="min-w-0 flex-1">
                                             <div class="flex items-center gap-1.5 flex-wrap">
-                                                <span class="text-[10px] font-black px-2 py-0.5 rounded text-white" :class="ev.kind === 'completed' ? 'bg-[#0082C3]' : 'bg-fuchsia-600'">
+                                                <span class="text-[10px] font-black px-2 py-0.5 rounded border" :class="ev.kind === 'completed' ? 'bg-sky-100 text-[#0369A1] border-sky-200' : 'bg-fuchsia-100 text-fuchsia-800 border-fuchsia-200'">
                                                     {{ ev.kind === 'completed' ? '完修' : '報價' }}
                                                 </span>
                                                 <span class="text-sm font-black text-[#0F1B44] truncate">{{ ev.customer }}</span>
