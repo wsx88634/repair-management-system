@@ -216,8 +216,8 @@ window.onerror = function(msg, url, line, col, error) {
                 </div>
             </header>
 
-            <!-- 6 大分頁導覽列 (桌面與平板頂部顯示，手機底部固定顯示) -->
-            <nav class="hidden md:grid grid-cols-6 gap-1.5 bg-white p-2 rounded-2xl shadow-sm border border-slate-200/80">
+            <!-- 7 大分頁導覽列 (桌面與平板頂部顯示，手機底部固定顯示) -->
+            <nav class="hidden md:grid grid-cols-7 gap-1.5 bg-white p-2 rounded-2xl shadow-sm border border-slate-200/80">
                 <button @click="activeTab = 'todo'" class="py-2.5 px-2 rounded-xl text-xs lg:text-sm font-extrabold flex items-center justify-center gap-1 transition-all" :class="activeTab === 'todo' ? 'bg-gradient-to-r from-[#132356] to-[#009CE0] text-white shadow-md shadow-[#132356]/20' : 'text-slate-600 hover:bg-slate-100'">
                     <l-icon name="clipboard-list" class="w-4 h-4 shrink-0"></l-icon>
                     <span>待辦</span>
@@ -232,6 +232,10 @@ window.onerror = function(msg, url, line, col, error) {
                     <l-icon name="check-circle-2" class="w-4 h-4 shrink-0"></l-icon>
                     <span>已完修</span>
                     <span class="text-[11px] px-1.5 py-0.5 rounded-full" :class="activeTab === 'completed' ? 'bg-white/20 text-white' : 'bg-emerald-100 text-emerald-700'">{{ myCompletedTickets.length }}</span>
+                </button>
+                <button @click="activeTab = 'schedule'" class="py-2.5 px-2 rounded-xl text-xs lg:text-sm font-extrabold flex items-center justify-center gap-1 transition-all" :class="activeTab === 'schedule' ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/20' : 'text-slate-600 hover:bg-slate-100'">
+                    <l-icon name="calendar-days" class="w-4 h-4 shrink-0"></l-icon>
+                    <span>我的行程</span>
                 </button>
                 <button @click="activeTab = 'history'" class="py-2.5 px-2 rounded-xl text-xs lg:text-sm font-extrabold flex items-center justify-center gap-1 transition-all" :class="activeTab === 'history' ? 'bg-[#009CE0] text-white shadow-md shadow-[#009CE0]/25' : 'text-slate-600 hover:bg-slate-100'">
                     <l-icon name="search" class="w-4 h-4 shrink-0"></l-icon>
@@ -890,21 +894,224 @@ window.onerror = function(msg, url, line, col, error) {
                 </div>
             </section>
 
-            <!-- 手機底部固定導覽列 (6大分頁) -->
-            <nav class="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-lg z-30 grid grid-cols-6 px-0.5 py-1.5">
+            <!-- =================================================== -->
+            <!-- 分頁：📅 我的行程（月曆格 ＋ 每週行程｜已完修＋報價雙軌紀錄） -->
+            <!-- =================================================== -->
+            <section v-else-if="activeTab === 'schedule'" class="space-y-4">
+                <!-- 頂部切換列：月曆 / 每週 ＋ 篩選 -->
+                <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-4 space-y-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <h2 class="text-base font-black text-[#0F1B44] flex items-center gap-1.5">
+                                <l-icon name="calendar-days" class="w-5 h-5 text-indigo-600"></l-icon>
+                                我的行程足跡（完修 ＋ 檢修報價）
+                            </h2>
+                            <p class="text-[11px] font-semibold text-slate-500 mt-0.5">同一案件若先前檢修報價、後續完修，兩天都會各留紀錄，並於報價日標示最終完修日。</p>
+                        </div>
+                        <div class="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
+                            <button type="button" @click="scheduleViewMode = 'month'" class="px-3 py-1.5 rounded-lg text-xs font-extrabold transition-all" :class="scheduleViewMode === 'month' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600'">📆 月曆檢視</button>
+                            <button type="button" @click="scheduleViewMode = 'week'" class="px-3 py-1.5 rounded-lg text-xs font-extrabold transition-all" :class="scheduleViewMode === 'week' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600'">📋 每週行程</button>
+                        </div>
+                    </div>
+
+                    <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                        <div class="flex items-center gap-1.5 flex-wrap">
+                            <button type="button" @click="scheduleTypeFilter = 'all'" class="px-2.5 py-1 rounded-full text-[11px] font-extrabold border transition-all" :class="scheduleTypeFilter === 'all' ? 'bg-[#0F1B44] text-white border-[#0F1B44]' : 'bg-white text-slate-600 border-slate-200'">全部</button>
+                            <button type="button" @click="scheduleTypeFilter = 'completed'" class="px-2.5 py-1 rounded-full text-[11px] font-extrabold border transition-all" :class="scheduleTypeFilter === 'completed' ? 'bg-[#0082C3] text-white border-[#0082C3]' : 'bg-sky-50 text-[#0077B6] border-sky-200'">🟦 已完修</button>
+                            <button type="button" @click="scheduleTypeFilter = 'quote'" class="px-2.5 py-1 rounded-full text-[11px] font-extrabold border transition-all" :class="scheduleTypeFilter === 'quote' ? 'bg-fuchsia-600 text-white border-fuchsia-600' : 'bg-fuchsia-50 text-fuchsia-700 border-fuchsia-200'">🟪 檢修報價</button>
+                        </div>
+                        <div class="flex items-center gap-2 text-[11px] font-bold text-slate-500">
+                            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-[#0082C3] inline-block"></span>完修</span>
+                            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-fuchsia-600 inline-block"></span>報價（✓=已完修）</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 視角 A：月曆格檢視（1:1 比照手機月曆風格） -->
+                <template v-if="scheduleViewMode === 'month'">
+                    <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden">
+                        <!-- 月份切換列 + 本月統計 -->
+                        <div class="px-4 py-3 bg-slate-50/90 border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-2">
+                            <div class="flex items-center gap-2">
+                                <button type="button" @click="shiftScheduleMonth(-1)" class="w-8 h-8 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 flex items-center justify-center font-black text-slate-700">‹</button>
+                                <span class="text-base font-black text-[#0F1B44] min-w-[104px] text-center">{{ scheduleYear }}年{{ scheduleMonth }}月</span>
+                                <button type="button" @click="shiftScheduleMonth(1)" class="w-8 h-8 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 flex items-center justify-center font-black text-slate-700">›</button>
+                                <button type="button" @click="resetScheduleToday" class="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-extrabold border border-indigo-200">本月</button>
+                            </div>
+                            <div class="flex items-center gap-2 text-xs font-extrabold">
+                                <span class="bg-white border border-slate-200 px-2.5 py-1 rounded-lg text-slate-700">出勤 <b>{{ scheduleMonthStats.activeDays }}</b> 天</span>
+                                <span class="bg-sky-50 border border-sky-200 px-2.5 py-1 rounded-lg text-[#0077B6]">完修 <b>{{ scheduleMonthStats.completed }}</b></span>
+                                <span class="bg-fuchsia-50 border border-fuchsia-200 px-2.5 py-1 rounded-lg text-fuchsia-700">報價 <b>{{ scheduleMonthStats.quote }}</b></span>
+                            </div>
+                        </div>
+
+                        <!-- 星期表頭 -->
+                        <div class="grid grid-cols-7 border-b border-slate-200 bg-slate-50/50 text-center text-[11px] font-black py-1.5">
+                            <div class="text-rose-600">週日</div>
+                            <div class="text-slate-600">週一</div>
+                            <div class="text-slate-600">週二</div>
+                            <div class="text-slate-600">週三</div>
+                            <div class="text-slate-600">週四</div>
+                            <div class="text-slate-600">週五</div>
+                            <div class="text-slate-500">週六</div>
+                        </div>
+
+                        <!-- 7 欄月曆格子 -->
+                        <div class="grid grid-cols-7 divide-x divide-y divide-slate-200/80 border-b border-slate-200/80">
+                            <div
+                                v-for="cell in scheduleMonthCells"
+                                :key="cell.iso"
+                                @click="scheduleSelectedDate = cell.iso"
+                                class="min-h-[82px] sm:min-h-[104px] p-1 cursor-pointer transition-all flex flex-col gap-0.5 select-none"
+                                :class="[
+                                    !cell.inMonth ? 'bg-slate-50/80 opacity-45' : 'bg-white hover:bg-indigo-50/30',
+                                    scheduleSelectedDate === cell.iso ? 'ring-2 ring-inset ring-indigo-600 bg-indigo-50/40' : ''
+                                ]"
+                            >
+                                <div class="flex items-center justify-between px-0.5">
+                                    <span
+                                        class="text-[11px] font-black leading-none px-1 py-0.5 rounded-full"
+                                        :class="cell.isToday ? 'bg-indigo-600 text-white' : (cell.dow === 0 ? 'text-rose-600' : 'text-slate-700')"
+                                    >{{ cell.day }}</span>
+                                    <span v-if="cell.entries.length > 0" class="text-[9px] font-extrabold text-slate-400">{{ cell.entries.length }}</span>
+                                </div>
+                                <div class="space-y-0.5 overflow-hidden">
+                                    <div
+                                        v-for="(ev, eIdx) in cell.entries.slice(0, 4)"
+                                        :key="ev.key"
+                                        class="text-[10px] sm:text-[11px] font-bold px-1 py-0.5 rounded-[4px] truncate leading-tight"
+                                        :class="ev.kind === 'completed' ? 'bg-[#0082C3] text-white' : 'bg-fuchsia-600 text-white'"
+                                        :title="ev.customer + ' (' + ev.statusBadge + ')'"
+                                    >
+                                        {{ ev.kind === 'quote' && ev.isQuoteNowCompleted ? '✓' : '' }}{{ ev.customer }}
+                                    </div>
+                                    <div v-if="cell.entries.length > 4" class="text-[9px] font-black text-indigo-600 text-center">
+                                        +{{ cell.entries.length - 4 }} 筆
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 點選日期之當日出勤明細 -->
+                        <div class="p-4 bg-slate-50/70 space-y-2.5">
+                            <div class="flex items-center justify-between">
+                                <h3 class="text-sm font-black text-[#0F1B44]">
+                                    📌 {{ scheduleSelectedDate }}（{{ getWeekdayZh(scheduleSelectedDate) }}）出勤明細（{{ scheduleSelectedDayEntries.length }} 筆）
+                                </h3>
+                                <span v-if="scheduleSelectedDayEntries.length > 0" class="text-[11px] font-bold text-slate-500">點擊卡片可檢視詳情</span>
+                            </div>
+
+                            <div v-if="scheduleSelectedDayEntries.length === 0" class="bg-white rounded-xl border border-dashed border-slate-200 p-6 text-center text-xs font-bold text-slate-400">
+                                這一天沒有完修或檢修報價紀錄
+                            </div>
+
+                            <div v-else class="space-y-2">
+                                <div
+                                    v-for="ev in scheduleSelectedDayEntries"
+                                    :key="'sel_' + ev.key"
+                                    class="bg-white rounded-xl border p-3.5 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                                    :class="ev.kind === 'completed' ? 'border-sky-200' : 'border-fuchsia-200'"
+                                >
+                                    <div class="min-w-0 flex-1 space-y-1">
+                                        <div class="flex items-center gap-1.5 flex-wrap">
+                                            <span class="font-mono text-[11px] font-black bg-slate-100 text-slate-600 px-2 py-0.5 rounded">{{ ev.ticketId }}</span>
+                                            <span class="text-[11px] font-black px-2 py-0.5 rounded-full text-white" :class="ev.kind === 'completed' ? 'bg-[#0082C3]' : 'bg-fuchsia-600'">
+                                                {{ ev.kind === 'completed' ? '🟦 完修案件' : '🟪 檢修報價' }}
+                                            </span>
+                                            <span v-if="ev.kind === 'quote'" class="text-[11px] font-black px-2 py-0.5 rounded-full border" :class="ev.isQuoteNowCompleted ? 'bg-emerald-50 text-emerald-700 border-emerald-300' : 'bg-amber-50 text-amber-800 border-amber-200'">
+                                                {{ ev.isQuoteNowCompleted ? ('✅ ' + ev.statusBadge) : ev.statusBadge }}
+                                            </span>
+                                            <span v-if="ev.kind === 'completed' && ev.priorQuoteLabel" class="text-[10px] font-bold bg-fuchsia-50 text-fuchsia-700 border border-fuchsia-200 px-2 py-0.5 rounded-full">
+                                                {{ ev.priorQuoteLabel }}
+                                            </span>
+                                        </div>
+                                        <div class="text-sm font-black text-[#0F1B44]">{{ ev.customer }}</div>
+                                        <div class="text-xs font-bold text-slate-500">
+                                            {{ ev.model || '未填機型' }}<span v-if="ev.serialNumber" class="font-mono text-slate-400"> · SN: {{ ev.serialNumber }}</span>
+                                        </div>
+                                        <div v-if="ev.repairNote || ev.issue" class="text-xs text-slate-600 bg-slate-50 rounded-lg px-2.5 py-1.5 line-clamp-2 whitespace-pre-line">
+                                            {{ ev.repairNote || ev.issue }}
+                                        </div>
+                                    </div>
+                                    <div class="flex items-center gap-1.5 shrink-0">
+                                        <button v-if="ev.ticket && getTicketPdfAttachments(ev.ticket).length > 0" type="button" @click="openQrModalForTicket(ev.ticket)" class="bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 px-2.5 py-1.5 rounded-xl text-xs font-extrabold">📱 QR</button>
+                                        <button v-if="ev.ticket" type="button" @click="openTicketModal(ev.ticket)" class="bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1.5 rounded-xl text-xs font-bold">查看詳情</button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </template>
+
+                <!-- 視角 B：每週行程清單（週一～週日條列 ＋ 一鍵複製週報） -->
+                <template v-else>
+                    <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-4 space-y-3">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <div class="flex items-center gap-1.5">
+                                <button type="button" @click="shiftScheduleWeek(-1)" class="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-extrabold text-slate-700">‹ 上週</button>
+                                <span class="text-sm font-black text-[#0F1B44] px-2">{{ scheduleWeekLabel }}</span>
+                                <button type="button" @click="shiftScheduleWeek(1)" class="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-extrabold text-slate-700">下週 ›</button>
+                                <button type="button" @click="resetScheduleToday" class="px-2.5 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-extrabold border border-indigo-200">本週</button>
+                            </div>
+                            <button type="button" @click="copyWeeklyScheduleText" class="bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1 shadow-sm active:scale-95">
+                                <l-icon name="copy" class="w-3.5 h-3.5"></l-icon>
+                                {{ scheduleCopyToast || '複製本週行程' }}
+                            </button>
+                        </div>
+
+                        <div class="space-y-2.5">
+                            <div v-for="day in scheduleWeekDays" :key="'wk_' + day.iso" class="rounded-2xl border overflow-hidden" :class="day.isToday ? 'border-indigo-400 ring-2 ring-indigo-100' : 'border-slate-200/80'">
+                                <div class="px-3.5 py-2 flex items-center justify-between text-xs font-black" :class="day.entries.length > 0 ? 'bg-slate-50 text-[#0F1B44]' : 'bg-slate-50/40 text-slate-400'">
+                                    <span class="flex items-center gap-1.5">
+                                        <span>{{ day.shortLabel }}（{{ day.weekdayZh }}）</span>
+                                        <span v-if="day.isToday" class="text-[10px] bg-indigo-600 text-white px-1.5 py-0.5 rounded-full">今天</span>
+                                    </span>
+                                    <span>{{ day.entries.length > 0 ? (day.entries.length + ' 筆案件') : '無紀錄' }}</span>
+                                </div>
+                                <div v-if="day.entries.length > 0" class="divide-y divide-slate-100 bg-white">
+                                    <div v-for="ev in day.entries" :key="'wkev_' + ev.key" @click="ev.ticket && openTicketModal(ev.ticket)" class="px-3.5 py-2.5 hover:bg-slate-50 cursor-pointer flex items-center justify-between gap-2">
+                                        <div class="min-w-0 flex-1">
+                                            <div class="flex items-center gap-1.5 flex-wrap">
+                                                <span class="text-[10px] font-black px-2 py-0.5 rounded text-white" :class="ev.kind === 'completed' ? 'bg-[#0082C3]' : 'bg-fuchsia-600'">
+                                                    {{ ev.kind === 'completed' ? '完修' : '報價' }}
+                                                </span>
+                                                <span class="text-sm font-black text-[#0F1B44] truncate">{{ ev.customer }}</span>
+                                                <span v-if="ev.kind === 'quote'" class="text-[10px] font-black px-2 py-0.5 rounded-full border" :class="ev.isQuoteNowCompleted ? 'bg-emerald-50 text-emerald-700 border-emerald-300' : 'bg-amber-50 text-amber-800 border-amber-200'">
+                                                    {{ ev.isQuoteNowCompleted ? ('✅ ' + ev.statusBadge) : ev.statusBadge }}
+                                                </span>
+                                            </div>
+                                            <div class="text-[11px] font-semibold text-slate-500 mt-0.5 truncate">
+                                                {{ ev.ticketId }} · {{ ev.model || '未填機型' }}<span v-if="ev.issue"> · {{ ev.issue }}</span>
+                                            </div>
+                                        </div>
+                                        <l-icon name="chevron-right" class="w-4 h-4 text-slate-300 shrink-0"></l-icon>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </template>
+            </section>
+
+            <!-- 手機底部固定導覽列 (7大分頁) -->
+            <nav class="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-lg z-30 grid grid-cols-7 px-0.5 py-1.5">
                 <button @click="activeTab = 'todo'" class="flex flex-col items-center justify-center py-1.5 rounded-xl relative" :class="activeTab === 'todo' ? 'text-[#132356] font-extrabold bg-sky-50' : 'text-slate-500 font-bold'">
                     <l-icon name="clipboard-list" class="w-4 h-4"></l-icon>
                     <span class="text-[10px] mt-0.5">待辦</span>
-                    <span v-if="myTodoTickets.length > 0" class="absolute top-0.5 right-1 text-[9px] font-black px-1 rounded-full" :class="myTodoCounts.overdue > 0 ? 'bg-rose-600 text-white' : 'bg-[#009CE0] text-white'">{{ myTodoTickets.length }}</span>
+                    <span v-if="myTodoTickets.length > 0" class="absolute top-0.5 right-0.5 text-[9px] font-black px-1 rounded-full" :class="myTodoCounts.overdue > 0 ? 'bg-rose-600 text-white' : 'bg-[#009CE0] text-white'">{{ myTodoTickets.length }}</span>
                 </button>
                 <button @click="activeTab = 'quote'" class="flex flex-col items-center justify-center py-1.5 rounded-xl relative" :class="activeTab === 'quote' ? 'text-purple-600 font-extrabold bg-purple-50/70' : 'text-slate-500 font-bold'">
                     <l-icon name="file-spreadsheet" class="w-4 h-4"></l-icon>
                     <span class="text-[10px] mt-0.5">報價</span>
-                    <span v-if="myQuotingTickets.length > 0" class="absolute top-0.5 right-1 text-[9px] font-black bg-purple-600 text-white px-1 rounded-full">{{ myQuotingTickets.length }}</span>
+                    <span v-if="myQuotingTickets.length > 0" class="absolute top-0.5 right-0.5 text-[9px] font-black bg-purple-600 text-white px-1 rounded-full">{{ myQuotingTickets.length }}</span>
                 </button>
                 <button @click="activeTab = 'completed'" class="flex flex-col items-center justify-center py-1.5 rounded-xl relative" :class="activeTab === 'completed' ? 'text-emerald-700 font-extrabold bg-emerald-50' : 'text-slate-500 font-bold'">
                     <l-icon name="check-circle-2" class="w-4 h-4"></l-icon>
-                    <span class="text-[10px] mt-0.5">已完修</span>
+                    <span class="text-[10px] mt-0.5">完修</span>
+                </button>
+                <button @click="activeTab = 'schedule'" class="flex flex-col items-center justify-center py-1.5 rounded-xl" :class="activeTab === 'schedule' ? 'text-indigo-600 font-extrabold bg-indigo-50' : 'text-slate-500 font-bold'">
+                    <l-icon name="calendar-days" class="w-4 h-4"></l-icon>
+                    <span class="text-[10px] mt-0.5">行程</span>
                 </button>
                 <button @click="activeTab = 'history'" class="flex flex-col items-center justify-center py-1.5 rounded-xl" :class="activeTab === 'history' ? 'text-[#009CE0] font-extrabold bg-sky-50' : 'text-slate-500 font-bold'">
                     <l-icon name="search" class="w-4 h-4"></l-icon>
@@ -912,7 +1119,7 @@ window.onerror = function(msg, url, line, col, error) {
                 </button>
                 <button @click="openEngInventoryTab" class="flex flex-col items-center justify-center py-1.5 rounded-xl" :class="activeTab === 'inventory' ? 'text-orange-600 font-extrabold bg-orange-50' : 'text-slate-500 font-bold'">
                     <l-icon name="boxes" class="w-4 h-4"></l-icon>
-                    <span class="text-[10px] mt-0.5">查庫存</span>
+                    <span class="text-[10px] mt-0.5">庫存</span>
                 </button>
                 <button @click="activeTab = 'stats'" class="flex flex-col items-center justify-center py-1.5 rounded-xl" :class="activeTab === 'stats' ? 'text-[#132356] font-extrabold bg-slate-100' : 'text-slate-500 font-bold'">
                     <l-icon name="bar-chart-3" class="w-4 h-4"></l-icon>
@@ -3902,6 +4109,263 @@ window.onerror = function(msg, url, line, col, error) {
                     fetchEngInventory(true);
                 };
 
+                // ===== 📅 我的行程（獨立分頁：月曆格 ＋ 每週行程｜已完修＋報價雙軌紀錄） =====
+                const pad2Num = (n) => String(n).padStart(2, '0');
+                const toIsoDateOnly = (val) => {
+                    if (!val) return '';
+                    const s = String(val).trim().replace(/\//g, '-');
+                    const m = s.match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
+                    if (!m) return '';
+                    return `${m[1]}-${pad2Num(Number(m[2]))}-${pad2Num(Number(m[3]))}`;
+                };
+                const fmtShortMD = (iso) => {
+                    const m = String(iso || '').match(/^\d{4}-(\d{2})-(\d{2})$/);
+                    return m ? `${Number(m[1])}/${Number(m[2])}` : iso;
+                };
+                const getTodayIsoLocal = () => {
+                    const d = new Date();
+                    return `${d.getFullYear()}-${pad2Num(d.getMonth() + 1)}-${pad2Num(d.getDate())}`;
+                };
+                const getMondayOfIso = (iso) => {
+                    const m = String(iso || getTodayIsoLocal()).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+                    const d = m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : new Date();
+                    const dow = d.getDay();
+                    const diff = dow === 0 ? -6 : (1 - dow);
+                    d.setDate(d.getDate() + diff);
+                    return `${d.getFullYear()}-${pad2Num(d.getMonth() + 1)}-${pad2Num(d.getDate())}`;
+                };
+
+                const scheduleViewMode = ref('month'); // 'month' | 'week'
+                const scheduleTypeFilter = ref('all'); // 'all' | 'completed' | 'quote'
+                const scheduleYear = ref(new Date().getFullYear());
+                const scheduleMonth = ref(new Date().getMonth() + 1);
+                const scheduleSelectedDate = ref(getTodayIsoLocal());
+                const scheduleWeekStart = ref(getMondayOfIso(getTodayIsoLocal()));
+                const scheduleCopyToast = ref('');
+
+                const getWeekdayZh = (iso) => {
+                    const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+                    if (!m) return '';
+                    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+                    return ['週日', '週一', '週二', '週三', '週四', '週五', '週六'][d.getDay()];
+                };
+
+                const shiftScheduleMonth = (delta) => {
+                    const d = new Date(scheduleYear.value, scheduleMonth.value - 1 + delta, 1);
+                    scheduleYear.value = d.getFullYear();
+                    scheduleMonth.value = d.getMonth() + 1;
+                    scheduleSelectedDate.value = `${scheduleYear.value}-${pad2Num(scheduleMonth.value)}-01`;
+                };
+
+                const shiftScheduleWeek = (deltaWeeks) => {
+                    const m = String(scheduleWeekStart.value).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+                    const d = m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : new Date();
+                    d.setDate(d.getDate() + deltaWeeks * 7);
+                    scheduleWeekStart.value = `${d.getFullYear()}-${pad2Num(d.getMonth() + 1)}-${pad2Num(d.getDate())}`;
+                };
+
+                const resetScheduleToday = () => {
+                    const today = getTodayIsoLocal();
+                    const now = new Date();
+                    scheduleYear.value = now.getFullYear();
+                    scheduleMonth.value = now.getMonth() + 1;
+                    scheduleSelectedDate.value = today;
+                    scheduleWeekStart.value = getMondayOfIso(today);
+                };
+
+                const myScheduleEntries = computed(() => {
+                    if (!currentEngineer.value) return [];
+                    const result = [];
+                    (tickets.value || []).forEach(t => {
+                        if (!t || !isSameEngineer(t.engineer, currentEngineer.value)) return;
+                        const st = normalizeStatus(t.status);
+                        const cmpDate = toIsoDateOnly(t.completedDate);
+                        const logs = Array.isArray(t.logs) ? t.logs : [];
+
+                        // 1. 收集「檢修報價」到場日期
+                        const quoteDates = new Set();
+                        logs.forEach(l => {
+                            if (!l) return;
+                            if (l.ewoRecord && l.ewoRecord.resultStatus === '報價') {
+                                const dt = toIsoDateOnly(l.ewoRecord.form && (l.ewoRecord.form.endDate || l.ewoRecord.form.startDate)) || toIsoDateOnly(l.time);
+                                if (dt) quoteDates.add(dt);
+                            } else {
+                                const act = String(l.action || '');
+                                const det = String(l.detail || '');
+                                if (act.includes('報價') || /(?:改為|移至|更新為)「報價」/.test(det)) {
+                                    const dt = toIsoDateOnly(l.time);
+                                    if (dt) quoteDates.add(dt);
+                                }
+                            }
+                        });
+                        if (st === '報價' && quoteDates.size === 0) {
+                            const fallbackDt = toIsoDateOnly(t.reportTime);
+                            if (fallbackDt) quoteDates.add(fallbackDt);
+                        }
+
+                        // 2. 收集「完修」到場日期
+                        const completedDates = new Set();
+                        logs.forEach(l => {
+                            if (l && l.ewoRecord && l.ewoRecord.resultStatus === '完修') {
+                                const dt = toIsoDateOnly(l.ewoRecord.form && (l.ewoRecord.form.endDate || l.ewoRecord.form.startDate)) || toIsoDateOnly(l.time);
+                                if (dt) completedDates.add(dt);
+                            }
+                        });
+                        if (st === '完修' && cmpDate) {
+                            completedDates.add(cmpDate);
+                        }
+
+                        const sortedQuoteDates = Array.from(quoteDates).sort();
+                        const earliestQuote = sortedQuoteDates[0] || '';
+                        const finalCmpDate = cmpDate || Array.from(completedDates).sort().slice(-1)[0] || '';
+
+                        sortedQuoteDates.forEach(qd => {
+                            const isDone = st === '完修';
+                            const statusBadge = isDone
+                                ? (finalCmpDate ? `${fmtShortMD(finalCmpDate)} 完修` : '已完修')
+                                : (st === '報價' ? `報價中（${t.quoteState || '未報價'}）` : st);
+                            result.push({
+                                key: `${t.id}_quote_${qd}`,
+                                date: qd,
+                                kind: 'quote',
+                                ticketId: t.id,
+                                customer: t.customer || '未填客戶',
+                                model: t.model || '',
+                                serialNumber: t.serialNumber || '',
+                                issue: t.issue || '',
+                                repairNote: t.repairNote || '',
+                                isQuoteNowCompleted: isDone,
+                                statusBadge,
+                                priorQuoteLabel: '',
+                                ticket: t
+                            });
+                        });
+
+                        Array.from(completedDates).sort().forEach(cd => {
+                            result.push({
+                                key: `${t.id}_done_${cd}`,
+                                date: cd,
+                                kind: 'completed',
+                                ticketId: t.id,
+                                customer: t.customer || '未填客戶',
+                                model: t.model || '',
+                                serialNumber: t.serialNumber || '',
+                                issue: t.issue || '',
+                                repairNote: t.repairNote || '',
+                                isQuoteNowCompleted: false,
+                                statusBadge: '已完修',
+                                priorQuoteLabel: (earliestQuote && earliestQuote !== cd) ? `${fmtShortMD(earliestQuote)} 曾檢修報價` : '',
+                                ticket: t
+                            });
+                        });
+                    });
+                    return result;
+                });
+
+                const filteredScheduleEntriesByDate = computed(() => {
+                    const map = {};
+                    myScheduleEntries.value.forEach(ev => {
+                        if (scheduleTypeFilter.value !== 'all' && ev.kind !== scheduleTypeFilter.value) return;
+                        if (!map[ev.date]) map[ev.date] = [];
+                        map[ev.date].push(ev);
+                    });
+                    return map;
+                });
+
+                const scheduleMonthCells = computed(() => {
+                    const y = scheduleYear.value;
+                    const m = scheduleMonth.value;
+                    const firstDay = new Date(y, m - 1, 1);
+                    const startDow = firstDay.getDay(); // 0=Sun
+                    const startDate = new Date(y, m - 1, 1 - startDow);
+                    const todayIso = getTodayIsoLocal();
+                    const byDate = filteredScheduleEntriesByDate.value;
+                    const cells = [];
+                    for (let i = 0; i < 42; i++) {
+                        const d = new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate() + i);
+                        const iso = `${d.getFullYear()}-${pad2Num(d.getMonth() + 1)}-${pad2Num(d.getDate())}`;
+                        cells.push({
+                            iso,
+                            day: d.getDate(),
+                            dow: d.getDay(),
+                            inMonth: d.getMonth() + 1 === m && d.getFullYear() === y,
+                            isToday: iso === todayIso,
+                            entries: byDate[iso] || []
+                        });
+                    }
+                    // 若第 6 週完全屬於下個月，只顯示 5 週（35 格）版面更緊湊
+                    if (cells.slice(35).every(c => !c.inMonth)) return cells.slice(0, 35);
+                    return cells;
+                });
+
+                const scheduleMonthStats = computed(() => {
+                    const prefix = `${scheduleYear.value}-${pad2Num(scheduleMonth.value)}-`;
+                    const daySet = new Set();
+                    let completed = 0, quote = 0;
+                    Object.entries(filteredScheduleEntriesByDate.value).forEach(([dt, arr]) => {
+                        if (!dt.startsWith(prefix)) return;
+                        if (arr.length > 0) daySet.add(dt);
+                        arr.forEach(ev => {
+                            if (ev.kind === 'completed') completed++;
+                            else if (ev.kind === 'quote') quote++;
+                        });
+                    });
+                    return { activeDays: daySet.size, completed, quote };
+                });
+
+                const scheduleSelectedDayEntries = computed(() => {
+                    return filteredScheduleEntriesByDate.value[scheduleSelectedDate.value] || [];
+                });
+
+                const scheduleWeekDays = computed(() => {
+                    const m = String(scheduleWeekStart.value).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+                    const start = m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : new Date();
+                    const todayIso = getTodayIsoLocal();
+                    const byDate = filteredScheduleEntriesByDate.value;
+                    const arr = [];
+                    for (let i = 0; i < 7; i++) {
+                        const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
+                        const iso = `${d.getFullYear()}-${pad2Num(d.getMonth() + 1)}-${pad2Num(d.getDate())}`;
+                        arr.push({
+                            iso,
+                            shortLabel: `${d.getMonth() + 1}/${d.getDate()}`,
+                            weekdayZh: ['週日', '週一', '週二', '週三', '週四', '週五', '週六'][d.getDay()],
+                            isToday: iso === todayIso,
+                            entries: byDate[iso] || []
+                        });
+                    }
+                    return arr;
+                });
+
+                const scheduleWeekLabel = computed(() => {
+                    const days = scheduleWeekDays.value;
+                    if (!days.length) return '';
+                    return `${days[0].shortLabel} (一) ～ ${days[6].shortLabel} (日)`;
+                });
+
+                const copyWeeklyScheduleText = async () => {
+                    const lines = [`📅 ${currentEngineer.value} 每週出勤行程（${scheduleWeekLabel.value}）`];
+                    let total = 0;
+                    scheduleWeekDays.value.forEach(day => {
+                        if (!day.entries.length) return;
+                        lines.push(`\n【${day.shortLabel} ${day.weekdayZh}】（${day.entries.length} 筆）`);
+                        day.entries.forEach((ev, idx) => {
+                            total++;
+                            const tag = ev.kind === 'completed' ? '[完修]' : `[報價｜${ev.statusBadge}]`;
+                            lines.push(`  ${idx + 1}. ${tag} ${ev.customer}${ev.model ? ' (' + ev.model + ')' : ''}`);
+                        });
+                    });
+                    if (total === 0) lines.push('\n（本週尚無完修或報價出勤紀錄）');
+                    try {
+                        await navigator.clipboard.writeText(lines.join('\n'));
+                        scheduleCopyToast.value = '✅ 已複製本週行程';
+                        setTimeout(() => { scheduleCopyToast.value = ''; }, 2000);
+                    } catch (e) {
+                        scheduleCopyToast.value = '請手動選取複製';
+                        setTimeout(() => { scheduleCopyToast.value = ''; }, 2000);
+                    }
+                };
+
                 // ===== 📅 另約時間：預約下次到場日期小視窗 =====
                 const showRescheduleModal = ref(false);
                 const rescheduleTarget = ref(null);
@@ -4052,7 +4516,11 @@ window.onerror = function(msg, url, line, col, error) {
                     confirmDialog, executeConfirm,
                     showRescheduleModal, rescheduleTarget, rescheduleForm, getQuickDateIso, getNextMondayIso,
                     setRescheduleQuickDate, reschedulePreviewText, extractRescheduleBadge,
-                    openRescheduleModal, closeRescheduleModal, onEditStatusChange, confirmRescheduleModal
+                    openRescheduleModal, closeRescheduleModal, onEditStatusChange, confirmRescheduleModal,
+                    scheduleViewMode, scheduleTypeFilter, scheduleYear, scheduleMonth, scheduleSelectedDate, scheduleWeekStart, scheduleCopyToast,
+                    getWeekdayZh, shiftScheduleMonth, shiftScheduleWeek, resetScheduleToday,
+                    myScheduleEntries, scheduleMonthCells, scheduleMonthStats, scheduleSelectedDayEntries,
+                    scheduleWeekDays, scheduleWeekLabel, copyWeeklyScheduleText
                 };
             }
         };
