@@ -840,9 +840,14 @@ window.onerror = function(msg, url, line, col, error) {
                                             <span class="font-bold" :class="(item.warehouse || '南區倉') === '南區倉' ? 'text-orange-700' : ((item.warehouse || '') === '中區倉' ? 'text-[#0082C3]' : 'text-slate-700')">{{ item.warehouse || '南區倉' }}</span>
                                         </div>
                                     </div>
-                                    <div class="text-right shrink-0">
-                                        <div class="text-xl font-black leading-none" :class="item.quantity <= 0 ? 'text-rose-600' : (item.quantity <= item.min_stock ? 'text-amber-600' : 'text-emerald-700')">{{ item.quantity }}</div>
-                                        <div class="text-[10px] font-bold text-slate-400 mt-1">{{ item.measure || '件' }}</div>
+                                    <div class="text-right shrink-0 space-y-1">
+                                        <div>
+                                            <div class="text-xl font-black leading-none" :class="item.quantity <= 0 ? 'text-rose-600' : (item.quantity <= item.min_stock ? 'text-amber-600' : 'text-emerald-700')">{{ item.quantity }}</div>
+                                            <div class="text-[10px] font-bold text-slate-400 mt-0.5">{{ item.measure || '件' }}</div>
+                                        </div>
+                                        <div v-if="getEngPartPrice(item.code) > 0" class="inline-block text-[10px] font-black bg-amber-50 text-amber-800 border border-amber-200 px-1.5 py-0.5 rounded-md font-mono whitespace-nowrap" title="官方未稅標價">
+                                            NT$ {{ getEngPartPrice(item.code).toLocaleString() }}
+                                        </div>
                                     </div>
                                 </div>
 
@@ -886,6 +891,30 @@ window.onerror = function(msg, url, line, col, error) {
                                         >
                                             {{ m.warehouse === '北區倉' ? '🏢 北區倉（總倉）' : ('📍 ' + m.warehouse) }}：{{ m.count }} 筆（有貨 {{ m.inStockCount }}）→
                                         </button>
+                                    </div>
+                                </div>
+                            </div>
+                            <!-- 價格冊額外符合項目（查詢非本區常備庫存料號時也能直接看到官方未稅標價） -->
+                            <div v-if="engInvPriceOnlyMatches.length > 0" class="bg-amber-50/70 border border-amber-200 rounded-2xl p-3.5 space-y-2">
+                                <div class="text-xs font-black text-amber-900 flex items-center justify-between gap-2">
+                                    <span>🏷️ 零件價格冊符合項目（未在本區庫存清單，共 {{ engInvPriceOnlyMatches.length }} 筆）</span>
+                                    <span class="text-[10px] font-bold text-amber-700">未稅標價參考</span>
+                                </div>
+                                <div class="space-y-1.5">
+                                    <div v-for="pl in engInvPriceOnlyMatches.slice(0, 20)" :key="'plm_' + pl.id" class="bg-white rounded-xl border border-amber-200/80 px-3 py-2 flex items-center justify-between gap-2">
+                                        <div class="min-w-0 flex-1">
+                                            <div class="flex items-center gap-1.5 flex-wrap">
+                                                <span class="font-mono text-xs font-black text-[#0F1B44]">{{ pl.code }}</span>
+                                                <span class="text-[10px] font-bold bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded">{{ pl.brand || 'Rational 蒸烤箱' }}</span>
+                                                <button v-if="pl.replaceCode" type="button" @click="jumpToEngReplaceCode(pl.replaceCode)" class="text-[10px] font-black bg-rose-100 text-rose-700 px-1.5 py-0.5 rounded-full">🔄 改 {{ pl.replaceCode }}</button>
+                                            </div>
+                                            <div class="text-xs font-bold text-slate-700 truncate mt-0.5">{{ pl.name }}</div>
+                                        </div>
+                                        <div class="shrink-0 text-right">
+                                            <div class="text-xs font-black font-mono text-amber-800 bg-amber-50 border border-amber-200 px-2 py-1 rounded-lg">
+                                                {{ Number(pl.price) > 0 ? ('未稅 NT$ ' + Number(pl.price).toLocaleString()) : '未標價' }}
+                                            </div>
+                                        </div>
                                     </div>
                                 </div>
                             </div>
@@ -4154,6 +4183,53 @@ window.onerror = function(msg, url, line, col, error) {
                     }
                 };
 
+                // 零件價格冊對照表（整合全 6 大品牌 1,407 項未稅標價，自動忽略品牌前綴 / (T) / -・. / P・S 尾碼差異）
+                const engPriceLookupMaps = computed(() => {
+                    const strict = new Map();
+                    const base = new Map();
+                    (ewoPriceList.value || []).forEach(pl => {
+                        const pr = Number(pl.price) || 0;
+                        if (pr <= 0) return;
+                        const k1 = ewoNormSku(pl.code);
+                        const k2 = ewoNormSkuBase(pl.code);
+                        if (k1 && !strict.has(k1)) strict.set(k1, pr);
+                        if (k2 && !base.has(k2)) base.set(k2, pr);
+                    });
+                    return { strict, base };
+                });
+
+                const getEngPartPrice = (code) => {
+                    if (!code) return 0;
+                    const k1 = ewoNormSku(code);
+                    const k2 = ewoNormSkuBase(code);
+                    const { strict, base } = engPriceLookupMaps.value;
+                    return strict.get(k1) || strict.get(k2) || base.get(k2) || 0;
+                };
+
+                // 搜尋時同步從零件價格冊撈出「尚未建在本區庫存」但符合關鍵字的品項供查價
+                const engInvPriceOnlyMatches = computed(() => {
+                    const q = String(engInvQuery.value || '').trim().toLowerCase();
+                    if (!q || !ewoPriceList.value.length) return [];
+                    const tokens = q.split(/\s+/).filter(Boolean);
+                    const existingKeys = new Set();
+                    engFilteredInvItems.value.forEach(p => {
+                        const k1 = ewoNormSku(p.code);
+                        const k2 = ewoNormSkuBase(p.code);
+                        if (k1) existingKeys.add(k1);
+                        if (k2) existingKeys.add(k2);
+                    });
+                    return ewoPriceList.value.filter(pl => {
+                        const k1 = ewoNormSku(pl.code);
+                        const k2 = ewoNormSkuBase(pl.code);
+                        if ((k1 && existingKeys.has(k1)) || (k2 && existingKeys.has(k2))) return false;
+                        const hay = `${pl.code} ${k1} ${pl.name} ${pl.brand || ''} ${pl.replaceCode || ''}`.toLowerCase();
+                        return tokens.every(tk => {
+                            const tkN = tk.replace(/^[a-z]{2}-p-/, '').replace(/[\s\-_.]/g, '');
+                            return hay.includes(tk) || (tkN.length >= 2 && k1.toLowerCase().includes(tkN));
+                        });
+                    });
+                });
+
                 const openEngInventoryTab = () => {
                     if (!engInvWarehouse.value) {
                         engInvWarehouse.value = currentEngDefaultWarehouse.value || inferDefaultWarehouseForEngineer(currentEngineer.value);
@@ -4161,6 +4237,7 @@ window.onerror = function(msg, url, line, col, error) {
                     activeTab.value = 'inventory';
                     engInvLimit.value = 60;
                     fetchEngInventory(true);
+                    fetchEwoPriceList();
                 };
 
                 // ===== 📅 我的行程（獨立分頁：月曆格 ＋ 每週行程｜已完修＋報價雙軌紀錄） =====
@@ -4610,6 +4687,7 @@ window.onerror = function(msg, url, line, col, error) {
                     engInvItems, engInvCatalog, engInvWarehouse, currentEngDefaultWarehouse, engInvWarehouseOptions,
                     selectEngInvWarehouse, engInvWarehouseScopedItems, engInvLoading, engInvQuery, engInvCat, engInvInStockOnly, engInvLimit,
                     engInvCategories, engFilteredInvItems, engInvOtherRegionMatches,
+                    getEngPartPrice, engInvPriceOnlyMatches,
                     getEngReplaceCode, jumpToEngReplaceCode, getEngInvImage, getOtherWarehousesStock, jumpToWarehouseAndSku,
                     fetchEngInventory, openEngInventoryTab,
                     selectedTicket, editData, openTicketModal, closeTicketModal, saveTicketModal, onEditDetailsInput, onEditIssueInput,
