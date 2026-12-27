@@ -1164,10 +1164,19 @@ window.onerror = function(msg, url, line, col, error) {
                             </div>
                         </div>
 
-                        <!-- 提示說明 -->
+                        <!-- 提示說明與指定位置新增列 -->
                         <div class="bg-emerald-50/70 border border-emerald-200 rounded-xl px-3.5 py-2.5 text-xs text-emerald-900 flex flex-wrap items-center justify-between gap-2">
-                            <span>💡 已自動帶入本週行程共 <b>{{ wrRows.length }}</b> 筆（已填電子工單者會自動帶入起迄時間；其餘可直接手動補填時間與工單單號，系統自動暫存草稿）。</span>
-                            <button type="button" @click="addManualWrRow" class="bg-white hover:bg-emerald-100 text-emerald-800 border border-emerald-300 px-3 py-1 rounded-lg text-xs font-black shrink-0">➕ 手動新增一筆</button>
+                            <span>💡 已帶入 <b>{{ wrRows.length }}</b> 筆（填完日期或「到場時間」離開欄位即自動依日期＋時間由上而下排序，並自動暫存草稿）。</span>
+                            <div class="flex items-center gap-1.5 flex-wrap">
+                                <select v-model="wrInsertPos" class="bg-white border border-emerald-300 rounded-lg px-2 py-1 text-xs font-bold text-emerald-900">
+                                    <option value="end">插入最下方（第 {{ wrRows.length + 1 }} 列）</option>
+                                    <option value="0">插入最上方（第 1 列）</option>
+                                    <option v-for="(r, idx) in wrRows" :key="'ins_' + r._key" :value="String(idx + 1)">
+                                        插入第 {{ idx + 1 }} 列後（{{ fmtShortMD(r.date) }} {{ r.customer || '空白' }}）
+                                    </option>
+                                </select>
+                                <button type="button" @click="addManualWrRow()" class="bg-white hover:bg-emerald-100 text-emerald-800 border border-emerald-300 px-3 py-1 rounded-lg text-xs font-black shrink-0">➕ 手動新增一筆</button>
+                            </div>
                         </div>
 
                         <!-- 週報表明細編輯清單 -->
@@ -1179,11 +1188,12 @@ window.onerror = function(msg, url, line, col, error) {
                                 <div class="flex items-center justify-between gap-2 flex-wrap">
                                     <div class="flex items-center gap-1.5 flex-wrap">
                                         <span class="w-6 h-6 rounded-lg bg-amber-100 text-amber-900 text-xs font-black flex items-center justify-center">{{ rIdx + 1 }}</span>
-                                        <input type="date" v-model="row.date" @change="persistWrDraft" class="border border-slate-200 rounded-lg px-2 py-1 text-xs font-black text-[#0F1B44] bg-slate-50" />
+                                        <input type="date" v-model="row.date" @change="onWrDateTimeBlur()" class="border border-slate-200 rounded-lg px-2 py-1 text-xs font-black text-[#0F1B44] bg-slate-50" />
                                         <span class="text-xs font-black text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md">週{{ getWeekdaySingleChar(row.date) }}</span>
                                         <span v-if="row.fromEwo" class="text-[10px] font-black bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-full">⚡ 電子工單自動帶時間</span>
                                     </div>
                                     <div class="flex items-center gap-1">
+                                        <button type="button" @click="addManualWrRow(rIdx + 1, row.date)" class="px-2 h-7 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-black" title="在此列下方插入一筆新行程">➕ 插入</button>
                                         <button type="button" @click="moveWrRow(rIdx, -1)" :disabled="rIdx === 0" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-30 text-xs font-black">↑</button>
                                         <button type="button" @click="moveWrRow(rIdx, 1)" :disabled="rIdx === wrRows.length - 1" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-30 text-xs font-black">↓</button>
                                         <button type="button" @click="removeWrRow(rIdx)" class="w-7 h-7 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-black">✕</button>
@@ -1219,12 +1229,12 @@ window.onerror = function(msg, url, line, col, error) {
                                         <input type="text" v-model="row.workOrderNo" @input="persistWrDraft" placeholder="紙本或系統單號" class="input-style py-1.5 text-xs font-mono font-bold" />
                                     </div>
                                     <div class="sm:col-span-3">
-                                        <label class="block text-[10px] font-bold text-emerald-700">⏱ 到場時間 (起)</label>
-                                        <input type="text" v-model="row.startTime" @input="persistWrDraft" placeholder="例：09:30" class="input-style py-1.5 text-xs font-mono font-black bg-emerald-50/30 border-emerald-200" />
+                                        <label class="block text-[10px] font-bold text-emerald-700">⏱ 到場時間 (起)（填完自動排序）</label>
+                                        <input type="text" v-model="row.startTime" @input="persistWrDraft" @blur="onWrDateTimeBlur(row, 'startTime')" @keyup.enter="onWrDateTimeBlur(row, 'startTime')" placeholder="例：09:30" class="input-style py-1.5 text-xs font-mono font-black bg-emerald-50/30 border-emerald-200" />
                                     </div>
                                     <div class="sm:col-span-3">
                                         <label class="block text-[10px] font-bold text-emerald-700">⏱ 完修時間 (迄)</label>
-                                        <input type="text" v-model="row.endTime" @input="persistWrDraft" placeholder="例：10:15" class="input-style py-1.5 text-xs font-mono font-black bg-emerald-50/30 border-emerald-200" />
+                                        <input type="text" v-model="row.endTime" @input="persistWrDraft" @blur="normalizeWrTimeField(row, 'endTime')" placeholder="例：10:15" class="input-style py-1.5 text-xs font-mono font-black bg-emerald-50/30 border-emerald-200" />
                                     </div>
                                     <div class="col-span-2 sm:col-span-6">
                                         <label class="block text-[10px] font-bold text-slate-400">其他說明（選填）</label>
@@ -4727,8 +4737,46 @@ window.onerror = function(msg, url, line, col, error) {
 
                 const wrWeekStart = ref(getPrevMondayIso());
                 const wrRows = ref([]);
+                const wrInsertPos = ref('end');
                 const isWrExporting = ref(false);
                 const wrExportStatus = ref('');
+
+                const parseTimeToMinutes = (t) => {
+                    const s = String(t || '').trim().replace(/：/g, ':');
+                    if (!s) return 9999;
+                    let m = s.match(/^(\d{1,2}):(\d{2})$/);
+                    if (m) return Number(m[1]) * 60 + Number(m[2]);
+                    m = s.match(/^(\d{1,2})(\d{2})$/);
+                    if (m) return Number(m[1]) * 60 + Number(m[2]);
+                    return 9999;
+                };
+
+                const normalizeWrTimeField = (row, field) => {
+                    if (!row || !field) return;
+                    const s = String(row[field] || '').trim().replace(/：/g, ':');
+                    if (!s) return;
+                    let m = s.match(/^(\d{1,2}):(\d{2})$/);
+                    if (m) {
+                        row[field] = `${pad2Num(Number(m[1]))}:${m[2]}`;
+                    } else if ((m = s.match(/^(\d{1,2})(\d{2})$/))) {
+                        row[field] = `${pad2Num(Number(m[1]))}:${m[2]}`;
+                    }
+                    persistWrDraft();
+                };
+
+                const sortWrRowsByDateTime = () => {
+                    wrRows.value = wrRows.value.slice().sort((a, b) => {
+                        const dCmp = String(a.date || '9999-99-99').localeCompare(String(b.date || '9999-99-99'));
+                        if (dCmp !== 0) return dCmp;
+                        return parseTimeToMinutes(a.startTime) - parseTimeToMinutes(b.startTime);
+                    });
+                    persistWrDraft();
+                };
+
+                const onWrDateTimeBlur = (row, field) => {
+                    if (row && field) normalizeWrTimeField(row, field);
+                    sortWrRowsByDateTime();
+                };
                 const wrMeta = reactive({
                     regionTitle: '高雄地區',
                     baseOffice: '高雄分公司',
@@ -4855,10 +4903,21 @@ window.onerror = function(msg, url, line, col, error) {
                     reloadWrRowsFromSchedule(false);
                 };
 
-                const addManualWrRow = () => {
-                    wrRows.value.push({
+                const addManualWrRow = (explicitIndex = null, inheritDate = '') => {
+                    let insertIdx = wrRows.value.length;
+                    if (typeof explicitIndex === 'number' && !isNaN(explicitIndex)) {
+                        insertIdx = Math.max(0, Math.min(wrRows.value.length, explicitIndex));
+                    } else if (wrInsertPos.value !== 'end') {
+                        const parsedIdx = Number(wrInsertPos.value);
+                        if (!isNaN(parsedIdx)) insertIdx = Math.max(0, Math.min(wrRows.value.length, parsedIdx));
+                    }
+                    const refDate = inheritDate
+                        || (insertIdx > 0 && wrRows.value[insertIdx - 1] && wrRows.value[insertIdx - 1].date)
+                        || (wrRows.value[insertIdx] && wrRows.value[insertIdx].date)
+                        || wrWeekStart.value;
+                    wrRows.value.splice(insertIdx, 0, {
                         _key: `manual_${Date.now()}_${Math.random()}`,
-                        date: wrWeekStart.value,
+                        date: refDate,
                         assignFrom: '叫修',
                         workContent: '蒸烤箱',
                         startTime: '',
@@ -5415,7 +5474,8 @@ window.onerror = function(msg, url, line, col, error) {
                     myScheduleEntries, scheduleMonthCells, scheduleMonthStats, scheduleSelectedDayEntries,
                     scheduleWeekDays, scheduleWeekLabel, copyWeeklyScheduleText,
                     showQuoteDateModal, quoteDateTarget, quoteDateInput, openQuoteDateModal, closeQuoteDateModal, saveQuoteDateModal,
-                    wrWeekStart, wrRows, isWrExporting, wrExportStatus, wrMeta, wrWeekRangeLabel,
+                    wrWeekStart, wrRows, wrInsertPos, isWrExporting, wrExportStatus, wrMeta, wrWeekRangeLabel,
+                    fmtShortMD, normalizeWrTimeField, sortWrRowsByDateTime, onWrDateTimeBlur,
                     saveWrMetaLocal, getWeekdaySingleChar, openWeeklyReportMode, shiftWrWeek,
                     loadLastWeekForReport, loadThisWeekForReport, reloadWrRowsFromSchedule,
                     addManualWrRow, removeWrRow, moveWrRow, persistWrDraft, exportWeeklyReportExcel
