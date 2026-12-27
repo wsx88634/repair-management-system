@@ -76,6 +76,7 @@
                     <div><span class="font-bold text-slate-500">客戶名稱：</span><b class="text-slate-800">{{ submittedResult.customer }}</b></div>
                     <div v-if="submittedResult.taxId"><span class="font-bold text-slate-500">統一編號：</span><span class="font-mono text-slate-800">{{ submittedResult.taxId }}</span></div>
                     <div><span class="font-bold text-slate-500">聯絡窗口：</span><span class="text-slate-800">{{ submittedResult.contactName }}（{{ submittedResult.phone }}）</span></div>
+                    <div v-if="submittedResult.address"><span class="font-bold text-slate-500">客戶地址：</span><span class="text-slate-800">{{ submittedResult.address }}</span></div>
                     <div><span class="font-bold text-slate-500">設備機型：</span><b class="text-slate-800">{{ submittedResult.model }}</b></div>
                     <div v-if="submittedResult.serialNumber"><span class="font-bold text-slate-500">設備序號：</span><span class="font-mono text-slate-800">{{ submittedResult.serialNumber }}</span></div>
                     <div><span class="font-bold text-slate-500">故障問題：</span><span class="text-slate-800 whitespace-pre-line">{{ submittedResult.issue }}</span></div>
@@ -126,6 +127,12 @@
                 </div>
             </div>
 
+            <!-- 2-2. 客戶地址 -->
+            <div>
+                <label class="label-style">📍 客戶地址</label>
+                <input type="text" v-model="form.address" placeholder="例如：高雄市前鎮區中華五路 789 號（供工程師導航到場）" class="input-style font-medium" />
+            </div>
+
             <!-- 3. 設備序號（輸入自動帶入機型） & 機型 -->
             <div class="bg-sky-50/60 border border-sky-200/80 rounded-2xl p-3.5 space-y-3">
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -162,10 +169,10 @@
                 <textarea v-model="form.issue" required rows="3" placeholder="請簡述設備異常現象、螢幕錯誤代碼（例：Service 25、無法加熱、門關不緊...）" class="input-style font-medium"></textarea>
             </div>
 
-            <!-- 5. 備註 / 地址 -->
+            <!-- 5. 備註 -->
             <div>
-                <label class="label-style">📝 備註 / 門市地址（選填）</label>
-                <textarea v-model="form.note" rows="2" placeholder="可補充門市地址、方便到場時段、保固狀態或其他提醒事項..." class="input-style"></textarea>
+                <label class="label-style">📝 備註（選填）</label>
+                <textarea v-model="form.note" rows="2" placeholder="可補充方便到場時段、保固狀態或其他提醒事項..." class="input-style"></textarea>
             </div>
 
             <!-- 6. 現場故障照片上傳（選填，最多 5 張） -->
@@ -384,6 +391,7 @@
                             taxId: payload.taxId,
                             contactName: payload.contactName,
                             phone: payload.phone,
+                            address: payload.address,
                             serialNumber: payload.serialNumber,
                             model: payload.model,
                             issue: payload.issue,
@@ -430,7 +438,6 @@
                                 form.phone = eq.phone || '';
                                 form.address = eq.address || '';
                                 form.model = eq.model || inferLocalModel(sn);
-                                if (eq.address) form.note = `地址：${eq.address}`;
                                 qrLoadedBanner.value = eq.customer
                                     ? `已透過設備專屬 QR 碼自動帶入「${eq.customer}」機台資料（若聯絡人或資料有異動可直接修改）`
                                     : `已透過設備 QR 碼帶入序號 ${sn}，請補填客戶與聯絡資訊後送出！`;
