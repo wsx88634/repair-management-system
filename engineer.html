@@ -5061,93 +5061,171 @@ window.onerror = function(msg, url, line, col, error) {
                         });
                         const sortedDates = Array.from(byDateMap.keys()).sort();
 
-                        // ===== 工作表 2：工作日誌 =====
+                        // ===== 工作表 2：工作日誌（1:1 還原原範本 32 欄 A~AF，每列橫向排 3 筆：1-2-3 / 4-5-6 / 7-8-9） =====
                         const ws2 = wb.addWorksheet('工作日誌');
                         ws2.columns = [
-                            { width: 6 }, { width: 5 }, { width: 5 }, { width: 6 }, { width: 6 },
-                            { width: 4 }, { width: 10 }, { width: 10 }, { width: 6 }, { width: 6 },
-                            { width: 6 }, { width: 6 }, { width: 6 }, { width: 6 }, { width: 4 }, { width: 18 }
+                            { width: 5 }, { width: 4 }, { width: 4 }, { width: 6 }, { width: 5 },
+                            // Slot 1 (F..N: 9 cols)
+                            { width: 3.5 }, { width: 7.5 }, { width: 7.5 }, { width: 4.5 }, { width: 4.5 }, { width: 4.5 }, { width: 4.5 }, { width: 4.5 }, { width: 4.5 },
+                            // Slot 2 (O..W: 9 cols)
+                            { width: 3.5 }, { width: 7.5 }, { width: 7.5 }, { width: 4.5 }, { width: 4.5 }, { width: 4.5 }, { width: 4.5 }, { width: 4.5 }, { width: 4.5 },
+                            // Slot 3 (X..AF: 9 cols)
+                            { width: 3.5 }, { width: 7.5 }, { width: 7.5 }, { width: 4.5 }, { width: 4.5 }, { width: 4.5 }, { width: 4.5 }, { width: 4.5 }, { width: 4.5 }
                         ];
+
+                        // 第 1 列：標題 ＋ 年份 ＋ 週數
                         ws2.mergeCells('A1:P1');
                         ws2.getCell('A1').value = '立智傑國際股份有限公司_工程師工作日誌';
                         ws2.getCell('A1').font = { name: '新細明體', size: 14, bold: true };
-                        ws2.getCell('A1').alignment = { horizontal: 'center', vertical: 'middle' };
+                        ws2.getCell('A1').alignment = { horizontal: 'left', vertical: 'middle' };
+                        ws2.mergeCells('Q1:R1'); ws2.getCell('Q1').value = '年份：';
+                        ws2.getCell('Q1').font = { name: '新細明體', size: 11, bold: true };
+                        ws2.getCell('Q1').alignment = { horizontal: 'right', vertical: 'middle' };
+                        ws2.mergeCells('S1:U1'); ws2.getCell('S1').value = Number(wrWeekStart.value.slice(0, 4)) || new Date().getFullYear();
+                        ws2.getCell('S1').font = { name: '新細明體', size: 12, bold: true };
+                        ws2.getCell('S1').alignment = { horizontal: 'center', vertical: 'middle' };
+                        ws2.getCell('S1').border = thinBorder;
+                        ws2.mergeCells('V1:W1'); ws2.getCell('V1').value = '週數：';
+                        ws2.getCell('V1').font = { name: '新細明體', size: 11, bold: true };
+                        ws2.getCell('V1').alignment = { horizontal: 'right', vertical: 'middle' };
+                        ws2.mergeCells('X1:Z1'); ws2.getCell('X1').value = wrMeta.weekNum ? `第${wrMeta.weekNum}週` : '';
+                        ws2.getCell('X1').font = { name: '新細明體', size: 11, bold: true };
+                        ws2.getCell('X1').alignment = { horizontal: 'center', vertical: 'middle' };
                         ws2.getRow(1).height = 24;
 
+                        // 第 2-3 列：工程師姓名 / 員工編號 / 組別 / 直屬主管
                         ws2.mergeCells('A2:D3'); ws2.getCell('A2').value = '工程師姓名：';
                         ws2.mergeCells('E2:J3'); ws2.getCell('E2').value = engShort;
                         ws2.mergeCells('K2:M3'); ws2.getCell('K2').value = '員工編號：';
-                        ws2.mergeCells('N2:P3'); ws2.getCell('N2').value = '';
-                        ['A2', 'E2', 'K2', 'N2'].forEach(addr => {
+                        ws2.mergeCells('N2:Q3'); ws2.getCell('N2').value = '';
+                        ws2.mergeCells('R2:S3'); ws2.getCell('R2').value = '組別：';
+                        ws2.mergeCells('T2:W3'); ws2.getCell('T2').value = '工程部';
+                        ws2.mergeCells('X2:Z3'); ws2.getCell('X2').value = '直屬主管：';
+                        ws2.mergeCells('AA2:AF3'); ws2.getCell('AA2').value = '';
+                        ['A2', 'E2', 'K2', 'N2', 'R2', 'T2', 'X2', 'AA2'].forEach(addr => {
                             const c = ws2.getCell(addr);
-                            c.font = { name: '新細明體', size: 11, bold: true };
+                            c.font = { name: '新細明體', size: 11, bold: addr === 'A2' || addr === 'K2' || addr === 'R2' || addr === 'X2' };
                             c.alignment = { horizontal: 'center', vertical: 'middle' };
                         });
 
+                        // 第 4 列：維修保養紀錄
+                        ws2.mergeCells('F4:AF4');
+                        ws2.getCell('F4').value = '維修保養紀錄';
+                        ws2.getCell('F4').font = { name: '新細明體', size: 11, bold: true };
+                        ws2.getCell('F4').alignment = { horizontal: 'center', vertical: 'middle' };
+                        for (let c = 6; c <= 32; c++) ws2.getCell(4, c).border = thinBorder;
+                        ws2.getRow(4).height = 20;
+
                         let curRow2 = 5;
+                        const slotCols = [6, 15, 24]; // F, O, X
                         sortedDates.forEach((dt, dIdx) => {
                             const dayItems = byDateMap.get(dt) || [];
                             const dm = dt.match(/^(\d{4})-(\d{2})-(\d{2})$/);
                             const mNum = dm ? Number(dm[2]) : '';
                             const dNum = dm ? Number(dm[3]) : '';
+                            const numBandRows = Math.max(2, Math.ceil(dayItems.length / 3)); // 至少 2 排 (1~6)，超過 6 筆自動擴為 3 排 (1~9)
 
-                            // 表頭列
-                            ws2.getCell(curRow2, 1).value = '項次';
-                            ws2.getCell(curRow2, 2).value = '月';
-                            ws2.getCell(curRow2, 3).value = '日';
-                            ws2.getCell(curRow2, 4).value = '星期';
-                            ws2.getCell(curRow2, 5).value = '加班';
-                            ws2.getCell(curRow2, 6).value = '序';
-                            ws2.mergeCells(curRow2, 7, curRow2, 8); ws2.getCell(curRow2, 7).value = '客戶名稱';
-                            ws2.mergeCells(curRow2, 9, curRow2, 10); ws2.getCell(curRow2, 9).value = '地點';
-                            ws2.mergeCells(curRow2, 11, curRow2, 12); ws2.getCell(curRow2, 11).value = '到達時間';
-                            ws2.mergeCells(curRow2, 13, curRow2, 14); ws2.getCell(curRow2, 13).value = '完修時間';
-                            ws2.mergeCells(curRow2, 15, curRow2, 16); ws2.getCell(curRow2, 15).value = '工作內容 / 單號';
-                            for (let c = 1; c <= 16; c++) {
-                                const cell = ws2.getCell(curRow2, c);
+                            // 左側 A~E 表頭列（只在該日第 1 排上方）
+                            const dayHeaderRow = curRow2;
+                            ['項次', '月', '日', '星期', '加班'].forEach((lbl, idx) => {
+                                const cell = ws2.getCell(dayHeaderRow, idx + 1);
+                                cell.value = lbl;
                                 cell.font = { name: '新細明體', size: 10, bold: true };
                                 cell.alignment = { horizontal: 'center', vertical: 'middle' };
-                                cell.fill = yellowFill;
                                 cell.border = thinBorder;
-                            }
-                            curRow2++;
+                            });
 
-                            const startDataR = curRow2;
-                            const slotCount = Math.max(3, dayItems.length);
-                            for (let s = 0; s < slotCount; s++) {
-                                const it = dayItems[s];
-                                ws2.getCell(curRow2, 6).value = s + 1;
-                                ws2.mergeCells(curRow2, 7, curRow2, 8); ws2.getCell(curRow2, 7).value = it ? it.customer : '';
-                                ws2.mergeCells(curRow2, 9, curRow2, 10); ws2.getCell(curRow2, 9).value = it ? it.location : '';
-                                ws2.mergeCells(curRow2, 11, curRow2, 12); ws2.getCell(curRow2, 11).value = it ? it.startTime : '';
-                                ws2.mergeCells(curRow2, 13, curRow2, 14); ws2.getCell(curRow2, 13).value = it ? it.endTime : '';
-                                ws2.mergeCells(curRow2, 15, curRow2, 16); ws2.getCell(curRow2, 15).value = it ? `${it.workContent || ''}${it.workOrderNo ? ' #' + it.workOrderNo : ''}` : '';
-                                for (let c = 1; c <= 16; c++) {
-                                    const cell = ws2.getCell(curRow2, c);
-                                    cell.font = baseFont;
-                                    cell.alignment = { horizontal: 'center', vertical: 'middle' };
-                                    cell.border = thinBorder;
-                                    if (it && c >= 7) cell.fill = peachFill;
+                            const dayDataStartRow = curRow2 + 1;
+                            for (let b = 0; b < numBandRows; b++) {
+                                const hdrR = curRow2;
+                                const valR = curRow2 + 1;
+                                ws2.getRow(hdrR).height = 19;
+                                ws2.getRow(valR).height = 24;
+
+                                for (let s = 0; s < 3; s++) {
+                                    const slotNum = b * 3 + s + 1;
+                                    const item = dayItems[slotNum - 1] || null;
+                                    const baseC = slotCols[s];
+
+                                    // 槽位序號直向合併 2 列
+                                    ws2.mergeCells(hdrR, baseC, valR, baseC);
+                                    const numCell = ws2.getCell(hdrR, baseC);
+                                    numCell.value = slotNum;
+                                    numCell.font = { name: '新細明體', size: 10, bold: true };
+                                    numCell.alignment = { horizontal: 'center', vertical: 'middle' };
+                                    numCell.border = thinBorder;
+                                    ws2.getCell(valR, baseC).border = thinBorder;
+
+                                    // 標題列：客戶名稱 / 地點 / 到達時間 / 完修時間
+                                    const subHeaders = [
+                                        [baseC + 1, baseC + 2, '客戶名稱'],
+                                        [baseC + 3, baseC + 4, '地點'],
+                                        [baseC + 5, baseC + 6, '到達時間'],
+                                        [baseC + 7, baseC + 8, '完修時間']
+                                    ];
+                                    subHeaders.forEach(([c1, c2, text]) => {
+                                        ws2.mergeCells(hdrR, c1, hdrR, c2);
+                                        const hc = ws2.getCell(hdrR, c1);
+                                        hc.value = text;
+                                        hc.font = { name: '新細明體', size: 9.5 };
+                                        hc.alignment = { horizontal: 'center', vertical: 'middle' };
+                                        ws2.getCell(hdrR, c1).border = thinBorder;
+                                        ws2.getCell(hdrR, c2).border = thinBorder;
+                                    });
+
+                                    // 資料列
+                                    const subVals = [
+                                        [baseC + 1, baseC + 2, item ? item.customer : ''],
+                                        [baseC + 3, baseC + 4, item ? item.location : ''],
+                                        [baseC + 5, baseC + 6, item ? item.startTime : ''],
+                                        [baseC + 7, baseC + 8, item ? item.endTime : '']
+                                    ];
+                                    subVals.forEach(([c1, c2, val]) => {
+                                        ws2.mergeCells(valR, c1, valR, c2);
+                                        const vc = ws2.getCell(valR, c1);
+                                        vc.value = val;
+                                        vc.font = { name: '新細明體', size: 10 };
+                                        vc.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+                                        ws2.getCell(valR, c1).border = thinBorder;
+                                        ws2.getCell(valR, c2).border = thinBorder;
+                                        if (item) {
+                                            ws2.getCell(valR, c1).fill = peachFill;
+                                            ws2.getCell(valR, c2).fill = peachFill;
+                                        }
+                                    });
                                 }
-                                curRow2++;
+                                curRow2 += 2;
                             }
-                            const endDataR = curRow2 - 1;
-                            if (endDataR > startDataR) {
-                                for (let c = 1; c <= 5; c++) ws2.mergeCells(startDataR, c, endDataR, c);
-                            }
-                            ws2.getCell(startDataR, 1).value = dIdx + 1;
-                            ws2.getCell(startDataR, 2).value = mNum;
-                            ws2.getCell(startDataR, 3).value = dNum;
-                            ws2.getCell(startDataR, 4).value = getWeekdayEnShort(dt);
 
-                            ws2.mergeCells(curRow2, 1, curRow2, 2); ws2.getCell(curRow2, 1).value = '說明：';
-                            ws2.mergeCells(curRow2, 3, curRow2, 16); ws2.getCell(curRow2, 3).value = '○_專案行程；○_保養行程；●_維修行程；○特殊行程：_______________';
-                            for (let c = 1; c <= 16; c++) {
-                                const cell = ws2.getCell(curRow2, c);
-                                cell.font = { name: '新細明體', size: 10 };
-                                cell.border = thinBorder;
+                            // 合併左側 A~E 資料區（從 dayDataStartRow 到 curRow2 - 1）
+                            const dayDataEndRow = curRow2 - 1;
+                            const leftVals = [dIdx + 1, mNum, dNum, `週${getWeekdaySingleChar(dt)}`, ''];
+                            for (let c = 1; c <= 5; c++) {
+                                if (dayDataEndRow > dayDataStartRow) {
+                                    ws2.mergeCells(dayDataStartRow, c, dayDataEndRow, c);
+                                }
+                                const lc = ws2.getCell(dayDataStartRow, c);
+                                lc.value = leftVals[c - 1];
+                                lc.font = { name: '新細明體', size: 10 };
+                                lc.alignment = { horizontal: 'center', vertical: 'middle' };
+                                for (let rr = dayDataStartRow; rr <= dayDataEndRow; rr++) {
+                                    ws2.getCell(rr, c).border = thinBorder;
+                                }
                             }
-                            curRow2 += 2;
+
+                            // 底部說明列
+                            ws2.getRow(curRow2).height = 20;
+                            ws2.mergeCells(curRow2, 1, curRow2, 2);
+                            ws2.getCell(curRow2, 1).value = '說明：';
+                            ws2.getCell(curRow2, 1).alignment = { horizontal: 'center', vertical: 'middle' };
+                            ws2.mergeCells(curRow2, 3, curRow2, 32);
+                            ws2.getCell(curRow2, 3).value = '○_專案行程；○_保養行程；●_維修行程；○特殊行程：_______________';
+                            ws2.getCell(curRow2, 3).alignment = { horizontal: 'left', vertical: 'middle' };
+                            for (let c = 1; c <= 32; c++) {
+                                ws2.getCell(curRow2, c).font = { name: '新細明體', size: 10 };
+                                ws2.getCell(curRow2, c).border = thinBorder;
+                            }
+                            curRow2 += 2; // 空 1 列分隔下一天
                         });
 
                         // ===== 工作表 3：車輛里程表 =====
