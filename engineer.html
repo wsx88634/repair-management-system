@@ -4963,7 +4963,7 @@ window.onerror = function(msg, url, line, col, error) {
                             right: { style: 'thin', color: { argb: 'FF000000' } }
                         };
                         const yellowFill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFF99' } };
-                        const peachFill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFCC99' } };
+                        const peachFill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFDE9D9' } }; // Excel 橙色, 輔色 6, 較淺 80%
                         const cyanFill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF00FFFF' } };
                         const baseFont = { name: '新細明體', size: 11 };
 
@@ -5117,6 +5117,7 @@ window.onerror = function(msg, url, line, col, error) {
                         ws2.getRow(4).height = 20;
 
                         let curRow2 = 5;
+                        const ws2ValueRows = new Set();
                         const slotCols = [6, 15, 24]; // F, O, X
                         sortedDates.forEach((dt, dIdx) => {
                             const dayItems = byDateMap.get(dt) || [];
@@ -5139,8 +5140,9 @@ window.onerror = function(msg, url, line, col, error) {
                             for (let b = 0; b < numBandRows; b++) {
                                 const hdrR = curRow2;
                                 const valR = curRow2 + 1;
-                                ws2.getRow(hdrR).height = 19;
-                                ws2.getRow(valR).height = 24;
+                                ws2ValueRows.add(valR);
+                                ws2.getRow(hdrR).height = 20;
+                                ws2.getRow(valR).height = 45;
 
                                 for (let s = 0; s < 3; s++) {
                                     const slotNum = b * 3 + s + 1;
@@ -5252,6 +5254,7 @@ window.onerror = function(msg, url, line, col, error) {
                         ws3.mergeCells('N4:O5'); ws3.getCell('N4').value = '頁數：';
 
                         let curRow3 = 6;
+                        const ws3ValueRows = new Set();
                         sortedDates.forEach((dt, dIdx) => {
                             const dayItems = byDateMap.get(dt) || [];
                             const dm = dt.match(/^(\d{4})-(\d{2})-(\d{2})$/);
@@ -5294,6 +5297,7 @@ window.onerror = function(msg, url, line, col, error) {
                             const blockStart = curRow3;
                             const legRows = Math.max(4, legs.length);
                             for (let i = 0; i < legRows; i++) {
+                                ws3ValueRows.add(curRow3);
                                 const lg = legs[i];
                                 ws3.mergeCells(curRow3, 6, curRow3, 7); ws3.getCell(curRow3, 6).value = lg ? lg.depTime : '';
                                 ws3.mergeCells(curRow3, 8, curRow3, 9); ws3.getCell(curRow3, 8).value = lg ? lg.depLoc : '';
@@ -5445,7 +5449,9 @@ window.onerror = function(msg, url, line, col, error) {
                                         }
                                     }
                                 });
-                                const baseH = rNum === 1 ? 28 : 24;
+                                let baseH = rNum === 1 ? 28 : 24;
+                                if (wsIdx === 1 && ws2ValueRows.has(rNum)) baseH = 45;
+                                else if (wsIdx === 2 && ws3ValueRows.has(rNum)) baseH = 30;
                                 row.height = Math.max(baseH, maxLinesInRow * 20 + 6);
                             });
 
