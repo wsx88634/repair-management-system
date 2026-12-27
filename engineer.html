@@ -5373,15 +5373,84 @@ window.onerror = function(msg, url, line, col, error) {
                             }
                         }
 
-                        // 統一規範全 4 張工作表字型：一律標楷體，僅第 1 列為 14pt 粗體，其餘一律 12pt 不加粗
-                        wb.worksheets.forEach(ws => {
-                            ws.eachRow({ includeEmpty: false }, (row, rowNumber) => {
-                                row.eachCell({ includeEmpty: true }, (cell) => {
-                                    const keepColor = cell.font && cell.font.color ? { color: cell.font.color } : {};
-                                    cell.font = rowNumber === 1
-                                        ? { name: '標楷體', size: 14, bold: true, ...keepColor }
-                                        : { name: '標楷體', size: 12, bold: false, ...keepColor };
+                        // ===== 全活頁簿統一排版：全部標楷體、僅第 1 列 14pt 粗體、其餘一律 12pt 不粗體，並自動計算欄寬與列高避免任何文字被裁切 =====
+                        const measureVisualWidth = (val) => {
+                            const s = String(val === null || val === undefined ? '' : val);
+                            let w = 0;
+                            for (const ch of s) {
+                                w += /[\u3000-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF]/.test(ch) ? 2.35 : 1.25;
+                            }
+                            return w;
+                        };
+                        [ws1, ws2, ws3, ws4].forEach((ws, wsIdx) => {
+                            // 記錄每個工作表各欄最小安全寬度（專為 12pt 標楷體優化）
+                            const minWidthsBySheet = [
+                                [7, 10, 7, 16, 16, 11, 11, 28, 12, 12, 12, 12, 22, 13], // ws1 工作週報表_日期
+                                [
+                                    7, 5.5, 5.5, 8, 7,
+                                    4.5, 11, 11, 6, 6, 6, 6, 6, 6,
+                                    4.5, 11, 11, 6, 6, 6, 6, 6, 6,
+                                    4.5, 11, 11, 6, 6, 6, 6, 6, 6
+                                ], // ws2 工作日誌 (A~AF 32欄)
+                                [7, 8, 5.5, 5.5, 8, 7, 7, 13, 13, 8, 8, 7, 7, 13, 13, 13], // ws3 車輛里程表
+                                [7, 24, 38, 14, 14, 14, 14, 14, 24] // ws4 重要工作事項暨市場情報
+                            ];
+                            const colWidths = (minWidthsBySheet[wsIdx] || []).slice();
+
+                            // 建立合併儲存格查表（避免長標題把單一欄撐爆，改以均分跨欄寬度檢查）
+                            const mergeSpanMap = new Map();
+                            (ws.model && ws.model.merges ? ws.model.merges : []).forEach(ref => {
+                                const m = String(ref).match(/^([A-Z]+)(\d+):([A-Z]+)(\d+)$/);
+                                if (!m) return;
+                                const colToNum = (s) => s.split('').reduce((acc, ch) => acc * 26 + (ch.charCodeAt(0) - 64), 0);
+                                const c1 = colToNum(m[1]), r1 = Number(m[2]), c2 = colToNum(m[3]), r2 = Number(m[4]);
+                                mergeSpanMap.set(`${r1}_${c1}`, { c1, c2, r1, r2, cols: c2 - c1 + 1 });
+                            });
+
+                            ws.eachRow({ includeEmpty: true }, (row, rNum) => {
+                                let maxLinesInRow = 1;
+                                row.eachCell({ includeEmpty: true }, (cell, cNum) => {
+                                    const oldColor = cell.font && cell.font.color ? cell.font.color : undefined;
+                                    cell.font = {
+                                        name: '標楷體',
+                                        size: rNum === 1 ? 14 : 12,
+                                        bold: rNum === 1,
+                                        ...(oldColor ? { color: oldColor } : {})
+                                    };
+                                    const valStr = cell.value === null || cell.value === undefined ? '' : String(cell.value);
+                                    if (!valStr) return;
+                                    // 僅計算主格（略過被合併之從屬格）
+                                    if (cell.isMerged && cell.master && cell.master !== cell) return;
+                                    const span = mergeSpanMap.get(`${rNum}_${cNum}`);
+                                    const neededW = measureVisualWidth(valStr) + 2.5;
+                                    if (!span || span.cols === 1) {
+                                        if (cNum - 1 < colWidths.length && neededW > colWidths[cNum - 1]) {
+                                            colWidths[cNum - 1] = Math.min(40, Math.ceil(neededW));
+                                        }
+                                    } else if (rNum > 3 && span.cols <= 4) {
+                                        let curSpanW = 0;
+                                        for (let cc = span.c1; cc <= span.c2; cc++) curSpanW += (colWidths[cc - 1] || 8);
+                                        if (neededW > curSpanW) {
+                                            // 若寬度不足，優先微調加大跨欄寬度，仍超長則自動換行增高
+                                            const extraEach = Math.min(4, Math.ceil((neededW - curSpanW) / span.cols));
+                                            for (let cc = span.c1; cc <= span.c2; cc++) {
+                                                colWidths[cc - 1] = (colWidths[cc - 1] || 8) + extraEach;
+                                            }
+                                            let newSpanW = 0;
+                                            for (let cc = span.c1; cc <= span.c2; cc++) newSpanW += (colWidths[cc - 1] || 8);
+                                            if (neededW > newSpanW) {
+                                                cell.alignment = { ...(cell.alignment || {}), wrapText: true };
+                                                maxLinesInRow = Math.max(maxLinesInRow, Math.ceil(neededW / Math.max(10, newSpanW)));
+                                            }
+                                        }
+                                    }
                                 });
+                                const baseH = rNum === 1 ? 28 : 24;
+                                row.height = Math.max(baseH, maxLinesInRow * 20 + 6);
+                            });
+
+                            colWidths.forEach((w, idx) => {
+                                ws.getColumn(idx + 1).width = w;
                             });
                         });
 
