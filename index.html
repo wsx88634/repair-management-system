@@ -28,10 +28,11 @@
     <!-- Chart.js 工程師績效分析圖表 -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 
-    <!-- SheetJS (Excel 匯入解析) & ExcelJS (保留原範本格式輸出報價單) & jsPDF (PDF 匯出) -->
+    <!-- SheetJS (Excel 匯入解析) & ExcelJS (保留原範本格式輸出報價單) & jsPDF (PDF 匯出) & QRCode.js -->
     <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
 
     <!-- 所有庫存與單據資料皆透過 GAS 後端權限驗證後安全載入，網站不殘留公開種子檔 -->
 
@@ -374,6 +375,14 @@ window.onerror = function(msg, url, line, col, error) {
                         <span class="flex items-center gap-2.5 whitespace-nowrap">
                             <l-icon name="globe" class="w-4 h-4 text-[#0082C3]"></l-icon>
                             <span>客戶群組查詢設定</span>
+                        </span>
+                        <l-icon name="chevron-right" class="w-4 h-4 text-slate-400 group-hover:translate-x-0.5 transition-transform"></l-icon>
+                    </button>
+
+                    <button @click="openEquipmentQrModal(); isSidebarOpen = false" class="w-full flex items-center justify-between bg-slate-100/90 hover:bg-emerald-50 text-slate-700 hover:text-emerald-800 border border-slate-200/90 hover:border-emerald-200 px-3.5 py-2.5 rounded-xl text-sm font-bold transition-all shadow-2xs active:scale-[0.99] group">
+                        <span class="flex items-center gap-2.5 whitespace-nowrap">
+                            <l-icon name="qr-code" class="w-4 h-4 text-emerald-600"></l-icon>
+                            <span>客戶報修 QR 碼管理</span>
                         </span>
                         <l-icon name="chevron-right" class="w-4 h-4 text-slate-400 group-hover:translate-x-0.5 transition-transform"></l-icon>
                     </button>
@@ -5309,6 +5318,150 @@ window.onerror = function(msg, url, line, col, error) {
                 </div>
             </template>
 
+        </div>
+
+        <!-- 🏷️ 客戶報修 QR 碼與設備序號管理 Modal（支援設備轉賣改客戶、原貼紙免重印） -->
+        <div v-if="showEquipmentQrModal" class="fixed inset-0 bg-slate-900/55 z-[60] flex items-center justify-center p-4 backdrop-blur-sm">
+            <div class="bg-white w-full max-w-4xl max-h-[90vh] rounded-3xl shadow-2xl border border-slate-200/80 overflow-hidden flex flex-col">
+                <div class="h-1.5 w-full bg-gradient-to-r from-[#F7E318] via-[#EE3B2B] to-[#009CE0] shrink-0"></div>
+                <div class="px-6 py-4 border-b border-slate-200/80 flex items-center justify-between gap-3 shrink-0">
+                    <div>
+                        <h3 class="text-lg font-black text-[#0F1B44] flex items-center gap-2">🏷️ 客戶線上報修與設備動態 QR 碼管理</h3>
+                        <p class="text-xs font-semibold text-slate-500 mt-0.5">QR 碼採動態序號綁定：若設備日後轉賣給新客戶，只需在此修改客戶名稱，機身原貼紙免重印即自動帶入新客戶！</p>
+                    </div>
+                    <button type="button" @click="showEquipmentQrModal = false" class="text-slate-400 hover:text-slate-700 p-1"><l-icon name="x" class="w-5 h-5"></l-icon></button>
+                </div>
+
+                <div class="p-6 overflow-y-auto space-y-5 flex-1">
+                    <!-- 通用免登入報修表單網址 -->
+                    <div class="bg-sky-50/70 border border-sky-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div class="min-w-0">
+                            <div class="text-xs font-black text-[#0F1B44]">🌐 客戶通用線上自助報修連結（可放進 LINE 圖文選單或轉傳給客戶）</div>
+                            <div class="font-mono text-xs text-[#0077B6] truncate mt-0.5">{{ publicReportBaseUrl }}</div>
+                        </div>
+                        <div class="flex items-center gap-2 shrink-0">
+                            <button type="button" @click="copyTextQuick(publicReportBaseUrl, '已複製通用報修表單連結！')" class="bg-[#0082C3] hover:bg-[#0069A0] text-white px-3 py-1.5 rounded-xl text-xs font-extrabold">📋 複製連結</button>
+                            <a :href="publicReportBaseUrl" target="_blank" class="bg-white hover:bg-slate-50 text-[#0F1B44] border border-sky-200 px-3 py-1.5 rounded-xl text-xs font-extrabold">預覽表單 ↗</a>
+                        </div>
+                    </div>
+
+                    <div v-if="eqQrNotice" class="bg-emerald-50 border border-emerald-200 text-emerald-800 px-4 py-2.5 rounded-xl text-xs font-bold">{{ eqQrNotice }}</div>
+                    <div v-if="eqQrError" class="bg-rose-50 border border-rose-200 text-rose-700 px-4 py-2.5 rounded-xl text-xs font-bold">⚠️ {{ eqQrError }}</div>
+
+                    <!-- 新增／編輯（轉移客戶）設備表單 -->
+                    <div class="bg-slate-50 rounded-2xl border border-slate-200/90 p-4 space-y-3">
+                        <div class="flex items-center justify-between">
+                            <div class="text-xs font-black text-[#0F1B44]">{{ eqQrForm.originalSerialNumber ? ('✏️ 修改／轉移設備：' + eqQrForm.originalSerialNumber) : '➕ 新增設備並產生專屬動態 QR 碼' }}</div>
+                            <button v-if="eqQrForm.originalSerialNumber" type="button" @click="resetEqQrForm" class="text-xs font-bold text-slate-500 hover:text-slate-800">取消編輯（改回新增）</button>
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                            <div>
+                                <label class="block text-[11px] font-bold text-slate-600 mb-1">設備序號 (SN) *</label>
+                                <input type="text" v-model="eqQrForm.serialNumber" placeholder="例：E11SJ2308..." class="input-style py-2 text-xs font-mono font-bold uppercase" />
+                            </div>
+                            <div>
+                                <label class="block text-[11px] font-bold text-slate-600 mb-1">目前所屬客戶名稱 *</label>
+                                <input type="text" v-model="eqQrForm.customer" placeholder="例：金色三麥-夢時代店" class="input-style py-2 text-xs font-bold" />
+                            </div>
+                            <div>
+                                <label class="block text-[11px] font-bold text-slate-600 mb-1">統一編號</label>
+                                <input type="text" v-model="eqQrForm.taxId" placeholder="8 碼統編" class="input-style py-2 text-xs font-mono" />
+                            </div>
+                            <div>
+                                <label class="block text-[11px] font-bold text-slate-600 mb-1">設備機型 *</label>
+                                <input type="text" v-model="eqQrForm.model" placeholder="例：ICP 101" class="input-style py-2 text-xs font-bold" />
+                            </div>
+                            <div>
+                                <label class="block text-[11px] font-bold text-slate-600 mb-1">聯絡人</label>
+                                <input type="text" v-model="eqQrForm.contactName" placeholder="選填" class="input-style py-2 text-xs" />
+                            </div>
+                            <div>
+                                <label class="block text-[11px] font-bold text-slate-600 mb-1">聯絡電話</label>
+                                <input type="text" v-model="eqQrForm.phone" placeholder="選填" class="input-style py-2 text-xs font-mono" />
+                            </div>
+                            <div class="sm:col-span-2">
+                                <label class="block text-[11px] font-bold text-slate-600 mb-1">地址 / 備註</label>
+                                <input type="text" v-model="eqQrForm.address" placeholder="選填，掃碼時自動帶入備註欄" class="input-style py-2 text-xs" />
+                            </div>
+                            <div class="flex items-end">
+                                <button type="button" @click="saveEqQrItem" :disabled="isEqQrSaving" class="w-full py-2 rounded-xl text-xs font-black bg-gradient-to-r from-[#0F1B44] to-[#0082C3] text-white shadow-sm disabled:opacity-50">
+                                    {{ isEqQrSaving ? '儲存中...' : (eqQrForm.originalSerialNumber ? '💾 儲存修改（原貼紙自動更新）' : '💾 建檔並產生 QR 碼') }}
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 已建檔設備清單 -->
+                    <div class="space-y-2.5">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <span class="text-xs font-black text-[#0F1B44]">📋 已建檔設備清單（共 {{ equipmentList.length }} 台）</span>
+                            <div class="flex items-center gap-2">
+                                <input type="text" v-model="eqQrSearch" placeholder="搜尋序號、客戶、機型..." class="input-style py-1.5 text-xs w-52" />
+                                <button type="button" @click="fetchEquipmentList(false)" class="bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1.5 rounded-xl text-xs font-bold">🔄 重新整理</button>
+                            </div>
+                        </div>
+
+                        <div v-if="isEqQrLoading" class="text-center py-8 text-xs font-bold text-slate-400">正在讀取雲端設備主檔...</div>
+                        <div v-else-if="filteredEquipmentList.length === 0" class="text-center py-8 text-xs font-bold text-slate-400 bg-slate-50 rounded-2xl border border-dashed border-slate-200">
+                            尚未建立設備專屬 QR 碼，請於上方輸入序號與客戶名稱即可立即產生！
+                        </div>
+                        <div v-else class="divide-y divide-slate-100 border border-slate-200/80 rounded-2xl overflow-hidden">
+                            <div v-for="eq in filteredEquipmentList" :key="eq.serialNumber" class="p-3.5 bg-white hover:bg-slate-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                                <div class="min-w-0">
+                                    <div class="flex items-center gap-2 flex-wrap">
+                                        <span class="font-mono text-xs font-black bg-sky-50 text-[#0F1B44] border border-sky-200 px-2 py-0.5 rounded">{{ eq.serialNumber }}</span>
+                                        <span class="text-sm font-black text-[#0F1B44]">{{ eq.customer }}</span>
+                                        <span class="text-xs font-bold text-slate-500">{{ eq.model }}</span>
+                                        <span v-if="eq.taxId" class="text-[11px] font-mono text-slate-400">統編 {{ eq.taxId }}</span>
+                                    </div>
+                                    <div class="text-[11px] text-slate-500 mt-0.5">
+                                        <span v-if="eq.contactName">{{ eq.contactName }} </span>
+                                        <span v-if="eq.phone">{{ eq.phone }} · </span>
+                                        <span v-if="eq.address">{{ eq.address }}</span>
+                                    </div>
+                                </div>
+                                <div class="flex items-center gap-1.5 shrink-0 flex-wrap">
+                                    <button type="button" @click="openStickerPreview(eq)" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-xl text-xs font-extrabold">🏷️ 貼紙 QR 碼</button>
+                                    <button type="button" @click="copyTextQuick(eq.qrUrl, '已複製該設備專屬報修連結！')" class="bg-sky-50 hover:bg-sky-100 text-[#0077B6] border border-sky-200 px-2.5 py-1.5 rounded-xl text-xs font-bold">複製連結</button>
+                                    <button type="button" @click="editEqQrItem(eq)" class="bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 px-2.5 py-1.5 rounded-xl text-xs font-bold">✏️ 改客戶/編輯</button>
+                                    <button type="button" @click="deleteEqQrItem(eq)" class="bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-2 py-1.5 rounded-xl text-xs font-bold">刪除</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 🏷️ 機身報修 QR 碼貼紙預覽與下載 Modal -->
+        <div v-if="stickerPreviewEq" class="fixed inset-0 bg-slate-900/60 z-[70] flex items-center justify-center p-4 backdrop-blur-sm">
+            <div class="bg-white w-full max-w-sm rounded-3xl shadow-2xl border border-slate-200 overflow-hidden">
+                <div class="p-5 space-y-4">
+                    <div class="flex items-center justify-between">
+                        <h4 class="text-base font-black text-[#0F1B44]">🏷️ 機身報修貼紙預覽</h4>
+                        <button type="button" @click="stickerPreviewEq = null" class="text-slate-400 hover:text-slate-700 p-1"><l-icon name="x" class="w-5 h-5"></l-icon></button>
+                    </div>
+                    <div id="eq-qr-sticker-card" class="bg-white border-2 border-[#0F1B44] rounded-2xl p-4 text-center space-y-2.5">
+                        <div class="flex items-center justify-center gap-2 border-b border-slate-200 pb-2">
+                            <img src="./logo.png" class="w-9 h-9 object-contain" />
+                            <div class="text-left">
+                                <div class="text-sm font-black text-[#0F1B44] leading-tight">立智傑國際股份有限公司</div>
+                                <div class="text-[11px] font-bold text-[#0082C3]">掃碼立即線上報修（免登入）</div>
+                            </div>
+                        </div>
+                        <div id="eq-qr-sticker-canvas" class="flex items-center justify-center py-1"></div>
+                        <div class="bg-slate-50 rounded-xl p-2 border border-slate-200 text-xs space-y-0.5">
+                            <div class="font-black text-[#0F1B44]">{{ stickerPreviewEq.model }}</div>
+                            <div class="font-mono font-bold text-slate-600">SN: {{ stickerPreviewEq.serialNumber }}</div>
+                            <div class="text-[10px] font-semibold text-slate-400">報修專線：02-2280-8668</div>
+                        </div>
+                    </div>
+                    <div class="flex gap-2">
+                        <button type="button" @click="downloadStickerPng" class="flex-1 py-2.5 rounded-xl text-xs font-black bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm">📥 下載貼紙圖片 (PNG)</button>
+                        <button type="button" @click="stickerPreviewEq = null" class="px-4 py-2.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-600">關閉</button>
+                    </div>
+                </div>
+            </div>
         </div>
 
         <!-- 📅 另約時間：預約下次到場日期小視窗（主看板拖曳或詳情切換「另約時間」時彈出） -->
@@ -17391,6 +17544,170 @@ window.onerror = function(msg, url, line, col, error) {
                     ewoReviewNotice.value = `📊 已匯出請款明細 Excel（共 ${rows.length} 筆工單）！`;
                 };
 
+                // ===== 🏷️ 客戶線上報修與設備動態 QR 碼管理 =====
+                const publicReportBaseUrl = 'https://repair-management-system-nu.vercel.app/report.html';
+                const showEquipmentQrModal = ref(false);
+                const equipmentList = ref([]);
+                const isEqQrLoading = ref(false);
+                const isEqQrSaving = ref(false);
+                const eqQrSearch = ref('');
+                const eqQrNotice = ref('');
+                const eqQrError = ref('');
+                const stickerPreviewEq = ref(null);
+                const eqQrForm = reactive({
+                    originalSerialNumber: '',
+                    serialNumber: '',
+                    customer: '',
+                    taxId: '',
+                    contactName: '',
+                    phone: '',
+                    address: '',
+                    brand: '',
+                    model: '',
+                    note: ''
+                });
+
+                const resetEqQrForm = () => {
+                    eqQrForm.originalSerialNumber = '';
+                    eqQrForm.serialNumber = '';
+                    eqQrForm.customer = '';
+                    eqQrForm.taxId = '';
+                    eqQrForm.contactName = '';
+                    eqQrForm.phone = '';
+                    eqQrForm.address = '';
+                    eqQrForm.brand = '';
+                    eqQrForm.model = '';
+                    eqQrForm.note = '';
+                };
+
+                const filteredEquipmentList = computed(() => {
+                    const q = String(eqQrSearch.value || '').trim().toLowerCase();
+                    if (!q) return equipmentList.value;
+                    const tks = q.split(/\s+/).filter(Boolean);
+                    return equipmentList.value.filter(eq => {
+                        const hay = `${eq.serialNumber} ${eq.customer} ${eq.taxId} ${eq.model} ${eq.contactName} ${eq.phone} ${eq.address}`.toLowerCase();
+                        return tks.every(tk => hay.includes(tk));
+                    });
+                });
+
+                const fetchEquipmentList = async (silent = false) => {
+                    if (!apiUrl.value || !adminAuthToken.value) return;
+                    if (!silent) isEqQrLoading.value = true;
+                    eqQrError.value = '';
+                    try {
+                        const res = await fetchWithRetry(`${apiUrl.value}?action=getEquipmentList&token=${encodeURIComponent(adminAuthToken.value)}&t=${Date.now()}`, {
+                            method: 'GET', redirect: 'follow', mode: 'cors', credentials: 'omit'
+                        }, 1, 500, 12000);
+                        const txt = await res.text();
+                        if (txt.trim().startsWith('<')) throw new Error('請先將最新 Code.gs 更新部署至 GAS 後再使用設備主檔');
+                        const data = JSON.parse(txt);
+                        if (data && data.status === 'success' && Array.isArray(data.equipmentList)) {
+                            equipmentList.value = data.equipmentList;
+                        } else if (data && data.message) {
+                            eqQrError.value = data.message;
+                        }
+                    } catch (err) {
+                        if (!silent) eqQrError.value = err.message || '讀取設備主檔失敗';
+                    } finally {
+                        isEqQrLoading.value = false;
+                    }
+                };
+
+                const openEquipmentQrModal = () => {
+                    eqQrNotice.value = '';
+                    eqQrError.value = '';
+                    showEquipmentQrModal.value = true;
+                    fetchEquipmentList(false);
+                };
+
+                const editEqQrItem = (eq) => {
+                    eqQrForm.originalSerialNumber = eq.serialNumber || '';
+                    eqQrForm.serialNumber = eq.serialNumber || '';
+                    eqQrForm.customer = eq.customer || '';
+                    eqQrForm.taxId = eq.taxId || '';
+                    eqQrForm.contactName = eq.contactName || '';
+                    eqQrForm.phone = eq.phone || '';
+                    eqQrForm.address = eq.address || '';
+                    eqQrForm.brand = eq.brand || '';
+                    eqQrForm.model = eq.model || '';
+                    eqQrForm.note = eq.note || '';
+                };
+
+                const saveEqQrItem = async () => {
+                    eqQrError.value = '';
+                    eqQrNotice.value = '';
+                    if (!eqQrForm.serialNumber.trim() || !eqQrForm.customer.trim() || !eqQrForm.model.trim()) {
+                        eqQrError.value = '請填寫「設備序號」、「客戶名稱」與「設備機型」！';
+                        return;
+                    }
+                    isEqQrSaving.value = true;
+                    try {
+                        const res = await postInventoryAction({
+                            action: 'upsertEquipmentItem',
+                            originalSerialNumber: eqQrForm.originalSerialNumber || eqQrForm.serialNumber.trim(),
+                            item: { ...eqQrForm }
+                        });
+                        if (res && res.item) {
+                            const idx = equipmentList.value.findIndex(x => x.serialNumber.toUpperCase() === (eqQrForm.originalSerialNumber || eqQrForm.serialNumber).trim().toUpperCase());
+                            if (idx >= 0) equipmentList.value.splice(idx, 1, res.item);
+                            else equipmentList.value.unshift(res.item);
+                        } else {
+                            await fetchEquipmentList(true);
+                        }
+                        eqQrNotice.value = eqQrForm.originalSerialNumber
+                            ? `✅ 已更新設備 ${eqQrForm.serialNumber.trim()} 所屬客戶為「${eqQrForm.customer.trim()}」，原 QR 碼貼紙已即時生效！`
+                            : `✅ 已建立設備 ${eqQrForm.serialNumber.trim()} 並產生專屬動態 QR 碼！`;
+                        resetEqQrForm();
+                    } catch (err) {
+                        eqQrError.value = err.message || '儲存設備失敗（請確認已更新 GAS 部署）';
+                    } finally {
+                        isEqQrSaving.value = false;
+                    }
+                };
+
+                const deleteEqQrItem = async (eq) => {
+                    if (!eq || !eq.serialNumber) return;
+                    if (!confirm(`確定刪除設備序號「${eq.serialNumber}（${eq.customer}）」嗎？`)) return;
+                    try {
+                        await postInventoryAction({ action: 'deleteEquipmentItem', serialNumber: eq.serialNumber });
+                        equipmentList.value = equipmentList.value.filter(x => x.serialNumber !== eq.serialNumber);
+                        eqQrNotice.value = `🗑️ 已刪除設備 ${eq.serialNumber}`;
+                    } catch (err) {
+                        eqQrError.value = err.message || '刪除失敗';
+                    }
+                };
+
+                const copyTextQuick = async (text, okMsg) => {
+                    try {
+                        await navigator.clipboard.writeText(text);
+                        eqQrNotice.value = '✅ ' + (okMsg || '已複製到剪貼簿！');
+                    } catch (e) {
+                        eqQrError.value = '複製失敗，請手動選取複製';
+                    }
+                };
+
+                const openStickerPreview = (eq) => {
+                    stickerPreviewEq.value = eq;
+                    nextTick(() => {
+                        const el = document.getElementById('eq-qr-sticker-canvas');
+                        if (!el) return;
+                        el.innerHTML = '';
+                        if (window.QRCode && eq.qrUrl) {
+                            new window.QRCode(el, { text: eq.qrUrl, width: 176, height: 176, correctLevel: window.QRCode.CorrectLevel.M });
+                        }
+                    });
+                };
+
+                const downloadStickerPng = async () => {
+                    const card = document.getElementById('eq-qr-sticker-card');
+                    if (!card || !window.html2canvas || !stickerPreviewEq.value) return;
+                    const canvas = await window.html2canvas(card, { scale: 3, backgroundColor: '#ffffff', useCORS: true });
+                    const a = document.createElement('a');
+                    a.href = canvas.toDataURL('image/png');
+                    a.download = `報修QR貼紙_${stickerPreviewEq.value.serialNumber}_${stickerPreviewEq.value.customer}.png`;
+                    a.click();
+                };
+
                 // ===== 📅 另約時間：預約下次到場日期小視窗（主看板與工程師工作台同步一致） =====
                 const showRescheduleModal = ref(false);
                 const rescheduleTarget = ref(null);
@@ -17609,6 +17926,9 @@ window.onerror = function(msg, url, line, col, error) {
                     showRescheduleModal, rescheduleTarget, rescheduleForm, rescheduleHourOptions,
                     getQuickDateIso, getNextMondayIso, setRescheduleQuickDate, reschedulePreviewText, extractRescheduleBadge,
                     openRescheduleModal, closeRescheduleModal, onAdminEditStatusChange, confirmRescheduleModal,
+                    publicReportBaseUrl, showEquipmentQrModal, equipmentList, isEqQrLoading, isEqQrSaving, eqQrSearch, eqQrNotice, eqQrError,
+                    stickerPreviewEq, eqQrForm, resetEqQrForm, filteredEquipmentList, fetchEquipmentList, openEquipmentQrModal,
+                    editEqQrItem, saveEqQrItem, deleteEqQrItem, copyTextQuick, openStickerPreview, downloadStickerPng,
                     openTabletClientModal, saveTabletClientModal, confirmDeleteTabletClient,
                     openTabletMachineModal, saveTabletMachineModal, confirmDeleteTabletMachine,
                     toggleTabletPillDisabled, openTabletEditPillModal, saveTabletEditPillModal, updateTabletMachineNote,

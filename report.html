@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>立智傑國際｜設備線上自助報修</title>
+    <link rel="icon" type="image/png" href="./logo.png" />
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+            background: linear-gradient(180deg, #f0f9ff 0%, #f8fafc 45%, #eef2ff 100%);
+            min-height: 100vh;
+            color: #0f172a;
+        }
+        .input-style {
+            width: 100%;
+            border-radius: 0.75rem;
+            border: 1.5px solid #cbd5e1;
+            background: #ffffff;
+            padding: 0.65rem 0.85rem;
+            font-size: 0.92rem;
+            color: #0f172a;
+            outline: none;
+            transition: all 0.15s ease;
+        }
+        .input-style:focus {
+            border-color: #0082C3;
+            box-shadow: 0 0 0 3px rgba(0, 130, 195, 0.14);
+        }
+        .label-style {
+            display: block;
+            font-size: 0.8rem;
+            font-weight: 800;
+            color: #334155;
+            margin-bottom: 0.35rem;
+        }
+    </style>
+</head>
+<body>
+    <div id="app" class="max-w-xl mx-auto px-3.5 py-5 sm:py-8">
+        <!-- 頂部品牌抬頭 -->
+        <div class="bg-white rounded-3xl shadow-md border border-sky-100 overflow-hidden mb-4">
+            <div class="h-1.5 w-full bg-gradient-to-r from-[#F7E318] via-[#EE3B2B] to-[#009CE0]"></div>
+            <div class="p-5 flex items-center gap-3.5">
+                <img src="./logo.png" alt="立智傑國際 LOGO" class="w-14 h-14 object-contain shrink-0" />
+                <div>
+                    <h1 class="text-lg sm:text-xl font-black text-[#0F1B44] tracking-tight">立智傑國際｜線上自助報修</h1>
+                    <p class="text-xs font-semibold text-slate-500 mt-0.5">免登入填寫，送出後即時匯入工程派工系統並回傳報修單號</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- 掃碼載入中提示 -->
+        <div v-if="isResolvingQr" class="bg-white rounded-3xl shadow-sm border border-sky-200 p-8 text-center space-y-2 mb-4">
+            <div class="w-8 h-8 border-4 border-sky-200 border-t-[#0082C3] rounded-full animate-spin mx-auto"></div>
+            <div class="text-sm font-black text-[#0F1B44]">正在讀取設備專屬 QR 碼資料...</div>
+        </div>
+
+        <!-- 報修送出成功憑證畫面 -->
+        <div v-else-if="submittedResult" class="bg-white rounded-3xl shadow-lg border border-emerald-200 overflow-hidden">
+            <div class="bg-gradient-to-r from-emerald-600 to-teal-600 p-6 text-white text-center space-y-1.5">
+                <div class="text-4xl">✅</div>
+                <h2 class="text-xl font-black">報修已成功受理！</h2>
+                <p class="text-xs font-semibold text-emerald-100">您的叫修單已同步進入工程調度系統，我們將儘速安排工程師處理</p>
+            </div>
+            <div class="p-6 space-y-4">
+                <div class="bg-emerald-50 border-2 border-emerald-200 rounded-2xl p-4 text-center">
+                    <div class="text-xs font-bold text-emerald-700">您的報修單號（建議截圖保留）</div>
+                    <div class="text-3xl font-black font-mono text-[#0F1B44] mt-1 tracking-wider">{{ submittedResult.ticketId }}</div>
+                    <div class="text-[11px] font-semibold text-slate-500 mt-1">受理日期：{{ submittedResult.reportTime }}</div>
+                </div>
+
+                <div class="bg-slate-50 rounded-2xl p-4 border border-slate-200/70 text-xs space-y-1.5">
+                    <div><span class="font-bold text-slate-500">客戶名稱：</span><b class="text-slate-800">{{ submittedResult.customer }}</b></div>
+                    <div v-if="submittedResult.taxId"><span class="font-bold text-slate-500">統一編號：</span><span class="font-mono text-slate-800">{{ submittedResult.taxId }}</span></div>
+                    <div><span class="font-bold text-slate-500">聯絡窗口：</span><span class="text-slate-800">{{ submittedResult.contactName }}（{{ submittedResult.phone }}）</span></div>
+                    <div><span class="font-bold text-slate-500">設備機型：</span><b class="text-slate-800">{{ submittedResult.model }}</b></div>
+                    <div v-if="submittedResult.serialNumber"><span class="font-bold text-slate-500">設備序號：</span><span class="font-mono text-slate-800">{{ submittedResult.serialNumber }}</span></div>
+                    <div><span class="font-bold text-slate-500">故障問題：</span><span class="text-slate-800 whitespace-pre-line">{{ submittedResult.issue }}</span></div>
+                    <div v-if="submittedResult.photoCount > 0"><span class="font-bold text-slate-500">已上傳照片：</span><b class="text-emerald-700">{{ submittedResult.photoCount }} 張</b></div>
+                </div>
+
+                <button type="button" @click="resetFormForAnother" class="w-full py-3 rounded-xl text-sm font-black bg-gradient-to-r from-[#0F1B44] to-[#0082C3] text-white shadow-md active:scale-95 transition-all">
+                    ➕ 填寫下一筆報修
+                </button>
+            </div>
+        </div>
+
+        <!-- 主報修表單 -->
+        <form v-else @submit.prevent="submitRepairForm" class="bg-white rounded-3xl shadow-md border border-slate-200/80 p-5 sm:p-6 space-y-4">
+            <!-- QR 碼自動帶入成功提示 -->
+            <div v-if="qrLoadedBanner" class="bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-2xl px-4 py-3 text-xs font-bold flex items-start gap-2">
+                <span class="text-base leading-none">🏷️</span>
+                <span>{{ qrLoadedBanner }}</span>
+            </div>
+            <div v-if="qrErrorBanner" class="bg-amber-50 border border-amber-200 text-amber-800 rounded-2xl px-4 py-3 text-xs font-bold">
+                ⚠️ {{ qrErrorBanner }}
+            </div>
+
+            <!-- 隱藏防機器人誘捕欄位 -->
+            <input type="text" v-model="form.website" autocomplete="off" tabindex="-1" style="position:absolute;left:-9999px;opacity:0;" aria-hidden="true" />
+
+            <!-- 1. 客戶名稱 & 統一編號 -->
+            <div class="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                <div class="sm:col-span-7">
+                    <label class="label-style">🏢 客戶名稱 / 店名 <span class="text-rose-500">*</span></label>
+                    <input type="text" v-model="form.customer" required placeholder="例如：金色三麥-夢時代店" class="input-style font-bold" />
+                </div>
+                <div class="sm:col-span-5">
+                    <label class="label-style">🧾 統一編號（選填）</label>
+                    <input type="text" inputmode="numeric" v-model="form.taxId" placeholder="8 碼統編" maxlength="10" class="input-style font-mono" />
+                </div>
+            </div>
+
+            <!-- 2. 聯絡人 & 聯絡電話 -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                    <label class="label-style">👤 聯絡人 <span class="text-rose-500">*</span></label>
+                    <input type="text" v-model="form.contactName" required placeholder="例如：王店長 / 陳小姐" class="input-style font-bold" />
+                </div>
+                <div>
+                    <label class="label-style">📞 聯絡電話 <span class="text-rose-500">*</span></label>
+                    <input type="tel" v-model="form.phone" required placeholder="例如：0912-345-678" class="input-style font-mono font-bold" />
+                </div>
+            </div>
+
+            <!-- 3. 設備序號（輸入自動帶入機型） & 機型 -->
+            <div class="bg-sky-50/60 border border-sky-200/80 rounded-2xl p-3.5 space-y-3">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label class="label-style text-[#0F1B44]">🔢 設備序號 / 機號（輸入自動帶入機型）</label>
+                        <input
+                            type="text"
+                            v-model="form.serialNumber"
+                            @input="onSerialInput"
+                            placeholder="請輸入機身貼紙序號，例：E11SJ..."
+                            class="input-style font-mono font-bold uppercase"
+                        />
+                        <div v-if="snLookupStatus" class="text-[11px] font-bold mt-1" :class="snLookupFound ? 'text-emerald-700' : 'text-slate-500'">
+                            {{ snLookupStatus }}
+                        </div>
+                    </div>
+                    <div>
+                        <label class="label-style text-[#0F1B44]">🖥️ 設備機型 <span class="text-rose-500">*</span></label>
+                        <input
+                            type="text"
+                            v-model="form.model"
+                            @input="modelManuallyEdited = true"
+                            required
+                            placeholder="輸入序號自動帶入，或手動填寫機型"
+                            class="input-style font-bold"
+                        />
+                    </div>
+                </div>
+            </div>
+
+            <!-- 4. 故障問題 -->
+            <div>
+                <label class="label-style">🔧 故障問題描述 <span class="text-rose-500">*</span></label>
+                <textarea v-model="form.issue" required rows="3" placeholder="請簡述設備異常現象、螢幕錯誤代碼（例：Service 25、無法加熱、門關不緊...）" class="input-style font-medium"></textarea>
+            </div>
+
+            <!-- 5. 備註 / 地址 -->
+            <div>
+                <label class="label-style">📝 備註 / 門市地址（選填）</label>
+                <textarea v-model="form.note" rows="2" placeholder="可補充門市地址、方便到場時段、保固狀態或其他提醒事項..." class="input-style"></textarea>
+            </div>
+
+            <!-- 6. 現場故障照片上傳（選填，最多 5 張） -->
+            <div class="space-y-2">
+                <div class="flex items-center justify-between">
+                    <label class="label-style m-0">📷 現場故障照片上傳（選填，最多 5 張）</label>
+                    <span class="text-[11px] font-bold text-slate-400">{{ photos.length }} / 5 張</span>
+                </div>
+                <div class="flex flex-wrap gap-2">
+                    <label v-if="photos.length < 5" class="cursor-pointer bg-sky-50 hover:bg-sky-100 text-[#0077B6] border-2 border-dashed border-sky-300 rounded-2xl px-4 py-3 text-xs font-extrabold flex items-center gap-1.5 transition-all active:scale-95">
+                        <span>📸 拍照 / 選擇相簿照片</span>
+                        <input type="file" accept="image/*" multiple class="hidden" @change="handlePhotoSelect" />
+                    </label>
+                </div>
+                <div v-if="photos.length > 0" class="grid grid-cols-3 sm:grid-cols-5 gap-2 pt-1">
+                    <div v-for="(ph, idx) in photos" :key="idx" class="relative rounded-xl overflow-hidden border border-slate-200 aspect-square bg-slate-100">
+                        <img :src="ph.data" class="w-full h-full object-cover" />
+                        <button type="button" @click="photos.splice(idx, 1)" class="absolute top-1 right-1 w-6 h-6 rounded-full bg-rose-600/90 text-white text-xs font-black flex items-center justify-center shadow">✕</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 錯誤提示 -->
+            <div v-if="errorMsg" class="bg-rose-50 border border-rose-200 text-rose-700 rounded-xl px-3.5 py-2.5 text-xs font-bold">
+                ⚠️ {{ errorMsg }}
+            </div>
+
+            <!-- 送出按鈕 -->
+            <button
+                type="submit"
+                :disabled="isSubmitting"
+                class="w-full py-3.5 rounded-2xl text-base font-black text-white bg-gradient-to-r from-[#0F1B44] via-[#0077B6] to-[#009CE0] hover:opacity-95 disabled:opacity-50 shadow-lg shadow-sky-600/20 active:scale-[0.99] transition-all"
+            >
+                {{ isSubmitting ? (submitProgress || '正在送出報修單...') : '📤 確認送出報修' }}
+            </button>
+
+            <div class="text-center text-[11px] font-semibold text-slate-400 pt-1">
+                立智傑國際股份有限公司 · 電話 02-2280-8668
+            </div>
+        </form>
+    </div>
+
+    <script>
+        const { createApp, ref, reactive, onMounted } = Vue;
+        const GAS_API_URL = "https://script.google.com/macros/s/AKfycbyCqXgTZNYyM8hbHYqM_cyz0-yVWmloUoz8tjbRqxcEEDufuHcZAmZSECobh-YEhCFZ/exec";
+
+        createApp({
+            setup() {
+                const form = reactive({
+                    customer: '',
+                    taxId: '',
+                    contactName: '',
+                    phone: '',
+                    address: '',
+                    serialNumber: '',
+                    model: '',
+                    issue: '',
+                    note: '',
+                    website: ''
+                });
+                const photos = ref([]);
+                const isResolvingQr = ref(false);
+                const qrLoadedBanner = ref('');
+                const qrErrorBanner = ref('');
+                const viaQr = ref(false);
+                const modelManuallyEdited = ref(false);
+                const snLookupStatus = ref('');
+                const snLookupFound = ref(false);
+                const isSubmitting = ref(false);
+                const submitProgress = ref('');
+                const errorMsg = ref('');
+                const submittedResult = ref(null);
+                let snTimer = null;
+
+                const inferLocalModel = (sn) => {
+                    const u = String(sn || '').trim().toUpperCase();
+                    if (!u) return '';
+                    const rules = [
+                        [/^E60/, 'SCC XS / ICP XS'],
+                        [/^E61/, 'ICP 061 / SCC 61'],
+                        [/^E62/, 'ICP 062 / SCC 62'],
+                        [/^E11/, 'ICP 101 / SCC 101'],
+                        [/^E12/, 'ICP 102 / SCC 102'],
+                        [/^E21/, 'ICP 201 / SCC 201'],
+                        [/^E22/, 'ICP 202 / SCC 202'],
+                        [/^G61/, 'ICP 061G / SCC 61G'],
+                        [/^G62/, 'ICP 062G / SCC 62G'],
+                        [/^G11/, 'ICP 101G / SCC 101G'],
+                        [/^G12/, 'ICP 102G / SCC 102G'],
+                        [/^G21/, 'ICP 201G / SCC 201G'],
+                        [/^G22/, 'ICP 202G / SCC 202G']
+                    ];
+                    for (const [re, model] of rules) {
+                        if (re.test(u)) return model;
+                    }
+                    return '';
+                };
+
+                const onSerialInput = () => {
+                    const sn = String(form.serialNumber || '').trim();
+                    if (snTimer) clearTimeout(snTimer);
+                    if (!sn || sn.length < 3) {
+                        snLookupStatus.value = '';
+                        snLookupFound.value = false;
+                        return;
+                    }
+                    // 1. 先做即時本機前綴推判
+                    const localGuess = inferLocalModel(sn);
+                    if (localGuess && (!modelManuallyEdited.value || !form.model.trim())) {
+                        form.model = localGuess;
+                        snLookupFound.value = true;
+                        snLookupStatus.value = `✨ 已依序號規則帶入機型：${localGuess}（查詢雲端精準機型中...）`;
+                    } else {
+                        snLookupFound.value = false;
+                        snLookupStatus.value = '🔍 正在比對設備機型...';
+                    }
+                    // 2. 防抖呼叫雲端純機型查詢（嚴格脫敏，不回傳任何客戶個資）
+                    snTimer = setTimeout(async () => {
+                        try {
+                            const res = await fetch(`${GAS_API_URL}?action=lookupEquipmentModel&sn=${encodeURIComponent(sn)}&t=${Date.now()}`);
+                            const data = await res.json();
+                            if (data && data.status === 'success' && data.model) {
+                                if (!modelManuallyEdited.value || !form.model.trim() || form.model === localGuess) {
+                                    form.model = data.model;
+                                }
+                                snLookupFound.value = true;
+                                snLookupStatus.value = `✅ 已自動帶入機型：${data.model}（來源：${data.source || '系統紀錄'}，可手動修改）`;
+                            } else if (localGuess) {
+                                snLookupFound.value = true;
+                                snLookupStatus.value = `✨ 已依序號前綴推判機型：${localGuess}（可手動修改）`;
+                            } else {
+                                snLookupFound.value = false;
+                                snLookupStatus.value = '查無既有序號機型紀錄，請直接於右側填寫設備機型';
+                            }
+                        } catch (e) {
+                            if (localGuess) {
+                                snLookupFound.value = true;
+                                snLookupStatus.value = `✨ 已依序號前綴帶入機型：${localGuess}`;
+                            } else {
+                                snLookupStatus.value = '';
+                            }
+                        }
+                    }, 450);
+                };
+
+                const compressImageFile = (file) => new Promise((resolve) => {
+                    const reader = new FileReader();
+                    reader.onload = () => {
+                        const img = new Image();
+                        img.onload = () => {
+                            const maxDim = 1400;
+                            const ratio = Math.min(maxDim / img.width, maxDim / img.height, 1);
+                            const c = document.createElement('canvas');
+                            c.width = Math.max(1, Math.round(img.width * ratio));
+                            c.height = Math.max(1, Math.round(img.height * ratio));
+                            c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+                            resolve(c.toDataURL('image/jpeg', 0.78));
+                        };
+                        img.onerror = () => resolve('');
+                        img.src = reader.result;
+                    };
+                    reader.onerror = () => resolve('');
+                    reader.readAsDataURL(file);
+                });
+
+                const handlePhotoSelect = async (e) => {
+                    const files = Array.from((e.target && e.target.files) || []);
+                    for (const f of files) {
+                        if (photos.value.length >= 5) break;
+                        const dataUrl = await compressImageFile(f);
+                        if (dataUrl) {
+                            photos.value.push({ fileName: f.name || `photo_${Date.now()}.jpg`, data: dataUrl });
+                        }
+                    }
+                    if (e.target) e.target.value = '';
+                };
+
+                const submitRepairForm = async () => {
+                    if (isSubmitting.value) return;
+                    errorMsg.value = '';
+                    if (!form.customer.trim() || !form.contactName.trim() || !form.phone.trim() || !form.model.trim() || !form.issue.trim()) {
+                        errorMsg.value = '請完整填寫必填欄位（客戶名稱、聯絡人、聯絡電話、設備機型、故障問題）！';
+                        return;
+                    }
+                    isSubmitting.value = true;
+                    submitProgress.value = photos.value.length > 0 ? `正在上傳 ${photos.value.length} 張現場照片並建立報修單...` : '正在送出報修單至工程系統...';
+                    try {
+                        const payload = {
+                            action: 'publicSubmitRepair',
+                            customer: form.customer.trim(),
+                            taxId: form.taxId.trim(),
+                            contactName: form.contactName.trim(),
+                            phone: form.phone.trim(),
+                            address: form.address.trim(),
+                            serialNumber: form.serialNumber.trim(),
+                            model: form.model.trim(),
+                            issue: form.issue.trim(),
+                            note: form.note.trim(),
+                            website: form.website,
+                            viaQr: viaQr.value,
+                            photos: photos.value
+                        };
+                        const res = await fetch(GAS_API_URL, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                            body: JSON.stringify(payload)
+                        });
+                        const data = await res.json();
+                        if (!data || data.status !== 'success') {
+                            throw new Error((data && data.message) || '送出失敗，請稍後再試或致電 02-2280-8668');
+                        }
+                        submittedResult.value = {
+                            ticketId: data.ticketId,
+                            reportTime: data.reportTime || '',
+                            customer: payload.customer,
+                            taxId: payload.taxId,
+                            contactName: payload.contactName,
+                            phone: payload.phone,
+                            serialNumber: payload.serialNumber,
+                            model: payload.model,
+                            issue: payload.issue,
+                            photoCount: data.photoCount || 0
+                        };
+                    } catch (err) {
+                        errorMsg.value = err.message || '網路連線異常，請稍後重試！';
+                    } finally {
+                        isSubmitting.value = false;
+                        submitProgress.value = '';
+                    }
+                };
+
+                const resetFormForAnother = () => {
+                    submittedResult.value = null;
+                    form.issue = '';
+                    form.note = '';
+                    photos.value = [];
+                    errorMsg.value = '';
+                    if (!viaQr.value) {
+                        form.serialNumber = '';
+                        form.model = '';
+                        modelManuallyEdited.value = false;
+                        snLookupStatus.value = '';
+                    }
+                };
+
+                onMounted(async () => {
+                    const params = new URLSearchParams(window.location.search);
+                    const sn = (params.get('sn') || '').trim();
+                    const k = (params.get('k') || '').trim();
+                    if (sn && k) {
+                        isResolvingQr.value = true;
+                        try {
+                            const res = await fetch(`${GAS_API_URL}?action=resolveEquipmentQr&sn=${encodeURIComponent(sn)}&k=${encodeURIComponent(k)}&t=${Date.now()}`);
+                            const data = await res.json();
+                            if (data && data.status === 'success' && data.equipment) {
+                                const eq = data.equipment;
+                                viaQr.value = true;
+                                form.serialNumber = eq.serialNumber || sn;
+                                form.customer = eq.customer || '';
+                                form.taxId = eq.taxId || '';
+                                form.contactName = eq.contactName || '';
+                                form.phone = eq.phone || '';
+                                form.address = eq.address || '';
+                                form.model = eq.model || inferLocalModel(sn);
+                                if (eq.address) form.note = `地址：${eq.address}`;
+                                qrLoadedBanner.value = eq.customer
+                                    ? `已透過設備專屬 QR 碼自動帶入「${eq.customer}」機台資料（若聯絡人或資料有異動可直接修改）`
+                                    : `已透過設備 QR 碼帶入序號 ${sn}，請補填客戶與聯絡資訊後送出！`;
+                            } else {
+                                qrErrorBanner.value = (data && data.message) || '設備 QR 碼驗證失敗，請改用手動填寫報修。';
+                            }
+                        } catch (e) {
+                            qrErrorBanner.value = '讀取設備 QR 碼資料逾時，請直接手動填寫報修表單。';
+                        } finally {
+                            isResolvingQr.value = false;
+                        }
+                    } else if (sn) {
+                        form.serialNumber = sn;
+                        onSerialInput();
+                    }
+                });
+
+                return {
+                    form, photos, isResolvingQr, qrLoadedBanner, qrErrorBanner,
+                    modelManuallyEdited, snLookupStatus, snLookupFound,
+                    isSubmitting, submitProgress, errorMsg, submittedResult,
+                    onSerialInput, handlePhotoSelect, submitRepairForm, resetFormForAnother
+                };
+            }
+        }).mount('#app');
+    </script>
+</body>
+</html>

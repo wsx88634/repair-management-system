@@ -16,6 +16,7 @@ const INVENTORY_CATALOG_SHEET_NAME = "零件料號目錄";
 const PRICE_LIST_SHEET_NAME = "零件價格冊";
 const TABLET_CLIENTS_SHEET_NAME = "藥片客戶庫存";
 const QUOTE_HISTORY_SHEET_NAME = "報價單歷史庫";
+const EQUIPMENT_SHEET_NAME = "設備主檔";
 
 // 全站後端權限驗證設定（僅存於 Google Apps Script 後端，不暴露於前端網頁）
 const ADMIN_LOGIN_PASSWORD = "54839497";
@@ -30,6 +31,7 @@ const ENGINEER_GROUP_ID = "";
 const BIND_ENGINEER_GROUP_CMD = "綁定工程群組888";
 const BIND_PERSONAL_NOTIFY_CMD = "綁定通知人888";
 const PUBLIC_STATUS_BASE_URL = "https://repair-management-system-nu.vercel.app/status.html";
+const PUBLIC_REPORT_BASE_URL = "https://repair-management-system-nu.vercel.app/report.html";
 
 // 預設真實工程師團隊名單 (9 位團隊成員)
 const DEFAULT_ENGINEERS = ["廖聖典 Max", "劉峻宇 Otto", "陳柏凱 Kevin", "林正賢 Jeff", "陳祐嘉 Dean", "邱信豪 Mars", "楊棟嘉 Ken", "劉明忠 Yuie", "葉幸忠 Sc.yeh"];
@@ -37,6 +39,56 @@ const DEFAULT_ENGINEERS = ["廖聖典 Max", "劉峻宇 Otto", "陳柏凱 Kevin",
 /**
  * 取得或建立主資料表 (自動找尋最新更新的叫修資料庫，防止讀取到舊同名表格)
  */
+function getEquipmentSheet(existingSs) {
+  const ss = existingSs || getDbSheets().ss;
+  let eqSheet = ss.getSheetByName(EQUIPMENT_SHEET_NAME);
+  if (!eqSheet) {
+    eqSheet = ss.insertSheet(EQUIPMENT_SHEET_NAME);
+    const headers = [
+      "設備序號 (serialNumber)", "客戶名稱 (customer)", "統一編號 (taxId)", "聯絡人 (contactName)",
+      "聯絡電話 (phone)", "地址 (address)", "廠牌 (brand)", "機型 (model)", "備註 (note)", "最後更新 (updatedAt)"
+    ];
+    eqSheet.getRange(1, 1, 1, headers.length).setValues([headers]).setFontWeight("bold").setBackground("#0f1b44").setFontColor("#ffffff");
+    eqSheet.setFrozenRows(1);
+  }
+  return { ss, eqSheet };
+}
+
+function makeEquipmentQrSig(sn) {
+  const clean = String(sn || "").trim().toUpperCase();
+  const raw = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, "EQQR|" + clean + "|" + AUTH_SALT);
+  return raw.map(b => ("0" + ((b < 0 ? b + 256 : b).toString(16))).slice(-2)).join("").slice(0, 12);
+}
+
+function buildEquipmentQrUrl(sn) {
+  const clean = String(sn || "").trim();
+  return PUBLIC_REPORT_BASE_URL + "?sn=" + encodeURIComponent(clean) + "&k=" + encodeURIComponent(makeEquipmentQrSig(clean));
+}
+
+function inferModelFromSerialPrefix(sn) {
+  const u = String(sn || "").trim().toUpperCase();
+  if (!u) return { brand: "", model: "" };
+  const rules = [
+    [/^E60/, "Rational", "SCC XS / ICP XS"],
+    [/^E61/, "Rational", "ICP 061 / SCC 61"],
+    [/^E62/, "Rational", "ICP 062 / SCC 62"],
+    [/^E11/, "Rational", "ICP 101 / SCC 101"],
+    [/^E12/, "Rational", "ICP 102 / SCC 102"],
+    [/^E21/, "Rational", "ICP 201 / SCC 201"],
+    [/^E22/, "Rational", "ICP 202 / SCC 202"],
+    [/^G61/, "Rational", "ICP 061G / SCC 61G"],
+    [/^G62/, "Rational", "ICP 062G / SCC 62G"],
+    [/^G11/, "Rational", "ICP 101G / SCC 101G"],
+    [/^G12/, "Rational", "ICP 102G / SCC 102G"],
+    [/^G21/, "Rational", "ICP 201G / SCC 201G"],
+    [/^G22/, "Rational", "ICP 202G / SCC 202G"]
+  ];
+  for (let i = 0; i < rules.length; i++) {
+    if (rules[i][0].test(u)) return { brand: rules[i][1], model: rules[i][2] };
+  }
+  return { brand: "", model: "" };
+}
+
 function getDbSheets() {
   let ss;
   if (SPREADSHEET_ID && SPREADSHEET_ID.trim() !== "") {
@@ -533,6 +585,119 @@ function doGet(e) {
 
   if (action === "ping") {
     return respondJSON({ status: "success", message: "叫修系統 API 運作正常 (Execute as Me 免混淆)" });
+  }
+
+  // 客戶端公開：依設備序號查詢機型（嚴格脫敏，僅回傳機型／廠牌，絕不外洩任何客戶個資）
+  if (action === "lookupEquipmentModel") {
+    try {
+      const sn = e && e.parameter && e.parameter.sn ? String(e.parameter.sn).trim() : "";
+      if (!sn || sn.length < 3) return respondJSON({ status: "success", model: "", brand: "", source: "" });
+      const { ss, ticketSheet } = getDbSheets();
+      const snUp = sn.toUpperCase();
+      // 1. 優先查設備主檔
+      const { eqSheet } = getEquipmentSheet(ss);
+      const eqRows = eqSheet.getDataRange().getValues();
+      for (let i = 1; i < eqRows.length; i++) {
+        if (String(eqRows[i][0] || "").trim().toUpperCase() === snUp) {
+          return respondJSON({
+            status: "success",
+            model: String(eqRows[i][7] || "").trim(),
+            brand: String(eqRows[i][6] || "").trim(),
+            source: "設備主檔"
+          });
+        }
+      }
+      // 2. 查歷史叫修紀錄（僅回傳機型，不回傳客戶名稱）
+      const tRows = ticketSheet.getDataRange().getValues();
+      for (let i = tRows.length - 1; i >= 1; i--) {
+        if (String(tRows[i][16] || "").trim().toUpperCase() === snUp && String(tRows[i][3] || "").trim()) {
+          return respondJSON({
+            status: "success",
+            model: String(tRows[i][3] || "").trim(),
+            brand: "",
+            source: "歷史紀錄"
+          });
+        }
+      }
+      // 3. 依原廠序號前綴規則推判（Rational 等）
+      const inferred = inferModelFromSerialPrefix(snUp);
+      return respondJSON({ status: "success", model: inferred.model, brand: inferred.brand, source: inferred.model ? "序號規則" : "" });
+    } catch (err) {
+      return respondJSON({ status: "error", message: err.toString() });
+    }
+  }
+
+  // 客戶端公開：透過機身專屬動態 QR 碼 (sn + k) 讀取最新綁定之客戶與機台資料（設備轉賣改客戶免重印貼紙）
+  if (action === "resolveEquipmentQr") {
+    try {
+      const sn = e && e.parameter && e.parameter.sn ? String(e.parameter.sn).trim() : "";
+      const k = e && e.parameter && e.parameter.k ? String(e.parameter.k).trim() : "";
+      if (!sn || !k || k !== makeEquipmentQrSig(sn)) {
+        return respondJSON({ status: "unauthorized", message: "此設備報修 QR 碼驗證無效，請改用手動填寫報修。" });
+      }
+      const { ss } = getDbSheets();
+      const { eqSheet } = getEquipmentSheet(ss);
+      const eqRows = eqSheet.getDataRange().getValues();
+      const snUp = sn.toUpperCase();
+      for (let i = 1; i < eqRows.length; i++) {
+        if (String(eqRows[i][0] || "").trim().toUpperCase() === snUp) {
+          return respondJSON({
+            status: "success",
+            equipment: {
+              serialNumber: String(eqRows[i][0] || "").trim(),
+              customer: String(eqRows[i][1] || "").trim(),
+              taxId: String(eqRows[i][2] || "").trim(),
+              contactName: String(eqRows[i][3] || "").trim(),
+              phone: String(eqRows[i][4] || "").trim(),
+              address: String(eqRows[i][5] || "").trim(),
+              brand: String(eqRows[i][6] || "").trim(),
+              model: String(eqRows[i][7] || "").trim()
+            }
+          });
+        }
+      }
+      const inferred = inferModelFromSerialPrefix(snUp);
+      return respondJSON({
+        status: "success",
+        equipment: { serialNumber: sn, customer: "", taxId: "", contactName: "", phone: "", address: "", brand: inferred.brand, model: inferred.model }
+      });
+    } catch (err) {
+      return respondJSON({ status: "error", message: err.toString() });
+    }
+  }
+
+  // 管理者專用：取得設備序號主檔與所有動態 QR 碼網址
+  if (action === "getEquipmentList") {
+    try {
+      const { ss, sysSheet } = getDbSheets();
+      const auth = verifyAuthToken(token, sysSheet);
+      if (!auth.ok || auth.role !== "admin") {
+        return respondJSON({ status: "unauthorized", message: "未授權存取，請先登入管理者帳號" });
+      }
+      const { eqSheet } = getEquipmentSheet(ss);
+      const rows = eqSheet.getDataRange().getValues();
+      const list = [];
+      for (let i = 1; i < rows.length; i++) {
+        const sn = String(rows[i][0] || "").trim();
+        if (!sn) continue;
+        list.push({
+          serialNumber: sn,
+          customer: String(rows[i][1] || "").trim(),
+          taxId: String(rows[i][2] || "").trim(),
+          contactName: String(rows[i][3] || "").trim(),
+          phone: String(rows[i][4] || "").trim(),
+          address: String(rows[i][5] || "").trim(),
+          brand: String(rows[i][6] || "").trim(),
+          model: String(rows[i][7] || "").trim(),
+          note: String(rows[i][8] || "").trim(),
+          updatedAt: rows[i][9] ? formatDate(rows[i][9]) : "",
+          qrUrl: buildEquipmentQrUrl(sn)
+        });
+      }
+      return respondJSON({ status: "success", equipmentList: list, publicReportUrl: PUBLIC_REPORT_BASE_URL });
+    } catch (err) {
+      return respondJSON({ status: "error", message: err.toString() });
+    }
   }
 
   // 客戶端公開安全進度查詢（僅限透過群組專屬加密連結 g+s 查詢該群組自有案件，絕不暴露工程師姓名、內部備註或其他客戶資料）
@@ -1076,6 +1241,119 @@ function doPost(e) {
       });
     }
 
+    // 0.55 客戶端公開自助報修提交（免登入，直接寫入待指派區；LINE 推播預設暫緩關閉）
+    if (body.action === "publicSubmitRepair") {
+      if (body.website && String(body.website).trim() !== "") {
+        return respondJSON({ status: "error", message: "驗證失敗" });
+      }
+      const customer = String(body.customer || "").trim();
+      const taxId = String(body.taxId || "").trim();
+      const contactName = String(body.contactName || "").trim();
+      const phone = String(body.phone || "").trim();
+      const address = String(body.address || "").trim();
+      const serialNumber = String(body.serialNumber || "").trim();
+      const model = String(body.model || "").trim() || inferModelFromSerialPrefix(serialNumber).model || "未填寫";
+      const issue = String(body.issue || "").trim();
+      const note = String(body.note || "").trim();
+      const viaQr = Boolean(body.viaQr);
+      if (!customer || !contactName || !phone || !issue) {
+        return respondJSON({ status: "error", message: "請填寫必填欄位（客戶名稱、聯絡人、聯絡電話、故障問題）" });
+      }
+
+      // 上傳選填現場故障照片（最多 5 張）
+      const uploadedUrls = [];
+      if (Array.isArray(body.photos)) {
+        const maxPhotos = Math.min(5, body.photos.length);
+        for (let i = 0; i < maxPhotos; i++) {
+          const ph = body.photos[i];
+          if (ph && ph.data && String(ph.data).indexOf("data:image/") === 0) {
+            const up = saveImageToDrive(ph.data, ph.fileName || ("public_repair_" + new Date().getTime() + "_" + (i + 1) + ".jpg"));
+            if (up && up.status === "success" && up.url) uploadedUrls.push(up.url);
+          }
+        }
+      }
+
+      // 產生 100% 不重複之 5 碼單號 T-XXXXX
+      const existingIds = new Set();
+      const curLastRow = ticketSheet.getLastRow();
+      if (curLastRow > 1) {
+        const idCol = ticketSheet.getRange(2, 1, curLastRow - 1, 1).getValues();
+        for (let r = 0; r < idCol.length; r++) {
+          const v = String(idCol[r][0] || "").trim();
+          if (v) existingIds.add(v);
+        }
+      }
+      let randomId = "";
+      let guard = 0;
+      do {
+        randomId = "T-" + Math.floor(10000 + Math.random() * 90000);
+        guard++;
+      } while (existingIds.has(randomId) && guard < 50);
+      if (existingIds.has(randomId)) randomId = "T-" + String(new Date().getTime()).slice(-6);
+
+      const todayStr = formatDateOnly(new Date());
+      const nowFull = formatDate(new Date());
+      const detailLines = [
+        viaQr ? "【客戶掃碼自助報修】" : "【客戶線上自助報修】",
+        "1.客戶名稱/經銷：" + customer,
+        taxId ? ("2.統編：" + taxId) : "",
+        "3.聯絡人：" + contactName,
+        "4.聯絡電話：" + phone,
+        address ? ("5.地址：" + address) : "",
+        "6.機型：" + model,
+        serialNumber ? ("7.機號/序號：" + serialNumber) : "",
+        "8.故障問題：" + issue,
+        note ? ("9.備註：" + note) : ""
+      ].filter(Boolean).join("\n");
+
+      const initLogs = [{
+        time: nowFull,
+        action: "案件成立",
+        detail: (viaQr ? "【客戶掃碼自助報修】" : "【客戶線上自助報修】") + "由 " + contactName + " (" + phone + ") 線上送出",
+        actor: "線上報修表單"
+      }];
+
+      ticketSheet.appendRow([
+        randomId,
+        todayStr,
+        customer,
+        model,
+        "未指派",
+        5,
+        "未執行",
+        "",
+        "",
+        false,
+        detailLines,
+        JSON.stringify(uploadedUrls),
+        nowFull,
+        issue,
+        JSON.stringify(initLogs),
+        "",
+        serialNumber
+      ]);
+
+      // 推播開關預留（預設關閉，待日後決定負責人後於系統設定開啟 PUBLIC_REPORT_PUSH_ENABLED = 1 即可自動啟用）
+      try {
+        const pushEnabled = String(getSystemSetting(sysSheet, "PUBLIC_REPORT_PUSH_ENABLED") || "").trim() === "1";
+        if (pushEnabled) {
+          const notifyTargetId = getLockedEngineerGroupId(sysSheet);
+          if (notifyTargetId) {
+            const msg = `🔔 【客戶線上自助報修】\n📋 單號：${randomId}\n👤 客戶：${customer}\n📞 聯絡：${contactName} ${phone}\n🖥️ 機型：${model}${serialNumber ? ("\n🔢 序號：" + serialNumber) : ""}\n🔧 問題：${issue}\n\n已自動進入系統「待指派」區！`;
+            pushLineMessage(notifyTargetId, msg);
+          }
+        }
+      } catch (pushErr) {}
+
+      return respondJSON({
+        status: "success",
+        ticketId: randomId,
+        reportTime: todayStr,
+        photoCount: uploadedUrls.length,
+        message: "報修已成功受理！"
+      });
+    }
+
     // 0.55 全域後端權限驗證守門員（所有寫入與上傳操作皆須通過驗證）
     const auth = verifyAuthToken(body.token, sysSheet);
     if (!auth.ok) {
@@ -1488,6 +1766,70 @@ function doPost(e) {
       };
       saveSystemSetting(sysSheet, "EWO_SUPERVISOR_STAMP", JSON.stringify(payload));
       return respondJSON({ status: "success", stamp: payload, message: "主管電子簽名章已儲存至雲端" });
+    }
+
+    // 0.946 設備序號主檔：新增／修改／轉移客戶（原 QR 碼貼紙免重印）
+    if (body.action === "upsertEquipmentItem" && body.item && body.item.serialNumber) {
+      const { eqSheet } = getEquipmentSheet(ss);
+      const it = body.item;
+      const sn = String(it.serialNumber || "").trim();
+      const origSn = String(body.originalSerialNumber || sn).trim();
+      const nowStr = formatDate(new Date());
+      const rowData = [
+        sn,
+        String(it.customer || "").trim(),
+        String(it.taxId || "").trim(),
+        String(it.contactName || "").trim(),
+        String(it.phone || "").trim(),
+        String(it.address || "").trim(),
+        String(it.brand || "").trim(),
+        String(it.model || "").trim(),
+        String(it.note || "").trim(),
+        nowStr
+      ];
+      const lastRow = eqSheet.getLastRow();
+      let matchedRow = -1;
+      if (lastRow > 1) {
+        const sns = eqSheet.getRange(2, 1, lastRow - 1, 1).getValues();
+        for (let i = 0; i < sns.length; i++) {
+          const cur = String(sns[i][0] || "").trim().toUpperCase();
+          if (cur === origSn.toUpperCase() || cur === sn.toUpperCase()) {
+            matchedRow = i + 2;
+            break;
+          }
+        }
+      }
+      if (matchedRow > 0) {
+        eqSheet.getRange(matchedRow, 1, 1, 10).setValues([rowData]);
+      } else {
+        eqSheet.appendRow(rowData);
+      }
+      return respondJSON({
+        status: "success",
+        item: {
+          serialNumber: rowData[0], customer: rowData[1], taxId: rowData[2], contactName: rowData[3],
+          phone: rowData[4], address: rowData[5], brand: rowData[6], model: rowData[7], note: rowData[8],
+          updatedAt: nowStr, qrUrl: buildEquipmentQrUrl(sn)
+        },
+        message: "設備序號資料已儲存（原 QR 碼貼紙即時生效）"
+      });
+    }
+
+    // 0.947 設備序號主檔：刪除單筆設備
+    if (body.action === "deleteEquipmentItem" && body.serialNumber) {
+      const { eqSheet } = getEquipmentSheet(ss);
+      const targetSn = String(body.serialNumber || "").trim().toUpperCase();
+      const lastRow = eqSheet.getLastRow();
+      if (lastRow > 1) {
+        const sns = eqSheet.getRange(2, 1, lastRow - 1, 1).getValues();
+        for (let i = sns.length - 1; i >= 0; i--) {
+          if (String(sns[i][0] || "").trim().toUpperCase() === targetSn) {
+            eqSheet.deleteRow(i + 2);
+            break;
+          }
+        }
+      }
+      return respondJSON({ status: "success", message: "設備序號紀錄已刪除" });
     }
 
     // 0.937 藥片管理：全量匯入／還原藥片客戶資料 (saveTabletClientsAll)
