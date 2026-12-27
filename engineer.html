@@ -22,9 +22,10 @@
     <!-- Vue 3 -->
     <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
 
-    <!-- html2canvas & jsPDF (電子工單正式 A4 PDF 合成用) -->
+    <!-- html2canvas & jsPDF (電子工單正式 A4 PDF 合成用) & ExcelJS (工程師週報表 4 頁正式 Excel 輸出) -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
     <!-- QRCode.js (客戶現場掃碼下載電子工單 PDF 用) -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 
@@ -937,9 +938,10 @@ window.onerror = function(msg, url, line, col, error) {
                             </h2>
                             <p class="text-[11px] font-semibold text-slate-500 mt-0.5">同一案件若先前檢修報價、後續完修，兩天都會各留紀錄，並於報價日標示最終完修日。</p>
                         </div>
-                        <div class="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
+                        <div class="flex items-center gap-1 bg-slate-100 p-1 rounded-xl flex-wrap">
                             <button type="button" @click="scheduleViewMode = 'month'" class="px-3 py-1.5 rounded-lg text-xs font-extrabold transition-all" :class="scheduleViewMode === 'month' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600'">📆 月曆檢視</button>
                             <button type="button" @click="scheduleViewMode = 'week'" class="px-3 py-1.5 rounded-lg text-xs font-extrabold transition-all" :class="scheduleViewMode === 'week' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600'">📋 每週行程</button>
+                            <button type="button" @click="openWeeklyReportMode" class="px-3 py-1.5 rounded-lg text-xs font-extrabold transition-all" :class="scheduleViewMode === 'report' ? 'bg-emerald-600 text-white shadow-sm' : 'text-emerald-700 hover:bg-emerald-50'">📊 週報表產出</button>
                         </div>
                     </div>
 
@@ -1074,7 +1076,7 @@ window.onerror = function(msg, url, line, col, error) {
                 </template>
 
                 <!-- 視角 B：每週行程清單（週一～週日條列 ＋ 一鍵複製週報） -->
-                <template v-else>
+                <template v-else-if="scheduleViewMode === 'week'">
                     <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-4 space-y-3">
                         <div class="flex flex-wrap items-center justify-between gap-2">
                             <div class="flex items-center gap-1.5">
@@ -1121,6 +1123,130 @@ window.onerror = function(msg, url, line, col, error) {
                                     </div>
                                 </div>
                             </div>
+                        </div>
+                    </div>
+                </template>
+
+                <!-- 視角 C：📊 工程師週報表產出（自動帶入上一週行程＋電子工單起迄時間，1:1 輸出 4 頁正式 Excel） -->
+                <template v-else>
+                    <div class="bg-white rounded-2xl shadow-sm border border-emerald-200/90 p-4 space-y-4">
+                        <!-- 週次切換與設定列 -->
+                        <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                            <div class="flex items-center gap-1.5 flex-wrap">
+                                <button type="button" @click="shiftWrWeek(-1)" class="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-extrabold text-slate-700">‹ 上一週</button>
+                                <span class="text-sm font-black text-[#0F1B44] px-2">{{ wrWeekRangeLabel }}</span>
+                                <button type="button" @click="shiftWrWeek(1)" class="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-extrabold text-slate-700">下一週 ›</button>
+                                <button type="button" @click="loadLastWeekForReport" class="px-2.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-extrabold border border-emerald-200">帶入上一週</button>
+                                <button type="button" @click="loadThisWeekForReport" class="px-2.5 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-[#0077B6] text-xs font-extrabold border border-sky-200">帶入本週</button>
+                            </div>
+                            <button type="button" @click="reloadWrRowsFromSchedule(true)" class="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-extrabold">
+                                🔄 重新從行程帶入
+                            </button>
+                        </div>
+
+                        <!-- 報表抬頭基本設定 -->
+                        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 bg-slate-50/80 p-3 rounded-xl border border-slate-200/70">
+                            <div>
+                                <label class="block text-[10px] font-bold text-slate-500 mb-1">地區抬頭（例：高雄地區）</label>
+                                <input type="text" v-model="wrMeta.regionTitle" class="input-style py-1.5 text-xs font-bold" />
+                            </div>
+                            <div>
+                                <label class="block text-[10px] font-bold text-slate-500 mb-1">里程表出發據點</label>
+                                <input type="text" v-model="wrMeta.baseOffice" class="input-style py-1.5 text-xs font-bold" />
+                            </div>
+                            <div>
+                                <label class="block text-[10px] font-bold text-slate-500 mb-1">第幾週（檔名用）</label>
+                                <input type="text" v-model="wrMeta.weekNum" class="input-style py-1.5 text-xs font-bold text-center" />
+                            </div>
+                            <div>
+                                <label class="block text-[10px] font-bold text-slate-500 mb-1">工程車號（選填）</label>
+                                <input type="text" v-model="wrMeta.carPlate" @change="saveWrMetaLocal" placeholder="例：ABC-1234" class="input-style py-1.5 text-xs font-mono font-bold uppercase" />
+                            </div>
+                        </div>
+
+                        <!-- 提示說明 -->
+                        <div class="bg-emerald-50/70 border border-emerald-200 rounded-xl px-3.5 py-2.5 text-xs text-emerald-900 flex flex-wrap items-center justify-between gap-2">
+                            <span>💡 已自動帶入本週行程共 <b>{{ wrRows.length }}</b> 筆（已填電子工單者會自動帶入起迄時間；其餘可直接手動補填時間與工單單號，系統自動暫存草稿）。</span>
+                            <button type="button" @click="addManualWrRow" class="bg-white hover:bg-emerald-100 text-emerald-800 border border-emerald-300 px-3 py-1 rounded-lg text-xs font-black shrink-0">➕ 手動新增一筆</button>
+                        </div>
+
+                        <!-- 週報表明細編輯清單 -->
+                        <div v-if="wrRows.length === 0" class="text-center py-8 text-xs font-bold text-slate-400 bg-slate-50 rounded-2xl border border-dashed border-slate-200">
+                            此週尚無行程紀錄，可切換週次或點「➕ 手動新增一筆」
+                        </div>
+                        <div v-else class="space-y-2.5">
+                            <div v-for="(row, rIdx) in wrRows" :key="row._key" class="rounded-xl border border-slate-200/90 bg-white p-3 space-y-2 shadow-2xs">
+                                <div class="flex items-center justify-between gap-2 flex-wrap">
+                                    <div class="flex items-center gap-1.5 flex-wrap">
+                                        <span class="w-6 h-6 rounded-lg bg-amber-100 text-amber-900 text-xs font-black flex items-center justify-center">{{ rIdx + 1 }}</span>
+                                        <input type="date" v-model="row.date" @change="persistWrDraft" class="border border-slate-200 rounded-lg px-2 py-1 text-xs font-black text-[#0F1B44] bg-slate-50" />
+                                        <span class="text-xs font-black text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md">週{{ getWeekdaySingleChar(row.date) }}</span>
+                                        <span v-if="row.fromEwo" class="text-[10px] font-black bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-full">⚡ 電子工單自動帶時間</span>
+                                    </div>
+                                    <div class="flex items-center gap-1">
+                                        <button type="button" @click="moveWrRow(rIdx, -1)" :disabled="rIdx === 0" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-30 text-xs font-black">↑</button>
+                                        <button type="button" @click="moveWrRow(rIdx, 1)" :disabled="rIdx === wrRows.length - 1" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-30 text-xs font-black">↓</button>
+                                        <button type="button" @click="removeWrRow(rIdx)" class="w-7 h-7 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-black">✕</button>
+                                    </div>
+                                </div>
+
+                                <div class="grid grid-cols-2 sm:grid-cols-12 gap-2">
+                                    <div class="sm:col-span-3">
+                                        <label class="block text-[10px] font-bold text-slate-400">客戶名稱</label>
+                                        <input type="text" v-model="row.customer" @input="persistWrDraft" class="input-style py-1.5 text-xs font-black" />
+                                    </div>
+                                    <div class="sm:col-span-2">
+                                        <label class="block text-[10px] font-bold text-slate-400">所在地點</label>
+                                        <input type="text" v-model="row.location" @input="persistWrDraft" placeholder="例：高雄" class="input-style py-1.5 text-xs font-bold" />
+                                    </div>
+                                    <div class="sm:col-span-2">
+                                        <label class="block text-[10px] font-bold text-slate-400">指派來自</label>
+                                        <select v-model="row.assignFrom" @change="persistWrDraft" class="input-style py-1.5 text-xs font-bold">
+                                            <option value="叫修">叫修</option>
+                                            <option value="保固">保固</option>
+                                            <option value="交機">交機</option>
+                                            <option value="保養">保養</option>
+                                            <option value="支援">支援</option>
+                                            <option value="其他">其他</option>
+                                        </select>
+                                    </div>
+                                    <div class="sm:col-span-2">
+                                        <label class="block text-[10px] font-bold text-slate-400">工作內容（設備）</label>
+                                        <input type="text" v-model="row.workContent" @input="persistWrDraft" placeholder="蒸烤箱/咖啡機" class="input-style py-1.5 text-xs font-bold" />
+                                    </div>
+                                    <div class="sm:col-span-3">
+                                        <label class="block text-[10px] font-bold text-slate-400">工單單號</label>
+                                        <input type="text" v-model="row.workOrderNo" @input="persistWrDraft" placeholder="紙本或系統單號" class="input-style py-1.5 text-xs font-mono font-bold" />
+                                    </div>
+                                    <div class="sm:col-span-3">
+                                        <label class="block text-[10px] font-bold text-emerald-700">⏱ 到場時間 (起)</label>
+                                        <input type="text" v-model="row.startTime" @input="persistWrDraft" placeholder="例：09:30" class="input-style py-1.5 text-xs font-mono font-black bg-emerald-50/30 border-emerald-200" />
+                                    </div>
+                                    <div class="sm:col-span-3">
+                                        <label class="block text-[10px] font-bold text-emerald-700">⏱ 完修時間 (迄)</label>
+                                        <input type="text" v-model="row.endTime" @input="persistWrDraft" placeholder="例：10:15" class="input-style py-1.5 text-xs font-mono font-black bg-emerald-50/30 border-emerald-200" />
+                                    </div>
+                                    <div class="col-span-2 sm:col-span-6">
+                                        <label class="block text-[10px] font-bold text-slate-400">其他說明（選填）</label>
+                                        <input type="text" v-model="row.otherNote" @input="persistWrDraft" placeholder="非維修或備註說明..." class="input-style py-1.5 text-xs" />
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 底部匯出按鈕 -->
+                        <div class="pt-2 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3">
+                            <div v-if="wrExportStatus" class="text-xs font-extrabold text-emerald-700">{{ wrExportStatus }}</div>
+                            <div v-else class="text-[11px] font-semibold text-slate-400">匯出將一次產生 4 張完整工作表：工作週報表_日期、工作日誌、車輛里程表、重要工作事項暨市場情報</div>
+                            <button
+                                type="button"
+                                @click="exportWeeklyReportExcel"
+                                :disabled="isWrExporting || wrRows.length === 0"
+                                class="w-full sm:w-auto px-6 py-3 rounded-2xl text-sm font-black text-white bg-gradient-to-r from-emerald-600 to-teal-600 hover:opacity-95 disabled:opacity-40 shadow-md flex items-center justify-center gap-2 active:scale-95 transition-all"
+                            >
+                                <l-icon name="file-spreadsheet" class="w-4 h-4"></l-icon>
+                                <span>{{ isWrExporting ? '正在產生 4 頁正式 Excel...' : '📥 匯出完整 4 頁週報表 Excel (.xlsx)' }}</span>
+                            </button>
                         </div>
                     </div>
                 </template>
@@ -4557,6 +4683,581 @@ window.onerror = function(msg, url, line, col, error) {
                     }
                 };
 
+                // ===== 📊 工程師週報表產出（自動帶入上一週行程＋電子工單起迄時間，1:1 輸出 4 頁正式 Excel） =====
+                const getPrevMondayIso = () => {
+                    const curMon = getMondayOfIso(getTodayIsoLocal());
+                    const m = curMon.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+                    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+                    d.setDate(d.getDate() - 7);
+                    return `${d.getFullYear()}-${pad2Num(d.getMonth() + 1)}-${pad2Num(d.getDate())}`;
+                };
+                const getWeekOfMonth = (iso) => {
+                    const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+                    if (!m) return '1';
+                    return String(Math.ceil(Number(m[3]) / 7));
+                };
+                const inferRegionInfoForEngineer = () => {
+                    const wh = currentEngDefaultWarehouse.value || inferDefaultWarehouseForEngineer(currentEngineer.value);
+                    if (wh === '北區倉') return { regionTitle: '台北地區', baseOffice: '台北總公司' };
+                    if (wh === '中區倉') return { regionTitle: '台中地區', baseOffice: '台中分公司' };
+                    return { regionTitle: '高雄地區', baseOffice: '高雄分公司' };
+                };
+                const inferEquipmentCategory = (model, issue) => {
+                    const hay = `${model || ''} ${issue || ''}`.toUpperCase();
+                    if (/ICP|SCC|CMP|CM\b|蒸烤箱|烤箱|RATIONAL/.test(hay)) return '蒸烤箱';
+                    if (/FRANKE|A300|A400|A600|A800|A1000|DALLA|DC\b|SLAYER|TONE|咖啡|ESPRESSO|TOUCH/.test(hay)) return '咖啡機';
+                    if (/EVOX|ORVED|SPACE|真空/.test(hay)) return '真空包裝機';
+                    if (/R201|R301|R401|R402|CL50|CL52|ROBOT|切菜|食物處理/.test(hay)) return '食物處理機';
+                    if (/MAZZER|磨豆/.test(hay)) return '磨豆機';
+                    if (/PACOJET|PJ/.test(hay)) return '分子料理機';
+                    return model ? String(model).trim() : '蒸烤箱';
+                };
+                const inferTaiwanCity = (customer, details) => {
+                    const hay = `${customer || ''} ${details || ''}`;
+                    const cities = ['台北', '臺北', '新北', '基隆', '桃園', '新竹', '苗栗', '台中', '臺中', '彰化', '南投', '雲林', '嘉義', '台南', '臺南', '高雄', '屏東', '宜蘭', '花蓮', '台東', '臺東', '澎湖', '金門'];
+                    for (const c of cities) {
+                        if (hay.includes(c)) return c.replace('臺', '台');
+                    }
+                    // 依工程師區域做合理預設
+                    const wh = currentEngDefaultWarehouse.value || inferDefaultWarehouseForEngineer(currentEngineer.value);
+                    if (wh === '南區倉') return '高雄';
+                    if (wh === '中區倉') return '台中';
+                    return '台北';
+                };
+
+                const wrWeekStart = ref(getPrevMondayIso());
+                const wrRows = ref([]);
+                const isWrExporting = ref(false);
+                const wrExportStatus = ref('');
+                const wrMeta = reactive({
+                    regionTitle: '高雄地區',
+                    baseOffice: '高雄分公司',
+                    weekNum: getWeekOfMonth(getPrevMondayIso()),
+                    carPlate: localStorage.getItem('eng_wr_car_plate_v1') || ''
+                });
+
+                const saveWrMetaLocal = () => {
+                    try { localStorage.setItem('eng_wr_car_plate_v1', String(wrMeta.carPlate || '').trim()); } catch (e) {}
+                };
+
+                const getWeekdaySingleChar = (iso) => {
+                    const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+                    if (!m) return '';
+                    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+                    return ['日', '一', '二', '三', '四', '五', '六'][d.getDay()];
+                };
+                const getWeekdayEnShort = (iso) => {
+                    const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+                    if (!m) return '';
+                    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+                    return ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getDay()];
+                };
+
+                const wrWeekRangeLabel = computed(() => {
+                    const m = String(wrWeekStart.value).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+                    if (!m) return '';
+                    const s = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+                    const e = new Date(s.getFullYear(), s.getMonth(), s.getDate() + 6);
+                    return `${s.getFullYear()}/${pad2Num(s.getMonth() + 1)}/${pad2Num(s.getDate())} (一) ～ ${e.getFullYear()}/${pad2Num(e.getMonth() + 1)}/${pad2Num(e.getDate())} (日)`;
+                });
+
+                const getWrDraftKey = () => `eng_wr_draft_v1_${currentEngineer.value || 'eng'}_${wrWeekStart.value}`;
+                const persistWrDraft = () => {
+                    try { localStorage.setItem(getWrDraftKey(), JSON.stringify(wrRows.value)); } catch (e) {}
+                };
+
+                const buildWrRowsForWeek = (mondayIso) => {
+                    const m = String(mondayIso).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+                    if (!m) return [];
+                    const s = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+                    const e = new Date(s.getFullYear(), s.getMonth(), s.getDate() + 6);
+                    const startIso = `${s.getFullYear()}-${pad2Num(s.getMonth() + 1)}-${pad2Num(s.getDate())}`;
+                    const endIso = `${e.getFullYear()}-${pad2Num(e.getMonth() + 1)}-${pad2Num(e.getDate())}`;
+
+                    const list = myScheduleEntries.value
+                        .filter(ev => ev.date >= startIso && ev.date <= endIso)
+                        .slice()
+                        .sort((a, b) => a.date.localeCompare(b.date));
+
+                    return list.map((ev, idx) => {
+                        // 若該筆案件當天有填過電子工單，直接自動帶入到場／完修時間！
+                        let arrivedAt = '';
+                        let departedAt = '';
+                        let fromEwo = false;
+                        if (ev.ticket) {
+                            const ewoRecs = getTicketEwoRecords(ev.ticket);
+                            const matchedEwo = ewoRecs.find(r => r.form && (toIsoDateOnly(r.form.endDate) === ev.date || toIsoDateOnly(r.form.startDate) === ev.date)) || ewoRecs[0];
+                            if (matchedEwo && matchedEwo.form && (matchedEwo.form.arrivedAt || matchedEwo.form.departedAt)) {
+                                arrivedAt = matchedEwo.form.arrivedAt || '';
+                                departedAt = matchedEwo.form.departedAt || '';
+                                fromEwo = true;
+                            }
+                        }
+                        return {
+                            _key: `${ev.key}_${idx}`,
+                            date: ev.date,
+                            assignFrom: '叫修',
+                            workContent: inferEquipmentCategory(ev.model, ev.issue),
+                            startTime: arrivedAt,
+                            endTime: departedAt,
+                            fromEwo,
+                            customer: ev.customer,
+                            location: inferTaiwanCity(ev.customer, ev.ticket ? ev.ticket.details : ''),
+                            workOrderNo: '',
+                            otherNote: ev.kind === 'quote' ? '檢修報價' : ''
+                        };
+                    });
+                };
+
+                const reloadWrRowsFromSchedule = (forceReset = false) => {
+                    wrExportStatus.value = '';
+                    wrMeta.weekNum = getWeekOfMonth(wrWeekStart.value);
+                    if (!forceReset) {
+                        try {
+                            const saved = localStorage.getItem(getWrDraftKey());
+                            if (saved) {
+                                const parsed = JSON.parse(saved);
+                                if (Array.isArray(parsed) && parsed.length > 0) {
+                                    wrRows.value = parsed;
+                                    return;
+                                }
+                            }
+                        } catch (e) {}
+                    }
+                    wrRows.value = buildWrRowsForWeek(wrWeekStart.value);
+                    persistWrDraft();
+                };
+
+                const openWeeklyReportMode = () => {
+                    scheduleViewMode.value = 'report';
+                    const reg = inferRegionInfoForEngineer();
+                    wrMeta.regionTitle = reg.regionTitle;
+                    wrMeta.baseOffice = reg.baseOffice;
+                    wrWeekStart.value = getPrevMondayIso();
+                    reloadWrRowsFromSchedule(false);
+                };
+
+                const shiftWrWeek = (deltaWeeks) => {
+                    const m = String(wrWeekStart.value).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+                    const d = m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : new Date();
+                    d.setDate(d.getDate() + deltaWeeks * 7);
+                    wrWeekStart.value = `${d.getFullYear()}-${pad2Num(d.getMonth() + 1)}-${pad2Num(d.getDate())}`;
+                    reloadWrRowsFromSchedule(false);
+                };
+
+                const loadLastWeekForReport = () => {
+                    wrWeekStart.value = getPrevMondayIso();
+                    reloadWrRowsFromSchedule(false);
+                };
+
+                const loadThisWeekForReport = () => {
+                    wrWeekStart.value = getMondayOfIso(getTodayIsoLocal());
+                    reloadWrRowsFromSchedule(false);
+                };
+
+                const addManualWrRow = () => {
+                    wrRows.value.push({
+                        _key: `manual_${Date.now()}_${Math.random()}`,
+                        date: wrWeekStart.value,
+                        assignFrom: '叫修',
+                        workContent: '蒸烤箱',
+                        startTime: '',
+                        endTime: '',
+                        fromEwo: false,
+                        customer: '',
+                        location: inferRegionInfoForEngineer().regionTitle.replace('地區', ''),
+                        workOrderNo: '',
+                        otherNote: ''
+                    });
+                    persistWrDraft();
+                };
+
+                const removeWrRow = (idx) => {
+                    wrRows.value.splice(idx, 1);
+                    persistWrDraft();
+                };
+
+                const moveWrRow = (idx, dir) => {
+                    const target = idx + dir;
+                    if (target < 0 || target >= wrRows.value.length) return;
+                    const arr = wrRows.value;
+                    const tmp = arr[idx];
+                    arr[idx] = arr[target];
+                    arr[target] = tmp;
+                    persistWrDraft();
+                };
+
+                const exportWeeklyReportExcel = async () => {
+                    if (!window.ExcelJS) { alert('Excel 輸出元件尚未載入，請稍候重試'); return; }
+                    if (isWrExporting.value || wrRows.value.length === 0) return;
+                    isWrExporting.value = true;
+                    wrExportStatus.value = '正在產生 4 張正式工作表...';
+                    try {
+                        const wb = new window.ExcelJS.Workbook();
+                        const engShort = String(currentEngineer.value || '').split(' ')[0];
+                        const regionTitle = String(wrMeta.regionTitle || '高雄地區').trim();
+                        const baseOffice = String(wrMeta.baseOffice || '高雄分公司').trim();
+                        const thinBorder = {
+                            top: { style: 'thin', color: { argb: 'FF000000' } },
+                            left: { style: 'thin', color: { argb: 'FF000000' } },
+                            bottom: { style: 'thin', color: { argb: 'FF000000' } },
+                            right: { style: 'thin', color: { argb: 'FF000000' } }
+                        };
+                        const yellowFill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFF99' } };
+                        const peachFill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFCC99' } };
+                        const cyanFill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF00FFFF' } };
+                        const baseFont = { name: '新細明體', size: 11 };
+
+                        // ===== 工作表 1：工作週報表_日期 =====
+                        const ws1 = wb.addWorksheet('工作週報表_日期', { views: [{ state: 'frozen', xSplit: 1, ySplit: 5 }] });
+                        ws1.columns = [
+                            { width: 6 }, { width: 9 }, { width: 6 }, { width: 12 }, { width: 13 },
+                            { width: 9 }, { width: 9 }, { width: 22 }, { width: 10 },
+                            { width: 9 }, { width: 9 }, { width: 9 }, { width: 18 }, { width: 11 }
+                        ];
+                        ws1.mergeCells('A1:N1');
+                        ws1.getCell('A1').value = '立智傑國際股份有限公司';
+                        ws1.getCell('A1').font = { name: '新細明體', size: 14, bold: true };
+                        ws1.getCell('A1').alignment = { horizontal: 'center', vertical: 'middle' };
+                        ws1.getCell('A1').fill = peachFill;
+                        ws1.getRow(1).height = 24;
+
+                        ws1.mergeCells('A2:N2');
+                        ws1.getCell('A2').value = `${regionTitle}工程師週報表`;
+                        ws1.getCell('A2').font = { name: '新細明體', size: 13, bold: true, color: { argb: 'FFCC0000' } };
+                        ws1.getCell('A2').alignment = { horizontal: 'center', vertical: 'middle' };
+                        ws1.getRow(2).height = 22;
+
+                        ws1.mergeCells('B3:D3');
+                        ws1.getCell('B3').value = '員工姓名：';
+                        ws1.getCell('B3').font = { name: '新細明體', size: 11, bold: true };
+                        ws1.getCell('B3').alignment = { horizontal: 'right', vertical: 'middle' };
+                        ws1.getCell('E3').value = engShort;
+                        ws1.getCell('E3').font = { name: '新細明體', size: 11, bold: true };
+                        ws1.getCell('E3').alignment = { horizontal: 'center', vertical: 'middle' };
+
+                        ws1.mergeCells('A4:A5'); ws1.getCell('A4').value = '項次';
+                        ws1.mergeCells('B4:B5'); ws1.getCell('B4').value = '日期';
+                        ws1.mergeCells('C4:C5'); ws1.getCell('C4').value = '星期';
+                        ws1.mergeCells('D4:E4'); ws1.getCell('D4').value = '工作事項描述';
+                        ws1.getCell('D5').value = '工作指派來自'; ws1.getCell('E5').value = '工作內容';
+                        ws1.mergeCells('F4:G4'); ws1.getCell('F4').value = '工作時間';
+                        ws1.getCell('F5').value = '起'; ws1.getCell('G5').value = '迄';
+                        ws1.mergeCells('H4:I4'); ws1.getCell('H4').value = '客戶資訊';
+                        ws1.getCell('H5').value = '客戶名稱'; ws1.getCell('I5').value = '所在地點';
+                        ws1.mergeCells('J4:M4'); ws1.getCell('J4').value = '工作性質';
+                        ws1.getCell('J5').value = '工程維修'; ws1.getCell('K5').value = '業務支援';
+                        ws1.getCell('L5').value = '教育訓練'; ws1.getCell('M5').value = '其他 (請說明)';
+                        ws1.mergeCells('N4:N5'); ws1.getCell('N4').value = '工單單號';
+
+                        for (let r = 4; r <= 5; r++) {
+                            ws1.getRow(r).height = 20;
+                            for (let c = 1; c <= 14; c++) {
+                                const cell = ws1.getCell(r, c);
+                                cell.font = { name: '新細明體', size: 10, bold: true };
+                                cell.alignment = { horizontal: 'center', vertical: 'middle' };
+                                cell.border = thinBorder;
+                                cell.fill = c === 14 ? cyanFill : yellowFill;
+                            }
+                        }
+
+                        const totalDataRows = Math.max(17, wrRows.value.length);
+                        for (let i = 0; i < totalDataRows; i++) {
+                            const rIdx = 6 + i;
+                            const item = wrRows.value[i];
+                            const row = ws1.getRow(rIdx);
+                            row.height = 20;
+                            if (item) {
+                                row.values = [
+                                    i + 1,
+                                    fmtShortMD(item.date),
+                                    getWeekdaySingleChar(item.date),
+                                    item.assignFrom || '叫修',
+                                    item.workContent || '',
+                                    item.startTime || '',
+                                    item.endTime || '',
+                                    item.customer || '',
+                                    item.location || '',
+                                    '', '', '', item.otherNote || '',
+                                    item.workOrderNo || ''
+                                ];
+                            } else {
+                                row.values = [i + 1, '', '', '', '', '', '', '', '', '', '', '', '', ''];
+                            }
+                            for (let c = 1; c <= 14; c++) {
+                                const cell = ws1.getCell(rIdx, c);
+                                cell.font = baseFont;
+                                cell.border = thinBorder;
+                                cell.alignment = { horizontal: (c === 8 || c === 13) ? 'left' : 'center', vertical: 'middle' };
+                                if (item && (c <= 9 || c === 14)) cell.fill = peachFill;
+                            }
+                        }
+
+                        // 依日期分組（供工作表 2 工作日誌 & 工作表 3 車輛里程表共用）
+                        const byDateMap = new Map();
+                        wrRows.value.forEach(item => {
+                            if (!item.date) return;
+                            if (!byDateMap.has(item.date)) byDateMap.set(item.date, []);
+                            byDateMap.get(item.date).push(item);
+                        });
+                        const sortedDates = Array.from(byDateMap.keys()).sort();
+
+                        // ===== 工作表 2：工作日誌 =====
+                        const ws2 = wb.addWorksheet('工作日誌');
+                        ws2.columns = [
+                            { width: 6 }, { width: 5 }, { width: 5 }, { width: 6 }, { width: 6 },
+                            { width: 4 }, { width: 10 }, { width: 10 }, { width: 6 }, { width: 6 },
+                            { width: 6 }, { width: 6 }, { width: 6 }, { width: 6 }, { width: 4 }, { width: 18 }
+                        ];
+                        ws2.mergeCells('A1:P1');
+                        ws2.getCell('A1').value = '立智傑國際股份有限公司_工程師工作日誌';
+                        ws2.getCell('A1').font = { name: '新細明體', size: 14, bold: true };
+                        ws2.getCell('A1').alignment = { horizontal: 'center', vertical: 'middle' };
+                        ws2.getRow(1).height = 24;
+
+                        ws2.mergeCells('A2:D3'); ws2.getCell('A2').value = '工程師姓名：';
+                        ws2.mergeCells('E2:J3'); ws2.getCell('E2').value = engShort;
+                        ws2.mergeCells('K2:M3'); ws2.getCell('K2').value = '員工編號：';
+                        ws2.mergeCells('N2:P3'); ws2.getCell('N2').value = '';
+                        ['A2', 'E2', 'K2', 'N2'].forEach(addr => {
+                            const c = ws2.getCell(addr);
+                            c.font = { name: '新細明體', size: 11, bold: true };
+                            c.alignment = { horizontal: 'center', vertical: 'middle' };
+                        });
+
+                        let curRow2 = 5;
+                        sortedDates.forEach((dt, dIdx) => {
+                            const dayItems = byDateMap.get(dt) || [];
+                            const dm = dt.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+                            const mNum = dm ? Number(dm[2]) : '';
+                            const dNum = dm ? Number(dm[3]) : '';
+
+                            // 表頭列
+                            ws2.getCell(curRow2, 1).value = '項次';
+                            ws2.getCell(curRow2, 2).value = '月';
+                            ws2.getCell(curRow2, 3).value = '日';
+                            ws2.getCell(curRow2, 4).value = '星期';
+                            ws2.getCell(curRow2, 5).value = '加班';
+                            ws2.getCell(curRow2, 6).value = '序';
+                            ws2.mergeCells(curRow2, 7, curRow2, 8); ws2.getCell(curRow2, 7).value = '客戶名稱';
+                            ws2.mergeCells(curRow2, 9, curRow2, 10); ws2.getCell(curRow2, 9).value = '地點';
+                            ws2.mergeCells(curRow2, 11, curRow2, 12); ws2.getCell(curRow2, 11).value = '到達時間';
+                            ws2.mergeCells(curRow2, 13, curRow2, 14); ws2.getCell(curRow2, 13).value = '完修時間';
+                            ws2.mergeCells(curRow2, 15, curRow2, 16); ws2.getCell(curRow2, 15).value = '工作內容 / 單號';
+                            for (let c = 1; c <= 16; c++) {
+                                const cell = ws2.getCell(curRow2, c);
+                                cell.font = { name: '新細明體', size: 10, bold: true };
+                                cell.alignment = { horizontal: 'center', vertical: 'middle' };
+                                cell.fill = yellowFill;
+                                cell.border = thinBorder;
+                            }
+                            curRow2++;
+
+                            const startDataR = curRow2;
+                            const slotCount = Math.max(3, dayItems.length);
+                            for (let s = 0; s < slotCount; s++) {
+                                const it = dayItems[s];
+                                ws2.getCell(curRow2, 6).value = s + 1;
+                                ws2.mergeCells(curRow2, 7, curRow2, 8); ws2.getCell(curRow2, 7).value = it ? it.customer : '';
+                                ws2.mergeCells(curRow2, 9, curRow2, 10); ws2.getCell(curRow2, 9).value = it ? it.location : '';
+                                ws2.mergeCells(curRow2, 11, curRow2, 12); ws2.getCell(curRow2, 11).value = it ? it.startTime : '';
+                                ws2.mergeCells(curRow2, 13, curRow2, 14); ws2.getCell(curRow2, 13).value = it ? it.endTime : '';
+                                ws2.mergeCells(curRow2, 15, curRow2, 16); ws2.getCell(curRow2, 15).value = it ? `${it.workContent || ''}${it.workOrderNo ? ' #' + it.workOrderNo : ''}` : '';
+                                for (let c = 1; c <= 16; c++) {
+                                    const cell = ws2.getCell(curRow2, c);
+                                    cell.font = baseFont;
+                                    cell.alignment = { horizontal: 'center', vertical: 'middle' };
+                                    cell.border = thinBorder;
+                                    if (it && c >= 7) cell.fill = peachFill;
+                                }
+                                curRow2++;
+                            }
+                            const endDataR = curRow2 - 1;
+                            if (endDataR > startDataR) {
+                                for (let c = 1; c <= 5; c++) ws2.mergeCells(startDataR, c, endDataR, c);
+                            }
+                            ws2.getCell(startDataR, 1).value = dIdx + 1;
+                            ws2.getCell(startDataR, 2).value = mNum;
+                            ws2.getCell(startDataR, 3).value = dNum;
+                            ws2.getCell(startDataR, 4).value = getWeekdayEnShort(dt);
+
+                            ws2.mergeCells(curRow2, 1, curRow2, 2); ws2.getCell(curRow2, 1).value = '說明：';
+                            ws2.mergeCells(curRow2, 3, curRow2, 16); ws2.getCell(curRow2, 3).value = '○_專案行程；○_保養行程；●_維修行程；○特殊行程：_______________';
+                            for (let c = 1; c <= 16; c++) {
+                                const cell = ws2.getCell(curRow2, c);
+                                cell.font = { name: '新細明體', size: 10 };
+                                cell.border = thinBorder;
+                            }
+                            curRow2 += 2;
+                        });
+
+                        // ===== 工作表 3：車輛里程表 =====
+                        const ws3 = wb.addWorksheet('車輛里程表');
+                        ws3.columns = [
+                            { width: 6 }, { width: 6 }, { width: 4 }, { width: 4 }, { width: 6 },
+                            { width: 6 }, { width: 6 }, { width: 10 }, { width: 10 }, { width: 6 }, { width: 6 },
+                            { width: 6 }, { width: 6 }, { width: 10 }, { width: 10 }, { width: 10 }
+                        ];
+                        ws3.mergeCells('A1:P1');
+                        ws3.getCell('A1').value = '立智傑工程車里程記錄表';
+                        ws3.getCell('A1').font = { name: '新細明體', size: 14, bold: true };
+                        ws3.getCell('A1').alignment = { horizontal: 'center', vertical: 'middle' };
+                        ws3.getRow(1).height = 24;
+
+                        ws3.mergeCells('A2:B3'); ws3.getCell('A2').value = '車號：';
+                        ws3.mergeCells('C2:E3'); ws3.getCell('C2').value = String(wrMeta.carPlate || '').trim();
+                        ws3.mergeCells('G2:H3'); ws3.getCell('G2').value = '主管簽核：';
+                        ws3.mergeCells('N2:O3'); ws3.getCell('N2').value = '年/月份：';
+                        ws3.mergeCells('P2:P3'); ws3.getCell('P2').value = wrWeekStart.value.slice(0, 7).replace('-', '/');
+                        ws3.mergeCells('A4:B5'); ws3.getCell('A4').value = '保管人：';
+                        ws3.mergeCells('C4:E5'); ws3.getCell('C4').value = engShort;
+                        ws3.mergeCells('G4:H5'); ws3.getCell('G4').value = '簽核日期：';
+                        ws3.mergeCells('N4:O5'); ws3.getCell('N4').value = '頁數：';
+
+                        let curRow3 = 6;
+                        sortedDates.forEach((dt, dIdx) => {
+                            const dayItems = byDateMap.get(dt) || [];
+                            const dm = dt.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+                            // 標題兩列
+                            ws3.mergeCells(curRow3, 1, curRow3 + 1, 1); ws3.getCell(curRow3, 1).value = '項次';
+                            ws3.mergeCells(curRow3, 2, curRow3, 4); ws3.getCell(curRow3, 2).value = '日期';
+                            ws3.getCell(curRow3 + 1, 2).value = '年'; ws3.getCell(curRow3 + 1, 3).value = '月'; ws3.getCell(curRow3 + 1, 4).value = '日';
+                            ws3.mergeCells(curRow3, 5, curRow3 + 1, 5); ws3.getCell(curRow3, 5).value = '星期';
+                            ws3.mergeCells(curRow3, 6, curRow3, 11); ws3.getCell(curRow3, 6).value = '出發地點';
+                            ws3.mergeCells(curRow3, 12, curRow3, 16); ws3.getCell(curRow3, 12).value = '到達地點';
+                            ws3.mergeCells(curRow3 + 1, 6, curRow3 + 1, 7); ws3.getCell(curRow3 + 1, 6).value = '時間';
+                            ws3.mergeCells(curRow3 + 1, 8, curRow3 + 1, 9); ws3.getCell(curRow3 + 1, 8).value = '出發地點';
+                            ws3.mergeCells(curRow3 + 1, 10, curRow3 + 1, 11); ws3.getCell(curRow3 + 1, 10).value = '里程紀錄';
+                            ws3.mergeCells(curRow3 + 1, 12, curRow3 + 1, 13); ws3.getCell(curRow3 + 1, 12).value = '時間';
+                            ws3.mergeCells(curRow3 + 1, 14, curRow3 + 1, 15); ws3.getCell(curRow3 + 1, 14).value = '到達地點';
+                            ws3.getCell(curRow3 + 1, 16).value = '里程紀錄';
+                            for (let r = curRow3; r <= curRow3 + 1; r++) {
+                                for (let c = 1; c <= 16; c++) {
+                                    const cell = ws3.getCell(r, c);
+                                    cell.font = { name: '新細明體', size: 10, bold: true };
+                                    cell.alignment = { horizontal: 'center', vertical: 'middle' };
+                                    cell.fill = yellowFill;
+                                    cell.border = thinBorder;
+                                }
+                            }
+                            curRow3 += 2;
+
+                            // 串接當日路線（分公司 → 客戶1 → 客戶2 → ... → 分公司）
+                            const legs = [];
+                            for (let i = 0; i < dayItems.length; i++) {
+                                const prevLoc = i === 0 ? baseOffice : dayItems[i - 1].customer;
+                                const prevTime = i === 0 ? '' : (dayItems[i - 1].endTime || '');
+                                legs.push({ depTime: prevTime, depLoc: prevLoc, arrTime: dayItems[i].startTime || '', arrLoc: dayItems[i].customer });
+                            }
+                            if (dayItems.length > 0) {
+                                const lastIt = dayItems[dayItems.length - 1];
+                                legs.push({ depTime: lastIt.endTime || '', depLoc: lastIt.customer, arrTime: '', arrLoc: baseOffice });
+                            }
+
+                            const blockStart = curRow3;
+                            const legRows = Math.max(4, legs.length);
+                            for (let i = 0; i < legRows; i++) {
+                                const lg = legs[i];
+                                ws3.mergeCells(curRow3, 6, curRow3, 7); ws3.getCell(curRow3, 6).value = lg ? lg.depTime : '';
+                                ws3.mergeCells(curRow3, 8, curRow3, 9); ws3.getCell(curRow3, 8).value = lg ? lg.depLoc : '';
+                                ws3.mergeCells(curRow3, 10, curRow3, 11); ws3.getCell(curRow3, 10).value = '';
+                                ws3.mergeCells(curRow3, 12, curRow3, 13); ws3.getCell(curRow3, 12).value = lg ? lg.arrTime : '';
+                                ws3.mergeCells(curRow3, 14, curRow3, 15); ws3.getCell(curRow3, 14).value = lg ? lg.arrLoc : '';
+                                ws3.getCell(curRow3, 16).value = '';
+                                for (let c = 1; c <= 16; c++) {
+                                    const cell = ws3.getCell(curRow3, c);
+                                    cell.font = baseFont;
+                                    cell.alignment = { horizontal: 'center', vertical: 'middle' };
+                                    cell.border = thinBorder;
+                                    if (lg && c >= 6) cell.fill = peachFill;
+                                }
+                                curRow3++;
+                            }
+                            ws3.getCell(blockStart, 1).value = dIdx + 1;
+                            ws3.getCell(blockStart, 2).value = dm ? Number(dm[1]) : '';
+                            ws3.getCell(blockStart, 3).value = dm ? Number(dm[2]) : '';
+                            ws3.getCell(blockStart, 4).value = dm ? Number(dm[3]) : '';
+                            ws3.getCell(blockStart, 5).value = getWeekdayEnShort(dt);
+                            ws3.mergeCells(blockStart, 1, curRow3 - 1, 1);
+
+                            // 底部使用人／加油列
+                            ws3.mergeCells(curRow3, 2, curRow3, 5); ws3.getCell(curRow3, 2).value = `使用人：${engShort}`;
+                            ws3.getCell(curRow3, 6).value = '公升數';
+                            ws3.mergeCells(curRow3, 7, curRow3, 8);
+                            ws3.getCell(curRow3, 9).value = '油費';
+                            ws3.mergeCells(curRow3, 10, curRow3, 11);
+                            ws3.mergeCells(curRow3, 12, curRow3, 16); ws3.getCell(curRow3, 12).value = '行車記錄：';
+                            for (let c = 1; c <= 16; c++) {
+                                ws3.getCell(curRow3, c).font = { name: '新細明體', size: 10 };
+                                ws3.getCell(curRow3, c).border = thinBorder;
+                            }
+                            curRow3 += 2;
+                        });
+
+                        // ===== 工作表 4：重要工作事項暨市場情報 =====
+                        const ws4 = wb.addWorksheet('重要工作事項暨市場情報');
+                        ws4.columns = [
+                            { width: 6 }, { width: 20 }, { width: 34 }, { width: 12 }, { width: 12 },
+                            { width: 12 }, { width: 12 }, { width: 12 }, { width: 22 }
+                        ];
+                        ws4.mergeCells('A1:I1');
+                        ws4.getCell('A1').value = `立智傑${regionTitle}:目前重要工作事項和市場情報回饋`;
+                        ws4.getCell('A1').font = { name: '新細明體', size: 13, bold: true };
+                        ws4.getCell('A1').alignment = { horizontal: 'center', vertical: 'middle' };
+                        ws4.getRow(1).height = 24;
+
+                        ws4.mergeCells('A2:A3'); ws4.getCell('A2').value = '項次';
+                        ws4.mergeCells('B2:B3'); ws4.getCell('B2').value = '客戶名稱';
+                        ws4.mergeCells('C2:C3'); ws4.getCell('C2').value = '工作事項內容或市場情報';
+                        ws4.mergeCells('D2:D3'); ws4.getCell('D2').value = '負責組別';
+                        ws4.mergeCells('E2:E3'); ws4.getCell('E2').value = '專案負責人';
+                        ws4.mergeCells('F2:G2'); ws4.getCell('F2').value = '專案期間';
+                        ws4.getCell('F3').value = '開始日期'; ws4.getCell('G3').value = '結束日期';
+                        ws4.mergeCells('H2:H3'); ws4.getCell('H2').value = '完成日期';
+                        ws4.mergeCells('I2:I3'); ws4.getCell('I2').value = '備註';
+                        for (let r = 2; r <= 3; r++) {
+                            for (let c = 1; c <= 9; c++) {
+                                const cell = ws4.getCell(r, c);
+                                cell.font = { name: '新細明體', size: 10, bold: true };
+                                cell.alignment = { horizontal: 'center', vertical: 'middle' };
+                                cell.fill = yellowFill;
+                                cell.border = thinBorder;
+                            }
+                        }
+                        for (let i = 1; i <= 20; i++) {
+                            const rIdx = 3 + i;
+                            ws4.getRow(rIdx).height = 20;
+                            ws4.getCell(rIdx, 1).value = i;
+                            for (let c = 1; c <= 9; c++) {
+                                const cell = ws4.getCell(rIdx, c);
+                                cell.font = baseFont;
+                                cell.alignment = { horizontal: c === 1 ? 'center' : 'left', vertical: 'middle' };
+                                cell.border = thinBorder;
+                            }
+                        }
+
+                        const buf = await wb.xlsx.writeBuffer();
+                        const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+                        const m = String(wrWeekStart.value).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+                        const sD = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+                        const eD = new Date(sD.getFullYear(), sD.getMonth(), sD.getDate() + 6);
+                        const sStr = `${sD.getFullYear()}${pad2Num(sD.getMonth() + 1)}${pad2Num(sD.getDate())}`;
+                        const eStr = `${eD.getFullYear()}${pad2Num(eD.getMonth() + 1)}${pad2Num(eD.getDate())}`;
+                        const shortRegion = regionTitle.replace('地區', '');
+                        const fileName = `立智傑${shortRegion}工程師${sStr}-${eStr}第${wrMeta.weekNum || '1'}週報表.xlsx`;
+                        const a = document.createElement('a');
+                        a.href = URL.createObjectURL(blob);
+                        a.download = fileName;
+                        a.click();
+                        setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+                        wrExportStatus.value = `✅ 已匯出「${fileName}」（共 4 張工作表，${wrRows.value.length} 筆明細）！`;
+                    } catch (err) {
+                        wrExportStatus.value = '⚠️ 匯出失敗：' + (err.message || err);
+                    } finally {
+                        isWrExporting.value = false;
+                    }
+                };
+
                 // ===== 📅 另約時間：預約下次到場日期小視窗 =====
                 const showRescheduleModal = ref(false);
                 const rescheduleTarget = ref(null);
@@ -4713,7 +5414,11 @@ window.onerror = function(msg, url, line, col, error) {
                     getWeekdayZh, shiftScheduleMonth, shiftScheduleWeek, resetScheduleToday,
                     myScheduleEntries, scheduleMonthCells, scheduleMonthStats, scheduleSelectedDayEntries,
                     scheduleWeekDays, scheduleWeekLabel, copyWeeklyScheduleText,
-                    showQuoteDateModal, quoteDateTarget, quoteDateInput, openQuoteDateModal, closeQuoteDateModal, saveQuoteDateModal
+                    showQuoteDateModal, quoteDateTarget, quoteDateInput, openQuoteDateModal, closeQuoteDateModal, saveQuoteDateModal,
+                    wrWeekStart, wrRows, isWrExporting, wrExportStatus, wrMeta, wrWeekRangeLabel,
+                    saveWrMetaLocal, getWeekdaySingleChar, openWeeklyReportMode, shiftWrWeek,
+                    loadLastWeekForReport, loadThisWeekForReport, reloadWrRowsFromSchedule,
+                    addManualWrRow, removeWrRow, moveWrRow, persistWrDraft, exportWeeklyReportExcel
                 };
             }
         };
