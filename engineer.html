@@ -1389,24 +1389,21 @@ window.onerror = function(msg, url, line, col, error) {
                         </div>
                     </div>
 
-                    <!-- 現場照片與報價單附件上傳區 -->
+                    <!-- 現場照片與報價單附件上傳區（統一樣式：比照線上自助報修） -->
                     <div class="space-y-2">
-                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                            <label class="label-style m-0">現場照片 / 報價單附件 ({{ (editData.attachments || []).length }} / 10)</label>
-                            <div class="flex items-center gap-1.5 flex-wrap">
-                                <label class="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer flex items-center gap-1 shadow-sm active:scale-95 transition-all">
-                                    <l-icon name="image" class="w-3.5 h-3.5"></l-icon> 手機相簿
-                                    <input type="file" accept="image/*" multiple class="hidden" @change="handleImageUpload" />
-                                </label>
-                                <label class="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer flex items-center gap-1 shadow-sm active:scale-95 transition-all">
-                                    <l-icon name="camera" class="w-3.5 h-3.5"></l-icon> 立即拍照
-                                    <input type="file" accept="image/*" capture="environment" class="hidden" @change="handleImageUpload" />
-                                </label>
-                                <label class="bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer flex items-center gap-1 active:scale-95 transition-all">
-                                    <l-icon name="file-text" class="w-3.5 h-3.5 text-rose-600"></l-icon> PDF 檔案
-                                    <input type="file" accept="application/pdf,.pdf" multiple class="hidden" @change="handleImageUpload" />
-                                </label>
-                            </div>
+                        <div class="flex items-center justify-between">
+                            <label class="label-style m-0">📷 現場照片 / 報價單附件（最多 10 個）</label>
+                            <span class="text-[11px] font-bold text-slate-400">{{ (editData.attachments || []).length }} / 10</span>
+                        </div>
+                        <div class="flex flex-wrap gap-2">
+                            <label v-if="(editData.attachments || []).length < 10" class="cursor-pointer bg-sky-50 hover:bg-sky-100 text-[#0077B6] border-2 border-dashed border-sky-300 rounded-2xl px-4 py-3 text-xs font-extrabold flex items-center gap-1.5 transition-all active:scale-95">
+                                <span>📸 拍照 / 選擇相簿照片</span>
+                                <input type="file" accept="image/*" multiple class="hidden" @change="handleImageUpload" />
+                            </label>
+                            <label v-if="(editData.attachments || []).length < 10" class="cursor-pointer bg-rose-50/70 hover:bg-rose-100/80 text-rose-700 border-2 border-dashed border-rose-300 rounded-2xl px-4 py-3 text-xs font-extrabold flex items-center gap-1.5 transition-all active:scale-95">
+                                <span>📄 上傳 PDF 檔案</span>
+                                <input type="file" accept="application/pdf,.pdf" multiple class="hidden" @change="handleImageUpload" />
+                            </label>
                         </div>
 
                         <div v-if="isUploadingImage" class="bg-blue-50 border border-blue-200 text-blue-700 px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-2 animate-pulse">
@@ -1414,18 +1411,18 @@ window.onerror = function(msg, url, line, col, error) {
                             <span>{{ uploadProgressText }}</span>
                         </div>
 
-                        <div class="min-h-[60px] p-2.5 bg-slate-50 border-2 border-dashed border-slate-200 rounded-xl flex flex-wrap items-center justify-start gap-2.5">
-                            <div v-if="!editData.attachments || editData.attachments.length === 0" class="text-xs text-slate-400 font-semibold w-full text-center py-2">
-                                尚未夾帶任何照片或 PDF 文件
-                            </div>
-                            <div v-for="(att, idx) in editData.attachments" :key="idx" class="relative group">
-                                <div v-if="isPdf(att)" @click="openPdf(att)" class="w-24 h-16 bg-rose-50 border border-rose-200 rounded-lg flex flex-col items-center justify-center cursor-pointer text-rose-600">
-                                    <l-icon name="file-text" class="w-5 h-5"></l-icon>
-                                    <span class="text-[10px] font-black mt-0.5">PDF #{{ idx + 1 }}</span>
+                        <div v-if="editData.attachments && editData.attachments.length > 0" class="grid grid-cols-3 sm:grid-cols-5 gap-2 pt-1">
+                            <div v-for="(att, idx) in editData.attachments" :key="idx" class="relative rounded-xl overflow-hidden border border-slate-200 aspect-square bg-slate-100">
+                                <div v-if="isPdf(att)" @click="openPdf(att)" class="w-full h-full bg-rose-50 flex flex-col items-center justify-center cursor-pointer text-rose-600">
+                                    <l-icon name="file-text" class="w-6 h-6"></l-icon>
+                                    <span class="text-[11px] font-black mt-1">PDF #{{ idx + 1 }}</span>
                                 </div>
-                                <img v-else :src="att" @click="viewImage(att, editData.attachments)" class="w-24 h-16 object-cover rounded-lg border border-slate-200 cursor-pointer shadow-2xs" />
-                                <button @click="removeAttachment(idx)" type="button" class="absolute -top-2 -right-2 bg-rose-600 text-white w-5 h-5 rounded-full flex items-center justify-center text-xs font-bold shadow-md">×</button>
+                                <img v-else :src="att" @click="viewImage(att, editData.attachments)" class="w-full h-full object-cover cursor-pointer" />
+                                <button type="button" @click="removeAttachment(idx)" class="absolute top-1 right-1 w-6 h-6 rounded-full bg-rose-600/90 hover:bg-rose-700 text-white text-xs font-black flex items-center justify-center shadow">✕</button>
                             </div>
+                        </div>
+                        <div v-else class="text-[11px] text-slate-400 font-semibold pt-0.5">
+                            尚未夾帶任何照片或 PDF 文件（點擊上方按鈕即可直接拍照或從相簿多選）
                         </div>
                     </div>
 
