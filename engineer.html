@@ -5373,6 +5373,18 @@ window.onerror = function(msg, url, line, col, error) {
                             }
                         }
 
+                        // 統一規範全 4 張工作表字型：一律標楷體，僅第 1 列為 14pt 粗體，其餘一律 12pt 不加粗
+                        wb.worksheets.forEach(ws => {
+                            ws.eachRow({ includeEmpty: false }, (row, rowNumber) => {
+                                row.eachCell({ includeEmpty: true }, (cell) => {
+                                    const keepColor = cell.font && cell.font.color ? { color: cell.font.color } : {};
+                                    cell.font = rowNumber === 1
+                                        ? { name: '標楷體', size: 14, bold: true, ...keepColor }
+                                        : { name: '標楷體', size: 12, bold: false, ...keepColor };
+                                });
+                            });
+                        });
+
                         const buf = await wb.xlsx.writeBuffer();
                         const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
                         const m = String(wrWeekStart.value).match(/^(\d{4})-(\d{2})-(\d{2})$/);
