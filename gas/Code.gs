@@ -69,15 +69,29 @@ function inferModelFromSerialPrefix(sn) {
   const u = String(sn || "").trim().toUpperCase();
   if (!u) return { brand: "", model: "" };
   const rules = [
+    // 精準 5 碼原廠序號前綴規則（優先比對）
+    [/^E61SJ/, "Rational", "ICP 61"],
+    [/^E11SJ/, "Rational", "ICP 101"],
+    [/^E21SJ/, "Rational", "ICP 201"],
+    [/^E22SJ/, "Rational", "ICP 202"],
+    [/^E61S[HI]/, "Rational", "SCC WE 61"],
+    [/^E11S[HI]/, "Rational", "SCC WE 101"],
+    [/^E21S[HI]/, "Rational", "SCC WE 201"],
+    [/^E22S[HI]/, "Rational", "SCC WE 202"],
+    [/^E61SG/, "Rational", "SCC 61"],
+    [/^E11SG/, "Rational", "SCC 101"],
+    [/^E21SG/, "Rational", "SCC 201"],
+    [/^E22SG/, "Rational", "SCC 202"],
+    // 通用 3 碼前綴備援
     [/^E60/, "Rational", "SCC XS / ICP XS"],
-    [/^E61/, "Rational", "ICP 061 / SCC 61"],
-    [/^E62/, "Rational", "ICP 062 / SCC 62"],
+    [/^E61/, "Rational", "ICP 61 / SCC 61"],
+    [/^E62/, "Rational", "ICP 62 / SCC 62"],
     [/^E11/, "Rational", "ICP 101 / SCC 101"],
     [/^E12/, "Rational", "ICP 102 / SCC 102"],
     [/^E21/, "Rational", "ICP 201 / SCC 201"],
     [/^E22/, "Rational", "ICP 202 / SCC 202"],
-    [/^G61/, "Rational", "ICP 061G / SCC 61G"],
-    [/^G62/, "Rational", "ICP 062G / SCC 62G"],
+    [/^G61/, "Rational", "ICP 61G / SCC 61G"],
+    [/^G62/, "Rational", "ICP 62G / SCC 62G"],
     [/^G11/, "Rational", "ICP 101G / SCC 101G"],
     [/^G12/, "Rational", "ICP 102G / SCC 102G"],
     [/^G21/, "Rational", "ICP 201G / SCC 201G"],

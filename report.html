@@ -251,15 +251,29 @@
                     const u = String(sn || '').trim().toUpperCase();
                     if (!u) return '';
                     const rules = [
+                        // 精準 5 碼原廠序號前綴規則（優先比對）
+                        [/^E61SJ/, 'ICP 61'],
+                        [/^E11SJ/, 'ICP 101'],
+                        [/^E21SJ/, 'ICP 201'],
+                        [/^E22SJ/, 'ICP 202'],
+                        [/^E61S[HI]/, 'SCC WE 61'],
+                        [/^E11S[HI]/, 'SCC WE 101'],
+                        [/^E21S[HI]/, 'SCC WE 201'],
+                        [/^E22S[HI]/, 'SCC WE 202'],
+                        [/^E61SG/, 'SCC 61'],
+                        [/^E11SG/, 'SCC 101'],
+                        [/^E21SG/, 'SCC 201'],
+                        [/^E22SG/, 'SCC 202'],
+                        // 通用 3 碼前綴備援
                         [/^E60/, 'SCC XS / ICP XS'],
-                        [/^E61/, 'ICP 061 / SCC 61'],
-                        [/^E62/, 'ICP 062 / SCC 62'],
+                        [/^E61/, 'ICP 61 / SCC 61'],
+                        [/^E62/, 'ICP 62 / SCC 62'],
                         [/^E11/, 'ICP 101 / SCC 101'],
                         [/^E12/, 'ICP 102 / SCC 102'],
                         [/^E21/, 'ICP 201 / SCC 201'],
                         [/^E22/, 'ICP 202 / SCC 202'],
-                        [/^G61/, 'ICP 061G / SCC 61G'],
-                        [/^G62/, 'ICP 062G / SCC 62G'],
+                        [/^G61/, 'ICP 61G / SCC 61G'],
+                        [/^G62/, 'ICP 62G / SCC 62G'],
                         [/^G11/, 'ICP 101G / SCC 101G'],
                         [/^G12/, 'ICP 102G / SCC 102G'],
                         [/^G21/, 'ICP 201G / SCC 201G'],
@@ -294,7 +308,7 @@
                         try {
                             const res = await fetch(`${GAS_API_URL}?action=lookupEquipmentModel&sn=${encodeURIComponent(sn)}&t=${Date.now()}`);
                             const data = await res.json();
-                            if (data && data.status === 'success' && data.model) {
+                            if (data && data.status === 'success' && data.model && (data.source !== '序號規則' || !localGuess)) {
                                 if (!modelManuallyEdited.value || !form.model.trim() || form.model === localGuess) {
                                     form.model = data.model;
                                 }
@@ -302,7 +316,7 @@
                                 snLookupStatus.value = `✅ 已自動帶入機型：${data.model}（來源：${data.source || '系統紀錄'}，可手動修改）`;
                             } else if (localGuess) {
                                 snLookupFound.value = true;
-                                snLookupStatus.value = `✨ 已依序號前綴推判機型：${localGuess}（可手動修改）`;
+                                snLookupStatus.value = `✨ 已依序號規則自動帶入機型：${localGuess}（可手動修改）`;
                             } else {
                                 snLookupFound.value = false;
                                 snLookupStatus.value = '查無既有序號機型紀錄，請直接於右側填寫設備機型';
