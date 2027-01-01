@@ -217,8 +217,34 @@ window.onerror = function(msg, url, line, col, error) {
                 </div>
             </header>
 
-            <!-- 7 大分頁導覽列 (桌面與平板頂部顯示，手機底部固定顯示) -->
-            <nav class="hidden md:grid grid-cols-7 gap-1.5 bg-white p-2 rounded-2xl shadow-sm border border-slate-200/80">
+            <!-- 全頁置頂：主管退回工單修正醒目橫幅（含已封存案件，手機與電腦皆立即看見） -->
+            <div v-if="myRejectedEwoList.length > 0" class="bg-rose-50 border-2 border-rose-300 rounded-2xl p-3.5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div class="min-w-0 flex-1 space-y-0.5">
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <span class="bg-rose-600 text-white text-[11px] font-black px-2 py-0.5 rounded-full animate-pulse">↩️ 主管退回修正 ({{ myRejectedEwoList.length }})</span>
+                        <span class="text-xs font-black text-rose-900">您有 {{ myRejectedEwoList.length }} 張電子工單需修改重送</span>
+                    </div>
+                    <div class="text-xs font-bold text-rose-800 truncate">
+                        {{ myRejectedEwoList[0].ticket.id }} {{ myRejectedEwoList[0].ticket.customer }} — 退回原因：{{ myRejectedEwoList[0].review.reason || '請檢查工單內容並重新送出' }}
+                    </div>
+                </div>
+                <div class="flex items-center gap-2 shrink-0 flex-wrap">
+                    <button v-if="activeTab !== 'rejected'" type="button" @click="activeTab = 'rejected'" class="bg-white hover:bg-rose-100 text-rose-700 border border-rose-300 px-3 py-2 rounded-xl text-xs font-extrabold transition-all active:scale-95">
+                        查看退回清單 ({{ myRejectedEwoList.length }})
+                    </button>
+                    <button type="button" @click="openEwoModal(myRejectedEwoList[0].ticket, myRejectedEwoList[0].review.ewoId)" class="bg-rose-600 hover:bg-rose-700 text-white px-3.5 py-2 rounded-xl text-xs font-black shadow-sm transition-all active:scale-95">
+                        ✏️ 立即修改重送
+                    </button>
+                </div>
+            </div>
+
+            <!-- 7 大分頁導覽列 (有退回工單時動態冒出紅底「退回修正」分頁) -->
+            <nav class="hidden md:grid gap-1.5 bg-white p-2 rounded-2xl shadow-sm border border-slate-200/80" :class="myRejectedEwoList.length > 0 ? 'grid-cols-8' : 'grid-cols-7'">
+                <button v-if="myRejectedEwoList.length > 0" @click="activeTab = 'rejected'" class="py-2.5 px-2 rounded-xl text-xs lg:text-sm font-extrabold flex items-center justify-center gap-1 transition-all" :class="activeTab === 'rejected' ? 'bg-rose-600 text-white shadow-md shadow-rose-600/25' : 'bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100'">
+                    <span>↩️</span>
+                    <span>退回修正</span>
+                    <span class="text-[11px] px-1.5 py-0.5 rounded-full animate-pulse" :class="activeTab === 'rejected' ? 'bg-white/25 text-white' : 'bg-rose-600 text-white'">{{ myRejectedEwoList.length }}</span>
+                </button>
                 <button @click="activeTab = 'todo'" class="py-2.5 px-2 rounded-xl text-xs lg:text-sm font-extrabold flex items-center justify-center gap-1 transition-all" :class="activeTab === 'todo' ? 'bg-gradient-to-r from-[#132356] to-[#009CE0] text-white shadow-md shadow-[#132356]/20' : 'text-slate-600 hover:bg-slate-100'">
                     <l-icon name="clipboard-list" class="w-4 h-4 shrink-0"></l-icon>
                     <span>待辦</span>
@@ -251,6 +277,83 @@ window.onerror = function(msg, url, line, col, error) {
                     <span>績效</span>
                 </button>
             </nav>
+
+            <!-- =================================================== -->
+            <!-- 動態分頁：主管退回修正工單（涵蓋已封存與所有狀態案件） -->
+            <!-- =================================================== -->
+            <section v-if="activeTab === 'rejected'" class="space-y-4">
+                <div class="bg-white rounded-2xl shadow-sm border-2 border-rose-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div>
+                        <h2 class="text-base font-black text-rose-800 flex items-center gap-1.5">
+                            <span>↩️ 主管退回修正工單（共 {{ myRejectedEwoList.length }} 筆）</span>
+                        </h2>
+                        <p class="text-xs text-slate-500 mt-0.5">包含已完修與已封存案件。點擊「✏️ 立即修改重送」將自動帶入原工單與客戶簽名，修正送出後即自動回到主管待審。</p>
+                    </div>
+                </div>
+
+                <div v-if="myRejectedEwoList.length === 0" class="bg-white rounded-2xl border border-slate-200 p-10 text-center text-sm font-bold text-slate-400">
+                    🎉 目前沒有任何被退回的工單！
+                </div>
+
+                <div v-else class="space-y-3">
+                    <div
+                        v-for="item in myRejectedEwoList"
+                        :key="'rej_' + item.ticket.id + '_' + item.review.ewoId"
+                        class="bg-white rounded-2xl shadow-sm border-2 border-rose-200 p-4 space-y-3"
+                    >
+                        <div class="flex items-start justify-between gap-2 flex-wrap">
+                            <div class="min-w-0 flex-1">
+                                <div class="flex items-center gap-1.5 flex-wrap">
+                                    <span class="font-mono text-xs font-black text-slate-600 bg-slate-100 px-2 py-0.5 rounded">{{ item.ticket.id }}</span>
+                                    <span class="text-[11px] font-black bg-rose-100 text-rose-700 border border-rose-300 px-2 py-0.5 rounded-full animate-pulse">↩️ 主管退回修正</span>
+                                    <span v-if="item.ticket.isArchived" class="text-[10px] font-extrabold bg-slate-100 text-slate-600 border border-slate-200 px-2 py-0.5 rounded-full">📦 已封存</span>
+                                    <span v-if="item.ticket.completedDate" class="text-[11px] font-bold text-emerald-700">完工日：{{ item.ticket.completedDate }}</span>
+                                </div>
+                                <h3 class="text-base font-black text-[#0F1B44] mt-1">{{ item.ticket.customer }}</h3>
+                                <div class="text-xs font-bold text-slate-600 mt-0.5">
+                                    {{ item.ticket.model || '未填機型' }}
+                                    <span v-if="item.ticket.serialNumber" class="font-mono text-slate-400"> · SN: {{ item.ticket.serialNumber }}</span>
+                                </div>
+                            </div>
+                            <span class="text-[11px] font-bold text-slate-400 shrink-0">簽收：{{ item.ewoRecord?.signedAt || item.ticket.completedDate || item.ticket.reportTime }}</span>
+                        </div>
+
+                        <div class="text-xs text-rose-900 bg-rose-50 rounded-xl px-3.5 py-2.5 border border-rose-300 space-y-0.5">
+                            <div class="font-black text-rose-700">⚠️ 退回主管：{{ item.review.reviewer || '主管' }}（{{ item.review.reviewedAt || '' }}）</div>
+                            <div class="font-extrabold">退回原因：{{ item.review.reason || '請檢查工單內容並重新送出' }}</div>
+                        </div>
+
+                        <div v-if="item.ewoRecord && item.ewoRecord.form && item.ewoRecord.form.workSummary" class="text-xs text-slate-600 bg-slate-50 rounded-xl px-3 py-2 border border-slate-100 whitespace-pre-line">
+                            <span class="font-extrabold text-slate-500">原填維修內容：</span>{{ item.ewoRecord.form.workSummary }}
+                        </div>
+
+                        <div class="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <button
+                                    type="button"
+                                    @click="openEwoModal(item.ticket, item.review.ewoId)"
+                                    class="bg-rose-600 hover:bg-rose-700 text-white px-4 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 shadow-sm active:scale-95 transition-all"
+                                >
+                                    <l-icon name="file-signature" class="w-3.5 h-3.5"></l-icon>
+                                    ✏️ 立即修改並重送工單
+                                </button>
+                                <button
+                                    v-if="item.ewoRecord && item.ewoRecord.pdfUrl"
+                                    type="button"
+                                    @click="openPdf(item.ewoRecord.pdfUrl)"
+                                    class="bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1"
+                                >
+                                    <l-icon name="file-text" class="w-3.5 h-3.5 text-rose-600"></l-icon>
+                                    查看原工單 PDF
+                                </button>
+                            </div>
+                            <button type="button" @click="openTicketModal(item.ticket)" class="bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1">
+                                <l-icon name="eye" class="w-3.5 h-3.5"></l-icon> 詳情 / 附件
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </section>
 
             <!-- =================================================== -->
             <!-- 分頁 1：我的待辦案件 (不含待指派區，僅顯示自己的單) -->
@@ -1548,6 +1651,11 @@ window.onerror = function(msg, url, line, col, error) {
                             >
                                 ＋ 改為開立全新工單
                             </button>
+                        </div>
+                        <div v-if="ewoActiveRejectInfo" class="bg-rose-50 border-2 border-rose-300 text-rose-900 px-3.5 py-2.5 rounded-xl text-xs space-y-0.5">
+                            <div class="font-black text-rose-700">⚠️ 主管退回原因（{{ ewoActiveRejectInfo.reviewer || '主管' }} · {{ ewoActiveRejectInfo.reviewedAt || '' }}）</div>
+                            <div class="font-extrabold">{{ ewoActiveRejectInfo.reason || '請檢查工單內容並重新送出' }}</div>
+                            <div class="text-[11px] font-bold text-rose-600/90">已自動帶入原工單內容與客戶簽名，修改完成後直接點底部送出即可重新送審！</div>
                         </div>
                         <div v-if="ewoEditingRecordId" class="bg-amber-50 border border-amber-300 text-amber-900 px-3 py-2 rounded-xl text-[11px] font-extrabold">
                             ✏️ 目前為「修改重傳」模式（送出後將以新版 PDF 替換原工單紀錄，並產生新 QR 碼）
@@ -3129,6 +3237,30 @@ window.onerror = function(msg, url, line, col, error) {
                     return allStates[allStates.length - 1] || null;
                 };
 
+                // 動態掃描目前登入工程師「全部案件（含已封存）」中被主管退回修正的電子工單
+                const myRejectedEwoList = computed(() => {
+                    if (!currentEngineer.value) return [];
+                    const list = [];
+                    (tickets.value || []).forEach(t => {
+                        if (!t || t.engineer !== currentEngineer.value) return;
+                        const rev = getTicketEwoReviewInfo(t);
+                        if (rev && rev.status === 'rejected') {
+                            const recs = getTicketEwoRecords(t);
+                            const matchedRec = recs.find(r => r.ewoId === rev.ewoId) || recs[recs.length - 1] || null;
+                            list.push({ ticket: t, review: rev, ewoRecord: matchedRec });
+                        }
+                    });
+                    return list.sort((a, b) => String(b.review.reviewedAt || '').localeCompare(String(a.review.reviewedAt || '')));
+                });
+
+                const ewoActiveRejectInfo = computed(() => {
+                    if (!ewoTicket.value) return null;
+                    const rev = getTicketEwoReviewInfo(ewoTicket.value);
+                    if (!rev || rev.status !== 'rejected') return null;
+                    if (!ewoEditingRecordId.value || rev.ewoId === ewoEditingRecordId.value) return rev;
+                    return null;
+                });
+
                 const shrinkSignatureDataUrl = (dataUrl, maxW = 280, maxH = 100) => {
                     return new Promise((resolve) => {
                         if (!dataUrl) { resolve(''); return; }
@@ -3582,13 +3714,14 @@ window.onerror = function(msg, url, line, col, error) {
                     ewoReplacingPdfUrl.value = rec.pdfUrl || '';
                     Object.assign(ewoForm, f);
                     ewoForm.photos = [];
-                    ewoForm.endDate = getEwoTodayStr();
-                    ewoForm.departedAt = getEwoNowTimeStr();
-                    ewoHasSignature.value = false;
-                    if (!ewoForm.skipSignature) setTimeout(() => initEwoCanvas(''), 50);
+                    if (!ewoForm.endDate) ewoForm.endDate = getEwoTodayStr();
+                    if (!ewoForm.departedAt) ewoForm.departedAt = getEwoNowTimeStr();
+                    const savedSig = rec.clientSigDataUrl || '';
+                    ewoHasSignature.value = Boolean(savedSig);
+                    if (!ewoForm.skipSignature) setTimeout(() => initEwoCanvas(savedSig), 60);
                 };
 
-                const openEwoModal = (ticket) => {
+                const openEwoModal = (ticket, autoEditEwoId = '') => {
                     if (!ticket || !ticket.id) return;
                     ewoTicket.value = ticket;
                     ewoError.value = '';
@@ -3604,6 +3737,20 @@ window.onerror = function(msg, url, line, col, error) {
                     resetEwoFormDefaultsFromTicket(ticket);
                     if (ewoExistingRecords.value.length === 0) {
                         ewoForm.workSummary = String(ticket.repairNote || '').trim();
+                    }
+
+                    // 若指定修改特定工單（例如點「主管退回修正 → 立即修改重送」），直接載入該舊工單與客戶原簽名
+                    const revInfo = getTicketEwoReviewInfo(ticket);
+                    const targetEditId = autoEditEwoId || (revInfo && revInfo.status === 'rejected' ? revInfo.ewoId : '');
+                    const targetEditRec = targetEditId ? ewoExistingRecords.value.find(r => r.ewoId === targetEditId) : null;
+
+                    fetchEwoPriceList();
+                    if (!engInvItems.value.length) fetchEngInventory(true);
+                    showEwoModal.value = true;
+
+                    if (targetEditRec && targetEditRec.form) {
+                        loadEwoRecordForEdit(targetEditRec);
+                        return;
                     }
 
                     const today = getEwoTodayStr();
@@ -3623,9 +3770,6 @@ window.onerror = function(msg, url, line, col, error) {
                         }
                     } catch (e) {}
 
-                    fetchEwoPriceList();
-                    if (!engInvItems.value.length) fetchEngInventory(true);
-                    showEwoModal.value = true;
                     if (!ewoForm.skipSignature) {
                         setTimeout(() => initEwoCanvas(savedSig), 60);
                     }
@@ -4080,6 +4224,9 @@ window.onerror = function(msg, url, line, col, error) {
                         try { localStorage.removeItem(getEwoDraftKey(ticket.id)); } catch (e) {}
 
                         ewoExistingRecords.value = getTicketEwoRecords(target);
+                        if (activeTab.value === 'rejected' && myRejectedEwoList.value.length === 0) {
+                            activeTab.value = 'todo';
+                        }
                         ewoCompletedResult.value = {
                             ticketId: ticket.id,
                             customer: ewoForm.customerName || ticket.customer,
@@ -5620,6 +5767,7 @@ window.onerror = function(msg, url, line, col, error) {
                     showEwoModal, ewoTicket, isEwoSubmitting, ewoProgressText, ewoError, ewoDraftRestored, ewoCompletedResult,
                     ewoHasSignature, ewoQuickPhrases, ewoForm, ewoSkuSuggestIdx, ewoTotals,
                     ewoExistingRecords, ewoEditingRecordId, showEwoQrModal, ewoQrState, ewoQrCopyToast,
+                    myRejectedEwoList, ewoActiveRejectInfo,
                     getTicketEwoRecords, getTicketEwoReviewInfo, getTicketPdfAttachments, openQrModalForTicket, openQrModalForRecord, selectEwoQrIndex, copyEwoPdfUrl,
                     startNewEwoForCurrentTicket, loadEwoRecordForEdit,
                     refreshEwoEndTimeNow, ewoHourOptions, ewoMinuteOptions, getEwoTimePart, setEwoTimePart,
